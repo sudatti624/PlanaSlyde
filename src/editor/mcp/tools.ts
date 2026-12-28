@@ -9,7 +9,7 @@ import { checkSlide } from "@/engine/checks";
 import { createImage, createShape, createSlide, createText, solid } from "@/engine/factory";
 import * as flow from "@/engine/flow";
 import { groupNodes, ungroupNodes } from "@/engine/groups";
-import { animationSchema, IMAGE_MIME_TYPES, DEFAULT_PATTERN, LIMITS, paintSchema, patternSchema, SHAPE_KINDS, strokeSchema, textStyleSchema, transitionSchema, type PlanaDocument, type SceneNode, type Slide } from "@/engine/model";
+import { animationSchema, IMAGE_MIME_TYPES, DEFAULT_PATTERN, LIMITS, paintSchema, patternSchema, SHAPE_KINDS, shadowSchema, strokeSchema, textStyleSchema, transitionSchema, type PlanaDocument, type SceneNode, type Slide } from "@/engine/model";
 import type { McpPermission } from "@/platform";
 import { loadFonts } from "@/renderer/text";
 import { fitText } from "../actions";
@@ -79,8 +79,9 @@ const placement = {
   name: z.string().max(200).optional(),
   rotation: z.number().min(-3600).max(3600).optional().describe("Degrees, clockwise"),
   opacity: unit.optional(),
+  shadow: shadowSchema.nullable().optional().describe("Offsets and blur in pixels. x 0 and y 0 make a glow. null removes it"),
 };
-const style = textStyleSchema.partial().describe("fontFamily is \"sans\", the font of the app, or the exact name of a font installed on this computer. Defaults: sans, 48 px, weight 400, #202020, left, line height 1.5");
+const style = textStyleSchema.partial().describe("fontFamily is \"sans\", the font of the app, or the exact name of a font installed on this computer. Defaults: sans, 48 px, weight 400, #202020, left, line height 1.5, no background, no outline. The padding of a background reaches over the text box");
 const radius = z.number().min(0).max(10_000).describe("Corner radius of rectangles and images");
 const text = z.string().max(LIMITS.textLength);
 const pattern = patternSchema.partial().describe("Dots or squared paper over the background. Defaults: none, spacing 40, #202020, opacity 0.2");
@@ -113,8 +114,8 @@ const defined = <T extends object>(o: T): { [K in keyof T]: Exclude<T[K], undefi
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as { [K in keyof T]: Exclude<T[K], undefined> };
 
 function build(input: ObjectInput): SceneNode {
-  const { name, rotation = 0, opacity = 1 } = input;
-  const extra = { rotation, opacity };
+  const { name, rotation = 0, opacity = 1, shadow = null } = input;
+  const extra = { rotation, opacity, shadow };
   if (input.type === "text") {
     const node = createText(name ?? t("text"), input.text, { x: input.x, y: input.y, width: Math.max(1, input.width), height: 0 }, defined(input.style ?? {}));
     // Rotation turns around the centre, so the height has to be known first.

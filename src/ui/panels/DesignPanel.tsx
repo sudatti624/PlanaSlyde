@@ -4,6 +4,7 @@ import type { MessageKey } from "@/i18n/messages";
 import { useSelectedNodes, useSlide, useT } from "../hooks";
 import { ColorRow, NumberInput, Segmented, SliderRow } from "../primitives/Fields";
 import { Corners, setCorners } from "./Corners";
+import { ShadowEditor, TextBackgroundEditor, TextOutlineEditor } from "./Effects";
 import { PaintEditor } from "./PaintEditor";
 import { Advanced, Section } from "./Section";
 
@@ -149,6 +150,7 @@ export function DesignPanel() {
     <>
       {nodes.length > 1 && <p className="px-4 pb-2 text-ink-soft">{t("selectedCount", { n: nodes.length })}</p>}
       {text && <TextSection node={text} />}
+      {text && <Section title={t("textBackground")}><TextBackgroundEditor node={text} /></Section>}
       {shape && <ShapeSections node={shape} />}
       {image && (
         <>
@@ -163,6 +165,8 @@ export function DesignPanel() {
           {!shape && <CornerSection node={image} />}
         </>
       )}
+      <Section title={t("shadow")}><ShadowEditor node={first} /></Section>
+      {text && <Section title={t("textOutline")}><TextOutlineEditor node={text} /></Section>}
       <Section title={t("opacity")} hideTitle>
         <SliderRow label={t("opacity")} value={first.opacity * 100} suffix="%" onChange={(v) => updateSelection("hStyle", (n) => ({ ...n, opacity: Math.min(1, v / 100) }), "opacity")} />
       </Section>

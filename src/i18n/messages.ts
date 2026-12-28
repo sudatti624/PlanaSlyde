@@ -436,6 +436,19 @@ const ja = {
   cornerFull: "最大",
   details: "詳しい設定",
   doubleClick: "ダブルクリック",
+  shadow: "影",
+  shadowSoft: "ふんわり",
+  shadowFloat: "浮かせる",
+  shadowHard: "くっきり",
+  shadowGlow: "光らせる",
+  shadowBlur: "ぼかし",
+  shadowX: "横のずれ",
+  shadowY: "縦のずれ",
+  textBackground: "文字の背景",
+  backgroundLines: "文字に沿う",
+  backgroundBox: "枠全体",
+  padding: "余白",
+  textOutline: "文字の縁取り",
 };
 
 export type MessageKey = keyof typeof ja;
@@ -878,6 +891,19 @@ const en: Record<MessageKey, string> = {
   cornerFull: "Full",
   details: "More settings",
   doubleClick: "Double click",
+  shadow: "Shadow",
+  shadowSoft: "Soft",
+  shadowFloat: "Float",
+  shadowHard: "Hard",
+  shadowGlow: "Glow",
+  shadowBlur: "Blur",
+  shadowX: "Offset X",
+  shadowY: "Offset Y",
+  textBackground: "Text background",
+  backgroundLines: "Along text",
+  backgroundBox: "Whole box",
+  padding: "Padding",
+  textOutline: "Text outline",
 };
 
 export const MESSAGES = { ja, en };

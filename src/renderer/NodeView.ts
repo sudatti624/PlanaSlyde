@@ -1,9 +1,10 @@
 import { Container, Graphics, Rectangle, Sprite, Text, Texture, type FillGradient } from "pixi.js";
 import { toRadians } from "@/engine/geometry";
 import { REST, type Pose } from "@/engine/animation";
-import type { ImageNode, SceneNode, ShapeNode, TextNode } from "@/engine/model";
+import type { ImageNode, SceneNode, Shadow, ShapeNode, TextNode } from "@/engine/model";
 import { applyFill, roundedRect, shapePath } from "./paint";
-import { fontFamilies, layoutText } from "./text";
+import { CanvasPath, castShadow, softEdge } from "./shadow";
+import { fontFamilies, layoutText, textBackdrop } from "./text";
 import type { TextureStore } from "./TextureStore";
 
 const MAX_TEXT_TEXTURE = 4096;
@@ -14,6 +15,7 @@ export class NodeView {
   private node: SceneNode | null = null;
   private gradient: FillGradient | null = null;
   private crop: Texture | null = null;
+  private shadow: Texture | null = null;
   private resolution = 1;
   private wipe: Graphics | null = null;
 
@@ -55,8 +57,7 @@ export class NodeView {
     this.wipe = null;
     c.mask = null;
     if (!pose || pose.insetLeft + pose.insetRight + pose.insetTop + pose.insetBottom <= 0) return;
-    // Outlines and some glyphs reach over the frame.
-    const margin = node.type === "text" ? node.style.fontSize * 0.25 : node.type === "shape" && node.stroke ? node.stroke.width : 0;
+    const margin = bleed(node) + (node.shadow ? Math.hypot(node.shadow.x, node.shadow.y) + softEdge(node.shadow) : 0);
     const [w, h] = [node.width + margin * 2, node.height + margin * 2];
     const width = Math.max(0, w * (1 - pose.insetLeft - pose.insetRight));
     const height = Math.max(0, h * (1 - pose.insetTop - pose.insetBottom));
@@ -76,9 +77,43 @@ export class NodeView {
     this.gradient = null;
     this.crop?.destroy(false);
     this.crop = null;
+    this.shadow?.destroy(true);
+    this.shadow = null;
+  }
+
+  /** The shadow of whatever `draw` paints in the coordinates of the object. */
+  private drawShadow(node: SceneNode, draw: (ctx: CanvasRenderingContext2D) => void): void {
+    if (!node.shadow || node.shadow.opacity === 0) return;
+    const cast = castShadow(node.shadow, node.width, node.height, bleed(node), draw);
+    if (!cast) return;
+    this.shadow = cast.texture;
+    const offset = shadowOffset(node, node.shadow);
+    const sprite = new Sprite(cast.texture);
+    sprite.setSize(cast.width, cast.height);
+    sprite.position.set(cast.x + offset.x, cast.y + offset.y);
+    this.container.addChild(sprite);
   }
 
   private drawShape(node: ShapeNode): void {
+    this.drawShadow(node, (ctx) => {
+      const path = () => {
+        ctx.beginPath();
+        shapePath(new CanvasPath(ctx), node.shape, node.width, node.height, node.cornerRadii);
+      };
+      if (node.fill && node.shape !== "line") {
+        path();
+        ctx.globalAlpha = node.fill.opacity;
+        ctx.fill();
+      }
+      if (node.stroke && node.stroke.width > 0) {
+        path();
+        ctx.globalAlpha = node.stroke.opacity;
+        ctx.lineWidth = node.stroke.width;
+        ctx.lineJoin = node.shape === "rectangle" ? "miter" : "round";
+        ctx.lineCap = "round";
+        ctx.stroke();
+      }
+    });
     const g = new Graphics();
     if (node.fill && node.shape !== "line") {
       shapePath(g, node.shape, node.width, node.height, node.cornerRadii);
@@ -101,7 +136,32 @@ export class NodeView {
     const { style } = node;
     const { lines, height } = layoutText(node);
     const anchor = style.align === "left" ? 0 : style.align === "center" ? 0.5 : 1;
-    const limit = MAX_TEXT_TEXTURE / Math.max(node.width, height, 1);
+    const { background, outline } = style;
+    if (background) {
+      const areas = textBackdrop(node);
+      const corners = [background.radius, background.radius, background.radius, background.radius] as const;
+      this.drawShadow(node, (ctx) => {
+        ctx.globalAlpha = background.opacity;
+        ctx.beginPath();
+        for (const { x, y, width: w, height: h } of areas) ctx.roundRect(x, y, w, h, background.radius);
+        ctx.fill();
+      });
+      for (const { x, y, width: w, height: h } of areas) {
+        const g = new Graphics();
+        roundedRect(g, w, h, [...corners]);
+        g.fill({ color: background.color, alpha: background.opacity });
+        g.position.set(x, y);
+        this.container.addChild(g);
+      }
+    }
+    // A box behind the text casts the shadow. Without one, the letters do.
+    const shadow = background ? null : node.shadow;
+    const offset = shadow && shadowOffset(node, shadow);
+    const distance = offset ? Math.hypot(offset.x, offset.y) : 0;
+    const line = outline ? outline.width * 2 : 0;
+    // Room for glyphs that reach outside of their line box.
+    const padding = Math.ceil(Math.max(style.fontSize * 0.25, line / 2) + distance + (shadow ? softEdge(shadow) : 0));
+    const limit = MAX_TEXT_TEXTURE / (Math.max(node.width, height, 1) + (shadow || outline ? padding * 2 : 0));
     const text = new Text({
       text: lines.join("\n"),
       resolution: Math.min(this.resolution, limit),
@@ -114,11 +174,13 @@ export class NodeView {
         align: style.align,
         lineHeight: style.fontSize * style.lineHeight,
         letterSpacing: style.letterSpacing,
-        // Room for glyphs that reach outside of their line box.
-        padding: Math.ceil(style.fontSize * 0.25),
+        padding,
+        ...(outline && line > 0 && { stroke: { color: outline.color, width: line, join: "round" as const } }),
+        ...(shadow && offset && { dropShadow: { color: shadow.color, alpha: shadow.opacity, blur: shadow.blur, distance, angle: Math.atan2(offset.y, offset.x) } }),
       },
     });
-    text.x = node.width * anchor;
+    // The library counts the outline and the shadow as part of the text. The letters have to stay in place.
+    text.position.set(node.width * anchor + (line + distance) * anchor - line / 2, -line / 2);
     this.container.addChild(text);
   }
 
@@ -133,6 +195,17 @@ export class NodeView {
       this.container.addChild(g);
       return;
     }
+    const picture: unknown = texture.source.resource;
+    if (picture instanceof ImageBitmap)
+      this.drawShadow(node, (ctx) => {
+        ctx.beginPath();
+        roundedRect(new CanvasPath(ctx), w, h, node.cornerRadii);
+        ctx.clip();
+        // The same places as below. What reaches over the frame is clipped.
+        const scale = Math[node.fit === "contain" ? "min" : "max"](w / texture.width, h / texture.height);
+        const [dw, dh] = node.fit === "fill" ? [w, h] : [texture.width * scale, texture.height * scale];
+        ctx.drawImage(picture, (w - dw) / 2, (h - dh) / 2, dw, dh);
+      });
     const sprite = new Sprite(texture);
     if (node.fit === "fill" || w <= 0 || h <= 0) {
       sprite.setSize(w, h);
@@ -167,9 +240,23 @@ export class NodeView {
   }
 }
 
+/** How far the object itself is drawn over its frame. */
+function bleed(node: SceneNode): number {
+  if (node.type === "image") return 0;
+  if (node.type === "shape") return node.stroke?.width ?? 0;
+  const { fontSize, background, outline } = node.style;
+  return Math.max(fontSize * 0.25, background?.padding ?? 0, outline?.width ?? 0);
+}
+
+/** The offset in the coordinates of the object, so that the light comes from the same side for all. */
+function shadowOffset(node: SceneNode, { x, y }: Shadow): { x: number; y: number } {
+  const angle = -toRadians(node.rotation);
+  return { x: x * Math.cos(angle) - y * Math.sin(angle), y: x * Math.sin(angle) + y * Math.cos(angle) };
+}
+
 /** True when only position, rotation, opacity or metadata differ. */
 function sameContent(a: SceneNode, b: SceneNode): boolean {
-  if (a.width !== b.width) return false;
+  if (a.width !== b.width || a.shadow !== b.shadow || (b.shadow && a.rotation !== b.rotation)) return false;
   if (a.type === "text" && b.type === "text") return a.text === b.text && a.style === b.style;
   if (a.height !== b.height) return false;
   if (a.type === "shape" && b.type === "shape")

@@ -35,6 +35,8 @@ function overlap(a: Rect, b: Rect): number {
 /** What lies directly behind a text, or null when that cannot be told, e.g. over a picture. */
 function backdrop(nodes: readonly SceneNode[], text: TextNode, background: Paint): Paint | null {
   const area = boundsOf(text);
+  const own = text.style.background;
+  if (own && own.opacity * text.opacity > 0.95) return { type: "solid", color: own.color, opacity: 1 };
   for (const n of nodes.slice(0, nodes.indexOf(text)).reverse()) {
     if (!n.visible || overlap(boundsOf(n), area) === 0) continue;
     if (n.type === "text") continue;

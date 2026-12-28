@@ -25,6 +25,7 @@ test("sets an installed font and remembers which ones are used", async ({ page }
   // The editor on top of the canvas looks the same.
   await page.mouse.dblclick(...(await on(page, 459, 622)));
   await expect(page.getByRole("textbox", { name: "テキスト" })).toHaveCSS("font-family", /^"Times New Roman"/);
+  await expect(page.getByRole("textbox", { name: "テキスト" })).toBeFocused();
   await page.keyboard.press("Escape");
 
   await font.click();

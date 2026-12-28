@@ -259,7 +259,7 @@ test("works in English without background effects", async ({ page }) => {
   await page.mouse.click(...(await on(page, 459, 634)));
   await page.getByRole("button", { name: "Format", exact: true }).click();
   await page.getByRole("button", { name: "Advanced" }).first().click();
-  await expect(page.getByRole("region", { name: "Text" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Text", exact: true })).toBeVisible();
   await page.waitForTimeout(300);
   await page.screenshot({ path: "test-results/editor-en.png" });
 });

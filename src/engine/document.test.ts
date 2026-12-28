@@ -180,9 +180,12 @@ describe("serialization", () => {
       files.set(path, new TextEncoder().encode(JSON.stringify(change(JSON.parse(new TextDecoder().decode(files.get(path))) as Record<string, unknown>))));
     edit("document.json", (v) => ({ ...v, schemaVersion: 1 }));
     edit("flows/main.json", ({ background: _b, ...v }) => ({ ...v, edges: (v.edges as Record<string, unknown>[]).map(({ transition: _t, allowLoop: _a, ...e }) => e) }));
-    // Version 1 knew no animations, notes, patterns or groups.
+    // Version 1 knew no animations, notes, patterns, groups or effects.
     for (const path of [...files.keys()].filter((p) => p.startsWith("slides/")))
-      edit(path, ({ animations: _an, notes: _no, pattern: _pa, ...v }) => ({ ...v, nodes: (v.nodes as Record<string, unknown>[]).map(({ groups: _g, ...n }) => n) }));
+      edit(path, ({ animations: _an, notes: _no, pattern: _pa, ...v }) => ({ ...v, nodes: (v.nodes as Record<string, unknown>[]).map(({ groups: _g, shadow: _s, ...n }) => {
+        const { background: _b, outline: _o, ...style } = (n.style ?? {}) as Record<string, unknown>;
+        return n.style ? { ...n, style } : n;
+      }) }));
     expect(deserializeDocument(files).doc).toEqual(doc);
     edit("document.json", (v) => ({ ...v, schemaVersion: 99 }));
     expect(() => deserializeDocument(files)).toThrow(NewerSchemaError);

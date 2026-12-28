@@ -3,7 +3,7 @@ import { finishTextEditing, refitWhenFontsReady, typeText } from "@/editor/actio
 import type { CanvasController } from "@/editor/CanvasController";
 import { currentSlide } from "@/editor/editorStore";
 import type { TextNode } from "@/engine/model";
-import { cssFontFamily } from "@/renderer/text";
+import { cssFontFamily, textBackdrop } from "@/renderer/text";
 import { useEditor, useSlide, useT } from "../hooks";
 
 /** A native text field placed over the canvas, so that input methods work as usual. */
@@ -18,6 +18,7 @@ function TextField({ controller, node }: { controller: CanvasController; node: T
   const layer = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const { style } = node;
+  const { background, outline } = style;
 
   useEffect(
     () =>
@@ -38,18 +39,19 @@ function TextField({ controller, node }: { controller: CanvasController; node: T
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden">
       <div ref={layer} className="absolute top-0 left-0 origin-top-left">
+        <div className="absolute" style={{ left: node.x, top: node.y, width: node.width, height: node.height, transform: `rotate(${node.rotation}deg)`, opacity: node.opacity }}>
+        {background && textBackdrop(node).map(({ x, y, width, height }, i) => (
+          <div key={i} className="absolute" style={{ left: x, top: y, width, height, borderRadius: background.radius, background: background.color, opacity: background.opacity }} />
+        ))}
         <textarea
           ref={field}
           aria-label={t("text")}
           defaultValue={node.text}
           spellCheck={false}
-          className="pointer-events-auto absolute resize-none overflow-hidden border-0 bg-transparent p-0 outline-none select-text"
+          className="pointer-events-auto absolute top-0 left-0 resize-none overflow-hidden border-0 bg-transparent p-0 outline-none select-text"
           style={{
-            left: node.x,
-            top: node.y,
             width: node.width,
             height: node.height,
-            transform: `rotate(${node.rotation}deg)`,
             fontFamily: cssFontFamily(style),
             fontSize: style.fontSize,
             fontWeight: style.fontWeight,
@@ -58,7 +60,7 @@ function TextField({ controller, node }: { controller: CanvasController; node: T
             color: style.color,
             caretColor: "#8068F5",
             textAlign: style.align,
-            opacity: node.opacity,
+            ...(outline && { WebkitTextStroke: `${outline.width * 2}px ${outline.color}`, paintOrder: "stroke fill" }),
             whiteSpace: "pre-wrap",
             lineBreak: "strict",
             overflowWrap: "anywhere",
@@ -78,6 +80,7 @@ function TextField({ controller, node }: { controller: CanvasController; node: T
             }
           }}
         />
+        </div>
       </div>
     </div>
   );

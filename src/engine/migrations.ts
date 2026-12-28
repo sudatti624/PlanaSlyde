@@ -32,6 +32,13 @@ const STEPS: ((doc: RawDocument) => void)[] = [
   },
   // 5: installed fonts. Older files name only the one of the app.
   () => undefined,
+  // 6: shadows, and backgrounds and outlines of text.
+  ({ slides }) => {
+    for (const slide of slides.values())
+      if (Array.isArray(slide.nodes))
+        slide.nodes = slide.nodes.map((n: unknown) =>
+          isObject(n) ? { ...n, shadow: null, ...(isObject(n.style) && { style: { ...n.style, background: null, outline: null } }) } : n);
+  },
 ];
 
 export function migrate(doc: RawDocument): RawDocument {

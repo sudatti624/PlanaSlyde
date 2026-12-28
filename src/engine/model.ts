@@ -7,7 +7,7 @@ import { z } from "zod";
 // The JIT mode of zod relies on `new Function`, which our CSP forbids.
 z.config({ jitless: true });
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export const LIMITS = {
   slides: 2_000,
@@ -35,6 +35,19 @@ const linearPaint = z.object({
   opacity: unit,
 });
 export const paintSchema = z.discriminatedUnion("type", [solidPaint, linearPaint]);
+/** Offsets and blur in slide pixels. The light does not turn with the object. */
+export const shadowSchema = z.object({
+  color, opacity: unit,
+  x: z.number().min(-500).max(500), y: z.number().min(-500).max(500), blur: z.number().min(0).max(200),
+});
+export const textBackgroundSchema = z.object({
+  color, opacity: unit,
+  padding: z.number().min(0).max(500), radius: z.number().min(0).max(1000),
+  /** "lines" follows the length of each line, "box" fills the whole text box. */
+  fit: z.enum(["lines", "box"]),
+});
+/** Drawn around the letters, which keep their shape. */
+export const textOutlineSchema = z.object({ color, width: z.number().min(0).max(200) });
 export const strokeSchema = z.object({ color, opacity: unit, width: z.number().min(0).max(500) });
 
 /** Unrotated frame in slide coordinates. Rotation is applied around its centre. */
@@ -49,6 +62,7 @@ const nodeBase = {
   locked: z.boolean(),
   /** Groups that contain the object, the outermost first. */
   groups: z.array(id).max(8),
+  shadow: shadowSchema.nullable(),
 };
 
 export const textStyleSchema = z.object({
@@ -62,6 +76,8 @@ export const textStyleSchema = z.object({
   lineHeight: z.number().min(0.5).max(5),
   /** Pixels in slide coordinates. */
   letterSpacing: z.number().min(-200).max(500),
+  background: textBackgroundSchema.nullable(),
+  outline: textOutlineSchema.nullable(),
 });
 
 const textNode = z.object({
@@ -220,6 +236,9 @@ export type SolidPaint = z.infer<typeof solidPaint>;
 export type LinearPaint = z.infer<typeof linearPaint>;
 export type Paint = z.infer<typeof paintSchema>;
 export type Stroke = z.infer<typeof strokeSchema>;
+export type Shadow = z.infer<typeof shadowSchema>;
+export type TextBackground = z.infer<typeof textBackgroundSchema>;
+export type TextOutline = z.infer<typeof textOutlineSchema>;
 export type TextStyle = z.infer<typeof textStyleSchema>;
 export type TextNode = z.infer<typeof textNode>;
 export type ShapeNode = z.infer<typeof shapeNode>;

@@ -16,11 +16,11 @@ export type SlideSizePreset = keyof typeof SLIDE_SIZES;
 export const solid = (color: string, opacity = 1): Paint => ({ type: "solid", color, opacity });
 
 const base = (name: string, rect: Rect) => ({
-  id: createId(), name, ...rect, rotation: 0, opacity: 1, visible: true, locked: false, groups: [],
+  id: createId(), name, ...rect, rotation: 0, opacity: 1, visible: true, locked: false, groups: [], shadow: null,
 });
 
 export const DEFAULT_TEXT_STYLE: TextStyle = {
-  fontFamily: "sans", fontSize: 48, fontWeight: 400, color: "#202020", align: "left", lineHeight: 1.5, letterSpacing: 0,
+  fontFamily: "sans", fontSize: 48, fontWeight: 400, color: "#202020", align: "left", lineHeight: 1.5, letterSpacing: 0, background: null, outline: null,
 };
 
 export const createText = (name: string, text: string, rect: Rect, style: Partial<TextStyle> = {}): TextNode => ({

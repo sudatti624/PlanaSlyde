@@ -1,7 +1,7 @@
 import {
   AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround, AlignLeft, AlignRight,
-  AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Baseline, Bold, ChevronDown,
-  Group, Image, Layers2, Minus, MousePointer2, PaintBucket, Plus, Redo2, SlidersHorizontal, Sparkles, SquareRoundCorner, Type, Undo2, Ungroup, Waypoints, type LucideIcon,
+  AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Baseline, Blend, Bold, ChevronDown,
+  Group, Highlighter, Image, Layers2, Minus, MousePointer2, PaintBucket, Plus, Redo2, SlidersHorizontal, Sparkles, SquareRoundCorner, Type, Undo2, Ungroup, Waypoints, type LucideIcon,
 } from "lucide-react";
 import { DropdownMenu, Popover } from "radix-ui";
 import { useRef } from "react";
@@ -20,6 +20,7 @@ import { NumberInput } from "../primitives/Fields";
 import { menuContent, menuItem, menuSeparator, menuShortcut } from "../primitives/menu";
 import { Tip } from "../primitives/Tip";
 import { Corners, hasCorners, type CornerNode } from "../panels/Corners";
+import { MARKERS, setTextBackground, ShadowPresets } from "../panels/Effects";
 import { FontPicker } from "./FontPicker";
 import { SHAPE_TOOLS } from "./tools";
 
@@ -156,6 +157,45 @@ function CornerButton({ node }: { node: CornerNode }) {
   );
 }
 
+function MarkerButton({ color }: { color: string | null }) {
+  const t = useT();
+  return (
+    <Popover.Root onOpenChange={sealHistory}>
+      <Popover.Trigger asChild>
+        <Button size="icon" className="flex-col gap-0.5" aria-label={t("textBackground")} title={t("textBackground")}>
+          <Highlighter aria-hidden className="!size-4" />
+          <span aria-hidden className="h-1 w-5 rounded-full outline outline-line" style={{ background: color ?? "transparent" }} />
+        </Button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content sideOffset={6} className={`${menuContent} p-3`} onCloseAutoFocus={(e) => e.preventDefault()}>
+          <div className="grid grid-cols-6 gap-2">
+            {MARKERS.map((c) => (
+              <Popover.Close key={c} aria-label={c} aria-pressed={c === color} onClick={() => setTextBackground({ color: c })}
+                className="size-8 rounded-full border border-line transition-transform hover:scale-110 aria-pressed:ring-2 aria-pressed:ring-selection aria-pressed:ring-offset-2" style={{ background: c }} />
+            ))}
+          </div>
+          <Popover.Close onClick={() => setTextBackground(null)} className="mt-3 h-9 w-full rounded-control bg-field transition-colors hover:bg-hover">{t("none")}</Popover.Close>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+function ShadowButton({ node }: { node: SceneNode }) {
+  const t = useT();
+  return (
+    <Popover.Root onOpenChange={sealHistory}>
+      <Popover.Trigger asChild>
+        <Button className="px-2.5" aria-label={t("shadow")} title={t("shadow")}><Blend aria-hidden />{node.type !== "text" && <span className={wide}>{t("shadow")}</span>}</Button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content align="start" sideOffset={6} className={`${menuContent} w-72 p-3`} onCloseAutoFocus={(e) => e.preventDefault()}><ShadowPresets node={node} /></Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
 const TEXT_ALIGN = [["left", AlignLeft, "alignLeft"], ["center", AlignCenter, "alignCenter"], ["right", AlignRight, "alignRight"]] as const;
 
 function AlignMenu({ value }: { value: TextNode["style"]["align"] }) {
@@ -232,12 +272,10 @@ function SelectionTools() {
         </>
       )}
       {color && <ColorButton color={color} icon={text ? Baseline : PaintBucket} />}
-      {text && (
-        <>
-          <AlignMenu value={text.style.align} />
-        </>
-      )}
+      {text && <MarkerButton color={text.style.background?.color ?? null} />}
+      {text && <AlignMenu value={text.style.align} />}
       {nodes.every(hasCorners) && nodes[0] && <CornerButton node={nodes[0] as CornerNode} />}
+      {nodes[0] && <ShadowButton node={nodes[0]} />}
       <ArrangeMenu ids={nodes.map((n) => n.id)} />
     </div>
   );
@@ -258,7 +296,7 @@ export function ToolBar() {
   const describe = (action: string, label: string | undefined) => (label ? `${action}: ${t(label as MessageKey)}` : action);
   return (
     <div role="toolbar" aria-label={t("tools")} className="flex h-12 shrink-0 items-center gap-0.5 rounded-[16px] border border-line bg-panel px-1.5">
-      <Tip label={t("addSlide")}><Button className="px-2.5" aria-label={t("addSlide")} onClick={addSlide}><Plus aria-hidden />{t("slide")}</Button></Tip>
+      <Tip label={t("addSlide")}><Button className="px-2.5" aria-label={t("addSlide")} onClick={addSlide}><Plus aria-hidden /><span className="max-[1040px]:hidden">{t("slide")}</span></Button></Tip>
       <Divider />
       <IconButton icon={Undo2} label={describe(t("undo"), undoLabel)} shortcut="Ctrl+Z" disabled={!undoLabel} onClick={undoChange} />
       <IconButton icon={Redo2} label={describe(t("redo"), redoLabel)} shortcut="Ctrl+Shift+Z" disabled={!redoLabel} onClick={redoChange} />

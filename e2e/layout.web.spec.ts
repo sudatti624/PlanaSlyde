@@ -3,8 +3,8 @@ import { addPicture } from "./pictures";
 import { findOverflow } from "./overflow";
 
 const NAMES = {
-  ja: { tools: "選択したものの操作", corners: "角丸", emphasis: "強調", font: "フォント: 標準", title: "タイトル", pastel: "パステル", format: "書式", motion: "動き", layers: "レイヤー", slides: "スライド", settings: "設定", close: "閉じる", arrange: "配置", present: "発表の設定", flow: "フロー", advanced: "詳細設定", fly: "画面外から", timeline: "タイムライン", notes: "発表者ノート: パネルを表示", keys: "キーフレームで編集", add: "スライドを追加", about: "PlanaSlyde について", grid: "ドットグリッド" },
-  en: { tools: "Selection tools", corners: "Corner radius", emphasis: "Emphasis", font: "Font: Default", title: "Title", pastel: "Pastel", format: "Format", motion: "Motion", layers: "Layers", slides: "Slides", settings: "Settings", close: "Close", arrange: "Arrange", present: "Presentation options", flow: "Flow", advanced: "Advanced", fly: "Fly", timeline: "Timeline", notes: "Speaker notes: Show panel", keys: "Edit as keyframes", add: "Add slide", about: "About PlanaSlyde", grid: "Dot grid" },
+  ja: { shadow: "影", hard: "くっきり", marker: "文字の背景", box: "枠全体", tools: "選択したものの操作", corners: "角丸", emphasis: "強調", font: "フォント: 標準", title: "タイトル", pastel: "パステル", format: "書式", motion: "動き", layers: "レイヤー", slides: "スライド", settings: "設定", close: "閉じる", arrange: "配置", present: "発表の設定", flow: "フロー", advanced: "詳細設定", fly: "画面外から", timeline: "タイムライン", notes: "発表者ノート: パネルを表示", keys: "キーフレームで編集", add: "スライドを追加", about: "PlanaSlyde について", grid: "ドットグリッド" },
+  en: { shadow: "Shadow", hard: "Hard", marker: "Text background", box: "Whole box", tools: "Selection tools", corners: "Corner radius", emphasis: "Emphasis", font: "Font: Default", title: "Title", pastel: "Pastel", format: "Format", motion: "Motion", layers: "Layers", slides: "Slides", settings: "Settings", close: "Close", arrange: "Arrange", present: "Presentation options", flow: "Flow", advanced: "Advanced", fly: "Fly", timeline: "Timeline", notes: "Speaker notes: Show panel", keys: "Edit as keyframes", add: "Add slide", about: "About PlanaSlyde", grid: "Dot grid" },
 } as const;
 
 for (const language of ["ja", "en"] as const)
@@ -42,6 +42,17 @@ for (const language of ["ja", "en"] as const)
       const layer = page.getByRole("tabpanel", { name: n.layers }).getByRole("listitem");
       await layer.nth(1).getByRole("button").first().click();
       await check("text");
+      await button(n.marker).click();
+      await check("marker");
+      await page.getByRole("dialog").getByRole("button", { name: "#FFDE45" }).click();
+      await button(n.shadow).click();
+      await check("shadow");
+      await page.getByRole("dialog").getByRole("button", { name: n.hard }).click();
+      await page.keyboard.press("Escape");
+      await button(n.box).scrollIntoViewIfNeeded();
+      await check("text-background");
+      await page.getByRole("region", { name: n.shadow }).scrollIntoViewIfNeeded();
+      await check("text-shadow");
       await button(n.font).click();
       await check("fonts");
       await page.keyboard.press("Escape");

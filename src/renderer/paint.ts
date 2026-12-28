@@ -2,6 +2,17 @@ import { FillGradient, type Graphics } from "pixi.js";
 import type { CornerRadii, Paint, ShapeKind } from "@/engine/model";
 import { toRadians } from "@/engine/geometry";
 
+/** The part of the drawing commands that outlines need. */
+export interface PathTarget {
+  moveTo(x: number, y: number): this;
+  lineTo(x: number, y: number): this;
+  arc(x: number, y: number, radius: number, start: number, end: number): this;
+  closePath(): this;
+  rect(x: number, y: number, w: number, h: number): this;
+  ellipse(x: number, y: number, rx: number, ry: number): this;
+  poly(points: number[]): this;
+}
+
 /** Applies the paint and returns the gradient, which the caller must destroy. */
 export function applyFill(g: Graphics, paint: Paint): FillGradient | null {
   if (paint.type === "solid") {
@@ -24,7 +35,7 @@ export function applyFill(g: Graphics, paint: Paint): FillGradient | null {
 }
 
 /** Rounded rectangle with individual radii, reduced like in CSS when they overlap. */
-export function roundedRect(g: Graphics, w: number, h: number, radii: CornerRadii): void {
+export function roundedRect(g: PathTarget, w: number, h: number, radii: CornerRadii): void {
   const [a, b, c, d] = radii;
   const ratio = (length: number, sum: number) => (sum > length ? length / sum : 1);
   const k = Math.min(ratio(w, a + b), ratio(h, b + c), ratio(w, c + d), ratio(h, d + a));
@@ -40,7 +51,7 @@ export function roundedRect(g: Graphics, w: number, h: number, radii: CornerRadi
   g.closePath();
 }
 
-export function shapePath(g: Graphics, shape: ShapeKind, w: number, h: number, radii: CornerRadii): void {
+export function shapePath(g: PathTarget, shape: ShapeKind, w: number, h: number, radii: CornerRadii): void {
   switch (shape) {
     case "rectangle":
       if (radii.every((r) => r === 0)) g.rect(0, 0, w, h);

@@ -1,4 +1,5 @@
 import { APP_FONT } from "@/engine/fonts";
+import type { Rect } from "@/engine/geometry";
 import type { TextNode, TextStyle } from "@/engine/model";
 import { breakLines } from "@/engine/textLayout";
 
@@ -32,6 +33,16 @@ export function measureLines(node: TextNode): { text: string; x: number; width: 
     const width = text && context ? context.measureText(text).width - letterSpacing : 0;
     return { text, width, x: align === "left" ? 0 : (node.width - width) * (align === "center" ? 0.5 : 1) };
   });
+}
+
+/** The areas behind the text, inside of its box. */
+export function textBackdrop(node: TextNode): Rect[] {
+  const { background, fontSize, lineHeight } = node.style;
+  if (!background) return [];
+  const { padding: p, fit } = background;
+  if (fit === "box") return [{ x: -p, y: -p, width: node.width + p * 2, height: node.height + p * 2 }];
+  const height = fontSize * lineHeight;
+  return measureLines(node).flatMap(({ width, x }, i) => (width > 0 ? [{ x: x - p, y: i * height, width: width + p * 2, height }] : []));
 }
 
 export function layoutText(node: TextNode): { lines: string[]; height: number } {
