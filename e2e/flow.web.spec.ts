@@ -97,6 +97,35 @@ test("moves slides, undoes it and warns about unreachable slides", async ({ page
   await expect(page.getByRole("tab", { name: "デザイン" })).toBeVisible();
 });
 
+test("moves the view by dragging and zooms with the wheel", async ({ page }) => {
+  await openFlow(page, 2);
+  const before = await at(page, 0, 0.5, 0.5);
+  await drag(page, [700, 700], [620, 640]);
+  const moved = await at(page, 0, 0.5, 0.5);
+  expect(moved[0]).toBeCloseTo(before[0] - 80);
+  expect(moved[1]).toBeCloseTo(before[1] - 60);
+  await expect(page.getByRole("button", { name: "ここから発表" })).toBeVisible(); // Keeps the selection.
+
+  // Zooms around the pointer, so that the point below it stays in place.
+  const [center, right] = [await at(page, 0, 0.5, 0.5), await at(page, 0, 1, 0.5)];
+  await page.mouse.move(...center);
+  await page.mouse.wheel(0, -200);
+  await expect.poll(async () => (await at(page, 0, 1, 0.5))[0]).toBeGreaterThan(right[0] + 20);
+  expect((await at(page, 0, 0.5, 0.5))[0]).toBeCloseTo(center[0], 0);
+  await page.mouse.wheel(0, 200);
+  await expect.poll(async () => (await at(page, 0, 1, 0.5))[0]).toBeCloseTo(right[0], 0);
+
+  await page.mouse.click(700, 760);
+  await expect(page.getByRole("button", { name: "自動で整列" })).toBeVisible();
+  await page.keyboard.press("Control+0");
+  const [a, b] = [await at(page, 0, 0, 0), await at(page, 1, 1, 1)];
+  await page.keyboard.down("Shift");
+  await drag(page, [a[0] - 5, a[1] - 40], [b[0] - 20, b[1] + 30]);
+  await page.keyboard.up("Shift");
+  await page.keyboard.press("Delete");
+  await expect(slides(page)).toHaveCount(1);
+});
+
 test("presents with a camera flight, goes back and ends", async ({ page }) => {
   await openFlow(page, 3);
   await page.getByRole("button", { name: "発表", exact: true }).click();

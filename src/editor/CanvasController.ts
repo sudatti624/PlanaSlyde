@@ -26,7 +26,7 @@ const FLOW_TEXT = { light: { textColor: "#2B2735", mutedColor: "#8C869B" }, dark
 
 const inFlow = () => editorStore.getState().view === "flow";
 
-interface ActivePointer { id: number; start: Point; moved: boolean; gesture: Gesture | null; pan: Viewport | null }
+interface ActivePointer { id: number; start: Point; moved: boolean; gesture: Gesture | null; pan: Viewport | null; onClick?: () => void }
 
 export class CanvasController {
   private viewport: Viewport = { x: 0, y: 0, zoom: 1 };
@@ -267,11 +267,15 @@ export class CanvasController {
     this.host.focus({ preventScroll: true });
     this.host.setPointerCapture(e.pointerId);
     const screen = this.screenAt(e.clientX, e.clientY);
-    const pan = e.button === 1 || this.spaceHeld || editorStore.getState().tool === "hand";
+    const doc = currentDocument(documentStore.getState());
+    // The empty part of the flow canvas moves the view. Shift draws a selection instead.
+    const onFlow = inFlow() && !e.shiftKey && doc !== null && !flowHitAt(doc, toWorld(screen, this.viewport), this.viewport.zoom);
+    const pan = e.button === 1 || this.spaceHeld || editorStore.getState().tool === "hand" || onFlow;
     this.pointer = {
       id: e.pointerId, start: screen, moved: false,
       pan: pan ? this.viewport : null,
       gesture: pan ? null : this.beginGesture(screen, this.input(e)),
+      ...(onFlow && e.button === 0 && { onClick: () => selectSlides([]) }),
     };
     this.setHover(null);
     this.updateCursor(null);
@@ -335,6 +339,7 @@ export class CanvasController {
     this.pointer = null;
     this.feedback = {};
     p.gesture?.end(p.moved);
+    if (!p.moved) p.onClick?.();
     this.refreshFeedback();
     this.updateCursor(this.screenAt(e.clientX, e.clientY));
   };
@@ -371,7 +376,7 @@ export class CanvasController {
   private readonly onWheel = (e: WheelEvent): void => {
     e.preventDefault();
     const unit = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
-    if (e.ctrlKey) {
+    if (e.ctrlKey || (inFlow() && !e.shiftKey)) {
       this.zoomBy(Math.exp(-e.deltaY * unit * 0.0022), this.screenAt(e.clientX, e.clientY));
       return;
     }
@@ -409,7 +414,7 @@ export class CanvasController {
     else if (inFlow()) {
       const doc = currentDocument(documentStore.getState());
       const kind = screen && doc && flowHitAt(doc, toWorld(screen, this.viewport), this.viewport.zoom)?.kind;
-      if (kind) cursor = { port: "crosshair", slide: "move", edge: "pointer" }[kind];
+      cursor = kind ? { port: "crosshair", slide: "move", edge: "pointer" }[kind] : "grab";
     }
     else if (screen) {
       const handle = this.handleAt(screen);
