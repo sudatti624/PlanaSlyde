@@ -46,6 +46,8 @@ pnpm app:build    # リリースビルドとインストーラーを作成
 
 [製品の考え方](docs/product.md) ・ [要件](docs/requirements.md) ・ [アーキテクチャ](docs/architecture.md) ・ [デザインシステム](docs/design-system.md) ・ [ファイル形式](docs/file-format.md) ・ [ロードマップ](docs/roadmap.md)
 
+ソースコード: <https://github.com/sudatti624/PlanaSlyde>
+
 開発への参加方法は [CONTRIBUTING.md](CONTRIBUTING.md) にあります。
 
 ## ライセンス

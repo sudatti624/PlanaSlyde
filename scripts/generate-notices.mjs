@@ -22,6 +22,15 @@ const allowed = (expression) =>
   expression.replaceAll("/", " OR ").replace(/[()]/g, "").split(/\s+AND\s+/)
     .every((part) => part.split(/\s+OR\s+/).some((id) => ALLOWED.has(id.trim())));
 
+/** License files of packages that are published without them, copied from their repositories. */
+const SUPPLIED = {
+  "alloc-stdlib": "rust-alloc-no-stdlib.txt",
+  selectors: "MPL-2.0.txt",
+  "webview2-com": "webview2-rs.txt",
+  "webview2-com-macros": "webview2-rs.txt",
+  "webview2-com-sys": "webview2-rs.txt",
+};
+
 function licenseText(folder) {
   const files = readdirSync(folder).filter((f) => /^(licen[cs]e|copying|notice|copyright|unlicense)/i.test(f) && !f.endsWith(".js"));
   return files.sort().map((f) => {
@@ -80,9 +89,17 @@ if (rejected.length > 0) {
   process.exit(1);
 }
 
+for (const p of packages)
+  if (!p.text && SUPPLIED[p.name]) p.text = readFileSync(join(root, "scripts/licenses", SUPPLIED[p.name]), "utf8").replaceAll("\r\n", "\n").trim();
+const incomplete = packages.filter((p) => !p.text);
+if (incomplete.length > 0) {
+  console.error("License texts are missing. Add them to scripts/licenses:\n" + incomplete.map((p) => `  ${p.name} ${p.version}: ${p.license}`).join("\n"));
+  process.exit(1);
+}
+
 // Many packages share the same text, which is printed once.
 const texts = new Map();
-for (const p of packages) if (p.text) texts.set(p.text, [...(texts.get(p.text) ?? []), `${p.name} ${p.version}`]);
+for (const p of packages) texts.set(p.text, [...(texts.get(p.text) ?? []), `${p.name} ${p.version}`]);
 
 const output = `# Third-party notices
 
@@ -108,4 +125,4 @@ if (process.argv.includes("--check")) {
 } else {
   writeFileSync(file, output);
 }
-console.log(`${packages.length} components, all licenses reviewed.`);
+console.log(`${packages.length} components, all licenses reviewed and complete.`);

@@ -4,7 +4,7 @@ PlanaSlyde は **GPL-3.0-only** です。配布するバイナリに対応する
 
 ## 依存ライブラリの基準
 
-`scripts/generate-notices.mjs` が、アプリに含まれる npm パッケージと Rust クレートを調べます。確認済みの一覧にないライセンスがあると失敗します。
+`scripts/generate-notices.mjs` が、アプリに含まれる npm パッケージと Rust クレートを調べます。確認済みの一覧にないライセンスがあるとき、またはライセンス本文が見つからないときは失敗します。本文を含まずに公開されているパッケージは、公式リポジトリの本文を `scripts/licenses/` に置いて補います。
 
 | ライセンス | 扱い |
 | --- | --- |
@@ -14,7 +14,7 @@ PlanaSlyde は **GPL-3.0-only** です。配布するバイナリに対応する
 | OFL-1.1(フォント) | 可。フォント単体での販売は不可 |
 | GPL-2.0-only、SSPL、BUSL、独自条項、不明 | 不可 |
 
-配布物には `LICENSE` と `THIRD_PARTY_NOTICES.md` を同梱します。
+配布物には `LICENSE` と `THIRD_PARTY_NOTICES.md` を同梱します。アプリの「設定 → PlanaSlyde について」でも、ライセンスとソースコードの入手先を確認できます。
 
 ## フォント
 

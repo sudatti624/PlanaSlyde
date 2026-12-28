@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "license": "GPL-3.0-only",
+  "repository": { "type": "git", "url": "git+https://github.com/sudatti624/PlanaSlyde.git" },
   "description": "Simple to start. Free to create. A local-first presentation editor.",
   "packageManager": "pnpm@10.30.3",
   "engines": {

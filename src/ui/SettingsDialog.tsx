@@ -1,6 +1,8 @@
 import { Switch } from "radix-ui";
 import { updateSettings, type Theme } from "@/editor/settings";
 import type { Language } from "@/i18n/messages";
+import { useState } from "react";
+import { AboutDialog } from "./AboutDialog";
 import { useSettings, useT } from "./hooks";
 import { Button } from "./primitives/Button";
 import { Row, Segmented } from "./primitives/Fields";
@@ -9,6 +11,8 @@ import { Modal } from "./primitives/Modal";
 export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const t = useT();
   const settings = useSettings((s) => s);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  if (aboutOpen) return <AboutDialog open={open} onOpenChange={(next) => (next ? undefined : setAboutOpen(false))} />;
   return (
     <Modal open={open} onOpenChange={onOpenChange} title={t("settings")}>
       <div className="grid gap-4">
@@ -42,7 +46,8 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
           </Switch.Root>
         </label>
       </div>
-      <div className="mt-6 flex justify-end">
+      <div className="mt-6 flex justify-between">
+        <Button className="-ml-3.5" onClick={() => setAboutOpen(true)}>{t("about")}</Button>
         <Button variant="primary" onClick={() => onOpenChange(false)}>{t("close")}</Button>
       </div>
     </Modal>

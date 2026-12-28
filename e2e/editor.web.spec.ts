@@ -233,6 +233,19 @@ test("draws nothing while idle", async ({ page }) => {
   expect(await frames()).toBe(before);
 });
 
+test("shows the licenses", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await page.getByRole("button", { name: "PlanaSlyde について" }).click();
+  const dialog = page.getByRole("dialog", { name: "PlanaSlyde について" });
+  await expect(dialog).toContainText("https://github.com/sudatti624/PlanaSlyde");
+  await dialog.getByRole("button", { name: "使用しているソフトウェアのライセンス" }).click();
+  await expect(dialog.getByRole("region")).toContainText("SIL OPEN FONT LICENSE");
+  await page.screenshot({ path: "test-results/about.png" });
+  await dialog.getByRole("button", { name: "閉じる" }).click();
+  await expect(page.getByRole("dialog", { name: "設定" })).toBeVisible();
+});
+
 test("works in English without background effects", async ({ page }) => {
   await openEditor(page, "パステル");
   await page.getByRole("button", { name: "設定", exact: true }).click();
