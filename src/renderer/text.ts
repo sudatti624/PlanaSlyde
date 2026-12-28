@@ -23,6 +23,16 @@ export async function loadFonts(nodes: Iterable<FontText>): Promise<void> {
 
 let context: CanvasRenderingContext2D | null = null;
 
+/** The lines as they are drawn, with their place inside of the box. */
+export function measureLines(node: TextNode): { text: string; x: number; width: number }[] {
+  const { lines } = layoutText(node);
+  const { align, letterSpacing } = node.style;
+  return lines.map((text) => {
+    const width = text && context ? context.measureText(text).width - letterSpacing : 0;
+    return { text, width, x: align === "left" ? 0 : (node.width - width) * (align === "center" ? 0.5 : 1) };
+  });
+}
+
 export function layoutText(node: TextNode): { lines: string[]; height: number } {
   context ??= document.createElement("canvas").getContext("2d");
   const ctx = context;

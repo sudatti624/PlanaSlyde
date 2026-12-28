@@ -24,11 +24,23 @@ fn granted(access: &Access, picked: Option<FilePath>) -> Result<Option<String>> 
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
-fn body<'a>(request: &'a Request<'_>) -> Result<&'a [u8]> {
+pub fn body<'a>(request: &'a Request<'_>) -> Result<&'a [u8]> {
     match request.body() {
         InvokeBody::Raw(data) => Ok(data),
         InvokeBody::Json(_) => Err(Error::BadRequest),
     }
+}
+
+/// Makes a title usable as the name of a file or folder.
+pub fn file_name(title: &str) -> String {
+    let name: String = title
+        .chars()
+        .map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c })
+        .take(120)
+        .collect();
+    // Windows ignores dots and spaces at the end.
+    let name = name.trim().trim_end_matches(['.', ' ']);
+    if name.is_empty() { "PlanaSlyde".into() } else { name.into() }
 }
 
 #[tauri::command]
@@ -52,11 +64,7 @@ pub fn pick_save_path(
     access: State<'_, Access>,
     suggested: String,
 ) -> Result<Option<String>> {
-    let name: String = suggested
-        .chars()
-        .map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c })
-        .take(120)
-        .collect();
+    let name = file_name(&suggested);
     granted(
         &access,
         dialog(&app, &window).set_file_name(format!("{name}.plana")).blocking_save_file(),

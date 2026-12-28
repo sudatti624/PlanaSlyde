@@ -4,6 +4,7 @@ import { createShape, createText } from "@/engine/factory";
 import type { Curve } from "@/engine/flowGeometry";
 import { boundsOf, centerOf, rectFromPoints, unionBounds, type Frame, type Point, type Rect } from "@/engine/geometry";
 import { nodesInRect } from "@/engine/hitTest";
+import { pickUnit } from "@/engine/groups";
 import type { SceneNode, Slide } from "@/engine/model";
 import { snapRect, snapSides, type Guide } from "@/engine/snap";
 import { handleDirection, resizeFrame, rotateFrame, scaleFrameWithin, selectionFrame, type Handle } from "@/engine/transform";
@@ -30,7 +31,7 @@ const cancel = () => discardPreview();
 export function moveGesture(start: PointerInput, slide: Slide, size: { width: number; height: number }, zoom: number, onClick?: () => void): Gesture {
   const originals = selectedNodes().filter((n) => !n.locked);
   const bounds = unionBounds(originals.map(boundsOf));
-  const clones = start.alt ? cloneNodes(originals) : null;
+  const clones = start.alt ? cloneNodes(originals, 0, slide.nodes) : null;
   const moving = new Set(originals.map((n) => n.id));
   const targets = [
     { x: 0, y: 0, ...size },
@@ -123,13 +124,19 @@ export function rotateGesture(start: PointerInput): Gesture {
 }
 
 export function marqueeGesture(start: PointerInput): Gesture {
+  const units = new Map<string, readonly string[]>();
+  const unitOf = (slide: Slide, n: SceneNode) => {
+    let ids = units.get(n.id);
+    if (!ids) for (const id of (ids = pickUnit(slide.nodes, n, []).ids)) units.set(id, ids);
+    return ids;
+  };
   const initial = start.shift ? editorStore.getState().selection : [];
   if (!start.shift) select([]);
   return {
     move(input) {
       const marquee = rectFromPoints(start.world, input.world);
       const slide = currentSlide();
-      const hits = slide ? nodesInRect(slide, marquee).map((n) => n.id) : [];
+      const hits = slide ? nodesInRect(slide, marquee).flatMap((n) => unitOf(slide, n)) : [];
       select([...new Set([...initial, ...hits])]);
       return { marquee };
     },

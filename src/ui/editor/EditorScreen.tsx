@@ -9,6 +9,7 @@ import { LayoutPanel } from "../panels/LayoutPanel";
 import { MotionPanel } from "../panels/MotionPanel";
 import { SlidesPanel } from "../panels/SlidesPanel";
 import { CanvasView } from "./CanvasView";
+import { NotesPanel, NOTES_HEIGHT } from "./NotesPanel";
 import { SidePanel } from "./SidePanel";
 import { TimelinePanel, TIMELINE_HEIGHT } from "./TimelinePanel";
 import { ToolBar } from "./ToolBar";
@@ -19,11 +20,12 @@ export function EditorScreen({ dark, onOpenSettings }: { dark: boolean; onOpenSe
   const t = useT();
   const [controller, setController] = useState<CanvasController | null>(null);
   const flow = useEditor((s) => s.view === "flow");
-  const { leftOpen, rightOpen, leftWidth, rightWidth, leftTab, rightTab, timelineOpen } = useSettings((s) => s);
+  const { leftOpen, rightOpen, leftWidth, rightWidth, leftTab, rightTab, timelineOpen, notesOpen } = useSettings((s) => s);
   const left = leftOpen ? leftWidth + 24 : 12;
   const right = rightOpen ? rightWidth + 24 : 12;
   const timeline = timelineOpen && !flow;
-  const bottom = timeline ? TIMELINE_HEIGHT + 12 : 0;
+  const notes = notesOpen && !timeline && !flow;
+  const bottom = timeline ? TIMELINE_HEIGHT + 12 : notes ? NOTES_HEIGHT + 12 : 0;
   return (
     <div className="flex h-full flex-col px-2.5 pb-2.5">
       <TopBar onOpenSettings={onOpenSettings} />
@@ -65,6 +67,7 @@ export function EditorScreen({ dark, onOpenSettings }: { dark: boolean; onOpenSe
         <div className="absolute" style={{ right, bottom: bottom + 12 }}>
           <ZoomControl controller={controller} />
         </div>
+        {notes && <div className="absolute bottom-3" style={{ left, right, height: NOTES_HEIGHT }}><NotesPanel /></div>}
         {timeline && <div className="absolute bottom-3" style={{ left, right, height: TIMELINE_HEIGHT }}><TimelinePanel /></div>}
       </main>
     </div>

@@ -53,12 +53,32 @@ export interface McpBridge {
   test(): Promise<boolean>;
 }
 
+/** Files that are written but never read again. One at a time. */
+export interface Exports {
+  /** Asks for the place. pngs creates a new folder. Null when the user cancels. */
+  pick(kind: "pdf" | "png" | "pngs", suggested: string): Promise<string | null>;
+  /** Continues the file. With pngs, every call adds a complete one. */
+  write(data: Uint8Array): Promise<void>;
+  /** Without keep, everything written so far is removed. */
+  finish(keep: boolean): Promise<void>;
+}
+
+/** The second window during a presentation. */
+export interface PresenterWindow {
+  /** Resolves with the number of displays, or null when it could not be opened. */
+  open(id: string, title: string): Promise<number | null>;
+  swap(): Promise<void>;
+  close(): Promise<void>;
+}
+
 /** Everything the app needs from the operating system. */
 export interface Platform {
   /** False in a plain browser, where projects can be edited but not stored. */
   readonly hasFiles: boolean;
   /** Null where no server can run. */
   readonly mcp: McpBridge | null;
+  readonly exports: Exports;
+  readonly presenter: PresenterWindow;
   launchFile(): Promise<string | null>;
   pickProject(): Promise<string | null>;
   pickSavePath(suggested: string): Promise<string | null>;

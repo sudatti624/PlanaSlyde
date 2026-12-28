@@ -1,6 +1,7 @@
 /** Pure document operations. They return the same reference when nothing changes. */
 import { connect, defaultRoute, insertAfter, moveInFlow, removeFromFlow } from "./flow";
 import { boundsOf, unionBounds, type Rect } from "./geometry";
+import { copyGroups, selectionUnits } from "./groups";
 import { createId } from "./id";
 import type { AssetInfo, PlanaDocument, SceneNode, Slide } from "./model";
 
@@ -28,16 +29,27 @@ export function updateNodes(doc: PlanaDocument, slideId: string, ids: Iterable<s
   });
 }
 
+/** A group of one object is no group. */
+function dropSingleGroups(nodes: SceneNode[]): SceneNode[] {
+  const sizes = new Map<string, number>();
+  for (const n of nodes) for (const g of n.groups) sizes.set(g, (sizes.get(g) ?? 0) + 1);
+  return nodes.map((n) => (n.groups.some((g) => sizes.get(g) === 1) ? { ...n, groups: n.groups.filter((g) => sizes.get(g) !== 1) } : n));
+}
+
 export function removeNodes(doc: PlanaDocument, slideId: string, ids: Iterable<string>): PlanaDocument {
   const targets = new Set(ids);
   return updateSlide(doc, slideId, (s) => {
     const nodes = s.nodes.filter((n) => !targets.has(n.id));
-    return nodes.length === s.nodes.length ? s : { ...s, nodes, animations: s.animations.filter((a) => !targets.has(a.nodeId)) };
+    if (nodes.length === s.nodes.length) return s;
+    return { ...s, nodes: dropSingleGroups(nodes), animations: s.animations.filter((a) => !targets.has(a.nodeId)) };
   });
 }
 
-export const cloneNodes = (nodes: readonly SceneNode[], offset = 0): SceneNode[] =>
-  nodes.map((n) => ({ ...n, id: createId(), x: n.x + offset, y: n.y + offset }));
+/** `all`: the objects of the slide the copies stay on, to tell complete groups from single members. */
+export function cloneNodes(nodes: readonly SceneNode[], offset = 0, all: readonly SceneNode[] = nodes): SceneNode[] {
+  const groups = copyGroups(nodes, all);
+  return nodes.map((n) => ({ ...n, id: createId(), x: n.x + offset, y: n.y + offset, groups: groups(n.groups) }));
+}
 
 export type StackMove = "front" | "forward" | "backward" | "back";
 
@@ -78,13 +90,25 @@ export const moveNode = (doc: PlanaDocument, slideId: string, nodeId: string, to
 
 export type Alignment = "left" | "center" | "right" | "top" | "middle" | "bottom";
 
-/** Aligns to the slide for a single node, otherwise to the bounds of the selection. */
+/** Bounds by object id. The members of a group share those of the group. */
+function unitBounds(nodes: readonly SceneNode[], ids: readonly string[]): Map<string, { key: string; bounds: Rect }> {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const out = new Map<string, { key: string; bounds: Rect }>();
+  for (const unit of selectionUnits(nodes, ids)) {
+    const bounds = unionBounds(unit.ids.flatMap((id) => byId.get(id) ?? []).map(boundsOf));
+    if (bounds) for (const id of unit.ids) out.set(id, { key: unit.ids[0] ?? id, bounds });
+  }
+  return out;
+}
+
+/** Aligns to the slide for a single object or group, otherwise to the bounds of the selection. */
 export function alignNodes(doc: PlanaDocument, slideId: string, ids: readonly string[], alignment: Alignment): PlanaDocument {
-  const nodes = doc.slides[slideId]?.nodes.filter((n) => ids.includes(n.id)) ?? [];
-  const area: Rect | null = nodes.length === 1 ? { x: 0, y: 0, ...doc.slideSize } : unionBounds(nodes.map(boundsOf));
+  const units = unitBounds(doc.slides[slideId]?.nodes ?? [], ids);
+  const single = new Set([...units.values()].map((u) => u.key)).size === 1;
+  const area: Rect | null = single ? { x: 0, y: 0, ...doc.slideSize } : unionBounds([...units.values()].map((u) => u.bounds));
   if (!area) return doc;
   return updateNodes(doc, slideId, ids, (n) => {
-    const b = boundsOf(n);
+    const b = units.get(n.id)?.bounds ?? boundsOf(n);
     let { x, y } = n;
     if (alignment === "left") x += area.x - b.x;
     if (alignment === "center") x += area.x + area.width / 2 - (b.x + b.width / 2);
@@ -98,12 +122,9 @@ export function alignNodes(doc: PlanaDocument, slideId: string, ids: readonly st
 
 /** Equalises the gaps between nodes. The outermost nodes stay in place. */
 export function distributeNodes(doc: PlanaDocument, slideId: string, ids: readonly string[], axis: "x" | "y"): PlanaDocument {
-  const items = (doc.slides[slideId]?.nodes ?? [])
-    .filter((n) => ids.includes(n.id))
-    .map((n) => {
-      const b = boundsOf(n);
-      return axis === "x" ? { id: n.id, start: b.x, length: b.width } : { id: n.id, start: b.y, length: b.height };
-    })
+  const units = unitBounds(doc.slides[slideId]?.nodes ?? [], ids);
+  const items = [...new Map([...units.values()].map((u) => [u.key, u.bounds]))]
+    .map(([id, b]) => (axis === "x" ? { id, start: b.x, length: b.width } : { id, start: b.y, length: b.height }))
     .sort((a, b) => a.start - b.start);
   const first = items[0];
   const last = items.at(-1);
@@ -117,7 +138,7 @@ export function distributeNodes(doc: PlanaDocument, slideId: string, ids: readon
     cursor += item.length + gap;
   }
   return updateNodes(doc, slideId, ids, (n) => {
-    const d = shift.get(n.id) ?? 0;
+    const d = shift.get(units.get(n.id)?.key ?? n.id) ?? 0;
     if (Math.abs(d) < 1e-9) return n;
     return axis === "x" ? { ...n, x: n.x + d } : { ...n, y: n.y + d };
   });

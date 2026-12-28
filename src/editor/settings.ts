@@ -17,6 +17,10 @@ export interface Settings {
   leftTab: LeftTab;
   rightTab: RightTab;
   timelineOpen: boolean;
+  /** Shares its place with the timeline, which goes first. */
+  notesOpen: boolean;
+  /** Opens the window for the presenter with every presentation. */
+  presenterView: boolean;
   /** Whether the advanced sections are expanded. */
   advanced: boolean;
 }
@@ -36,6 +40,8 @@ export const settingsStore = createStore<Settings>()(
       leftTab: "slides",
       rightTab: "design",
       timelineOpen: false,
+      notesOpen: false,
+      presenterView: false,
       advanced: false,
     }),
     { name: "planaslyde.settings", version: 1 },

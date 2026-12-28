@@ -1,6 +1,6 @@
 import { createId } from "./id";
 import {
-  SCHEMA_VERSION,
+  DEFAULT_PATTERN, SCHEMA_VERSION,
   type AssetInfo, type ImageNode, type Paint, type PlanaDocument, type ShapeKind, type ShapeNode, type Slide, type TextNode, type TextStyle,
 } from "./model";
 import type { Rect } from "./geometry";
@@ -16,7 +16,7 @@ export type SlideSizePreset = keyof typeof SLIDE_SIZES;
 export const solid = (color: string, opacity = 1): Paint => ({ type: "solid", color, opacity });
 
 const base = (name: string, rect: Rect) => ({
-  id: createId(), name, ...rect, rotation: 0, opacity: 1, visible: true, locked: false,
+  id: createId(), name, ...rect, rotation: 0, opacity: 1, visible: true, locked: false, groups: [],
 });
 
 export const DEFAULT_TEXT_STYLE: TextStyle = {
@@ -40,7 +40,7 @@ export const createImage = (asset: AssetInfo, rect: Rect): ImageNode => ({
   ...base(asset.name, rect), type: "image", assetId: asset.id, fit: "cover", cornerRadii: [0, 0, 0, 0],
 });
 
-export const createSlide = (name: string): Slide => ({ id: createId(), name, background: solid("#FFFFFF"), nodes: [], animations: [] });
+export const createSlide = (name: string): Slide => ({ id: createId(), name, background: solid("#FFFFFF"), pattern: DEFAULT_PATTERN, notes: "", nodes: [], animations: [] });
 
 export function createDocument(title: string, slideName: string, slideSize: { width: number; height: number } = SLIDE_SIZES["16:9"]): PlanaDocument {
   const slide = createSlide(slideName);

@@ -1,0 +1,90 @@
+/** Turns slides into PDF and PNG files, one after the other. */
+import type { PlanaDocument, Slide, TextNode } from "@/engine/model";
+import { centerOf, rotatePoint } from "@/engine/geometry";
+import { PdfWriter, type TextRun } from "@/engine/pdf";
+import { platform } from "@/platform";
+import { measureLines } from "@/renderer/text";
+import { currentDocument, documentStore } from "./documentStore";
+import { editorStore } from "./editorStore";
+import { renderThumbnail } from "./thumbnails";
+
+export interface ExportOptions { format: "pdf" | "png"; slides: "all" | "current"; detail: "standard" | "high" }
+
+/** Pixels on the longer side. */
+export const EXPORT_PIXELS = { standard: 1920, high: 3840 } as const;
+const JPEG_QUALITY = 0.92;
+/** Where the baseline lies below the middle of a line, in font sizes. */
+const BASELINE = 0.35;
+
+export class CanvasMissingError extends Error {
+  override name = "CanvasMissingError";
+}
+
+const decode = (dataUrl: string) => Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(",") + 1)), (c) => c.charCodeAt(0));
+
+function textRuns(slide: Slide): TextRun[] {
+  return slide.nodes.filter((n): n is TextNode => n.type === "text" && n.visible).flatMap((n) => {
+    const { fontSize, lineHeight } = n.style;
+    return measureLines(n).map(({ text, x, width }, i) => {
+      const start = rotatePoint({ x: n.x + x, y: n.y + (i + 0.5) * fontSize * lineHeight + BASELINE * fontSize }, n.rotation, centerOf(n));
+      return { text, ...start, width, size: fontSize, angle: n.rotation };
+    });
+  });
+}
+
+/** JPEG has no transparency. What shines through is paper. */
+function onWhite(source: HTMLCanvasElement): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = source.width;
+  canvas.height = source.height;
+  const context = canvas.getContext("2d");
+  if (!context) throw new CanvasMissingError();
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(source, 0, 0);
+  return canvas;
+}
+
+async function picture(slide: Slide, doc: PlanaDocument, detail: ExportOptions["detail"]): Promise<HTMLCanvasElement> {
+  const { width, height } = doc.slideSize;
+  const canvas = await renderThumbnail(slide, doc, Math.round((EXPORT_PIXELS[detail] * width) / Math.max(width, height)));
+  if (!canvas) throw new CanvasMissingError();
+  return canvas;
+}
+
+/** Resolves with the place of the result, or null when the user has cancelled. */
+export async function exportSlides(options: ExportOptions, onProgress: (done: number, total: number) => void, signal: AbortSignal): Promise<string | null> {
+  const doc = currentDocument(documentStore.getState());
+  if (!doc) return null;
+  const { slideId } = editorStore.getState();
+  const ids = options.slides === "all" ? doc.slideOrder : [slideId ?? ""];
+  const slides = ids.flatMap((id) => doc.slides[id] ?? []);
+  const name = options.slides === "all" ? doc.title : `${doc.title} ${doc.slideOrder.indexOf(ids[0] ?? "") + 1}`;
+  const target = await platform.exports.pick(options.format === "pdf" ? "pdf" : slides.length > 1 ? "pngs" : "png", name);
+  if (target === null) return null;
+  let complete = false;
+  try {
+    onProgress(0, slides.length);
+    const pdf = options.format === "pdf" ? new PdfWriter(doc.title) : null;
+    if (pdf) await platform.exports.write(pdf.begin());
+    for (const [i, slide] of slides.entries()) {
+      if (signal.aborted) return null;
+      const canvas = await picture(slide, doc, options.detail);
+      if (pdf) {
+        const jpeg = decode(onWhite(canvas).toDataURL("image/jpeg", JPEG_QUALITY));
+        await platform.exports.write(pdf.page({ ...doc.slideSize, jpeg, pixelWidth: canvas.width, pixelHeight: canvas.height, text: textRuns(slide) }));
+      } else await platform.exports.write(decode(canvas.toDataURL("image/png")));
+      onProgress(i + 1, slides.length);
+      // Lets the progress appear and the cancel button react.
+      await new Promise((done) => setTimeout(done));
+    }
+    if (signal.aborted) return null;
+    if (pdf) await platform.exports.write(pdf.end());
+    complete = true;
+  } finally {
+    // Nothing half finished stays behind.
+    if (!complete) await platform.exports.finish(false).catch(console.warn);
+  }
+  await platform.exports.finish(true);
+  return target;
+}

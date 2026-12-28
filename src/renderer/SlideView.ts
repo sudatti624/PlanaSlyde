@@ -3,6 +3,7 @@ import type { Poses } from "@/engine/animation";
 import { boundsOf, rectsIntersect, type Rect } from "@/engine/geometry";
 import type { Paint, Slide } from "@/engine/model";
 import { NodeView } from "./NodeView";
+import { PatternView } from "./pattern";
 import { applyFill } from "./paint";
 import type { TextureStore } from "./TextureStore";
 
@@ -12,6 +13,7 @@ export interface Size { width: number; height: number }
 export class SlideView {
   readonly container = new Container();
   private readonly background = new Graphics();
+  private readonly pattern = new PatternView();
   private readonly layer = new Container();
   private readonly views = new Map<string, NodeView>();
   private gradient: FillGradient | null = null;
@@ -20,7 +22,7 @@ export class SlideView {
   private size: Size = { width: 0, height: 0 };
 
   constructor(private readonly textures: TextureStore) {
-    this.container.addChild(this.background, this.layer);
+    this.container.addChild(this.background, this.pattern.sprite, this.layer);
   }
 
   update(slide: Slide, size: Size, resolution: number, options: { hiddenNodeId?: string | null; force?: boolean; visible?: Rect } = {}): void {
@@ -37,6 +39,7 @@ export class SlideView {
       this.gradient?.destroy();
       this.gradient = applyFill(this.background, slide.background);
     }
+    this.pattern.update(slide.pattern, size.width, size.height, resolution);
     const remaining = new Set(this.views.keys());
     slide.nodes.forEach((node, index) => {
       remaining.delete(node.id);
@@ -69,6 +72,7 @@ export class SlideView {
     for (const view of this.views.values()) view.destroy();
     this.views.clear();
     this.gradient?.destroy();
+    this.pattern.destroy();
     this.container.destroy({ children: true });
   }
 }

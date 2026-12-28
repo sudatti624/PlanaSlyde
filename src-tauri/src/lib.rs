@@ -2,12 +2,14 @@ mod access;
 mod commands;
 mod container;
 mod error;
+mod export;
 mod mcp;
+mod presenter;
 mod recovery;
 
 use std::path::PathBuf;
 
-use tauri::{Manager, WebviewWindowBuilder};
+use tauri::{Manager, WebviewWindowBuilder, WindowEvent};
 
 use access::{Access, is_project};
 use commands::{LaunchFile, RecoveryState};
@@ -35,6 +37,8 @@ pub fn run() {
                 app.path().app_data_dir()?.join("mcp.json"),
                 app.handle().clone(),
             ));
+            app.manage(export::Export::default());
+            app.manage(presenter::Presenter::default());
             app.manage(LaunchFile(launch.map(|p| p.to_string_lossy().into_owned())));
             // Built here because the configuration cannot allow the paste command of the menu.
             let window = app.config().app.windows.first().ok_or("no window configured")?.clone();
@@ -42,6 +46,12 @@ pub fn run() {
                 .enable_clipboard_access()
                 .build()?;
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // The app ends with its main window.
+            if window.label() == "main" && matches!(event, WindowEvent::Destroyed) {
+                presenter::close(window.app_handle());
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::launch_file,
@@ -58,6 +68,12 @@ pub fn run() {
             commands::find_recovery,
             commands::read_recovery,
             commands::discard_recovery,
+            export::pick_export,
+            export::write_export,
+            export::finish_export,
+            presenter::open_presenter,
+            presenter::swap_displays,
+            presenter::close_presenter,
             mcp::mcp_status,
             mcp::mcp_ready,
             mcp::mcp_configure,

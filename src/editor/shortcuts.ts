@@ -3,7 +3,7 @@ import { removeAnimation } from "./animationActions";
 import { animationPreview, stopAnimationPreview } from "./animationPreview";
 import { handleCopy, handlePaste } from "./clipboard";
 import { redoChange, sealHistory, undoChange } from "./documentStore";
-import { editorStore, present, select, selectSlides, setView, type Tool } from "./editorStore";
+import { editorStore, present, selectSlides, setView, type Tool } from "./editorStore";
 import { deleteFlowSelection, nudgeSlides, selectAllSlides } from "./flowActions";
 import { openWithDialog, saveProject } from "./project";
 
@@ -24,6 +24,9 @@ function withControl(key: string, e: KeyboardEvent, canvas: CanvasCommands): boo
       return true;
     case "y":
       redoChange();
+      return true;
+    case "g":
+      if (!inFlow()) (e.shiftKey ? actions.ungroupSelection : actions.groupSelection)();
       return true;
     case "d":
       if (inFlow()) editorStore.getState().flowSelection.forEach(actions.duplicateSlide);
@@ -72,7 +75,7 @@ function plain(key: string, e: KeyboardEvent, canvas: CanvasCommands): boolean {
       else if (!canvas.cancelGesture()) {
         if (editorStore.getState().tool !== "select") editorStore.setState({ tool: "select" });
         else if (flow) selectSlides([]);
-        else select([]);
+        else actions.leaveGroup();
       }
       return true;
     case "arrowleft":
@@ -114,6 +117,12 @@ export function installShortcuts(canvas: CanvasCommands): () => void {
       e.preventDefault();
       actions.finishTextEditing();
       present(e.shiftKey ? editorStore.getState().slideId : null);
+      return;
+    }
+    if (e.ctrlKey && !e.altKey && !e.shiftKey && key === "e") {
+      e.preventDefault();
+      actions.finishTextEditing();
+      editorStore.setState({ exportOpen: true });
       return;
     }
     // File commands also work while typing.

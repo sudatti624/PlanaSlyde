@@ -71,7 +71,7 @@ export function CanvasView({ dark, controller, onReady, insetLeft, insetRight, i
 
   useEffect(() => controller?.setInsets({ top: 28, bottom: 88 + insetBottom, left: insetLeft + 20, right: insetRight + 20 }), [controller, insetLeft, insetRight, insetBottom]);
   useEffect(() => controller?.setDark(dark), [controller, dark]);
-  useEffect(() => renderer?.setGridColor(dark ? "#3A3548" : "#DEDEDE", 1), [renderer, dark]);
+  useEffect(() => renderer?.setGridColor(dark ? "#5A526F" : "#B7AFD2", 1), [renderer, dark]);
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault();

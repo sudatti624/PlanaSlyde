@@ -1,7 +1,8 @@
 /** User actions. Everything the UI, the shortcuts and the canvas trigger goes through here. */
 import * as commands from "@/engine/commands";
 import { createImage, createSlide } from "@/engine/factory";
-import type { AssetInfo, PlanaDocument, SceneNode, Slide } from "@/engine/model";
+import { groupNodes, pickUnit, ungroupNodes } from "@/engine/groups";
+import { LIMITS, type AssetInfo, type PlanaDocument, type SceneNode, type Slide, type SlidePattern } from "@/engine/model";
 import { resizeAnchored } from "@/engine/transform";
 import type { MessageKey } from "@/i18n/messages";
 import { fontsReady, layoutText, loadFonts } from "@/renderer/text";
@@ -44,8 +45,14 @@ export function updateNodes(ids: readonly string[], label: MessageKey, change: (
 export const updateSelection = (label: MessageKey, change: (n: SceneNode) => SceneNode, mergeKey: string | null = null) =>
   updateNodes(editorStore.getState().selection, label, change, mergeKey && `${mergeKey}:${editorStore.getState().selection.join()}`);
 
+export const updateNotes = (id: string, notes: string) =>
+  applyChange("notes", (doc) => commands.updateSlide(doc, id, (s) => (s.notes === notes ? s : { ...s, notes: notes.slice(0, LIMITS.notesLength) })), `notes:${id}`);
+
 export const updateBackground = (background: Slide["background"], mergeKey: string | null = null) =>
   applyChange("hStyle", (doc) => commands.updateSlide(doc, slideId(), (s) => ({ ...s, background })), mergeKey && `${mergeKey}:${slideId()}`);
+
+export const updatePattern = (change: Partial<SlidePattern>, mergeKey: string | null = null) =>
+  applyChange("hStyle", (doc) => commands.updateSlide(doc, slideId(), (s) => ({ ...s, pattern: { ...s.pattern, ...change } })), mergeKey && `${mergeKey}:${slideId()}`);
 
 export function addNodes(nodes: readonly SceneNode[], label: MessageKey = "hAdd", assets: readonly AssetInfo[] = []): void {
   if (nodes.length === 0) return;
@@ -60,16 +67,32 @@ export const deleteSelection = () => {
   const ids = unlockedSelection();
   applyChange("delete", (doc) => commands.removeNodes(doc, slideId(), ids));
 };
-export const duplicateSelection = () => addNodes(commands.cloneNodes(selectedNodes(), 32), "duplicate");
+export const duplicateSelection = () => addNodes(commands.cloneNodes(selectedNodes(), 32, currentSlide()?.nodes), "duplicate");
 export const restackSelection = (move: commands.StackMove) =>
   applyChange("hOrder", (doc) => commands.restack(doc, slideId(), editorStore.getState().selection, move));
 export const moveLayer = (id: string, toIndex: number) => applyChange("hOrder", (doc) => commands.moveNode(doc, slideId(), id, toIndex));
+export function groupSelection(): void {
+  const { selection } = editorStore.getState();
+  applyChange("group", (doc) => groupNodes(doc, slideId(), selection));
+  select(selection);
+}
+export const ungroupSelection = () => applyChange("ungroup", (doc) => ungroupNodes(doc, slideId(), editorStore.getState().selection));
 export const alignSelection = (alignment: commands.Alignment) =>
   applyChange("hAlign", (doc) => commands.alignNodes(doc, slideId(), unlockedSelection(), alignment));
 export const distributeSelection = (axis: "x" | "y") =>
   applyChange("hAlign", (doc) => commands.distributeNodes(doc, slideId(), unlockedSelection(), axis));
 export const nudgeSelection = (dx: number, dy: number) =>
   updateNodes(unlockedSelection(), "hMove", (n) => ({ ...n, x: n.x + dx, y: n.y + dy }), `nudge:${editorStore.getState().selection.join()}`);
+/** Escape: from a member to its group, then to nothing. */
+export function leaveGroup(): void {
+  const { scope } = editorStore.getState();
+  const [node] = selectedNodes();
+  const nodes = currentSlide()?.nodes;
+  if (scope.length === 0 || !node || !nodes) return select([]);
+  const outer = pickUnit(nodes, node, scope.slice(0, -1));
+  select(outer.ids, outer.scope);
+}
+
 export const selectAll = () => select(currentSlide()?.nodes.filter((n) => n.visible && !n.locked).map((n) => n.id) ?? []);
 
 // Slides
@@ -80,7 +103,7 @@ export function addSlide(): void {
   let id = "";
   applyChange("addSlide", (doc) => {
     const current = doc.slides[slideId()];
-    const slide = { ...createSlide(slideName(doc)), ...(current && { background: current.background }) };
+    const slide = { ...createSlide(slideName(doc)), ...(current && { background: current.background, pattern: current.pattern }) };
     id = slide.id;
     return commands.insertSlide(doc, slide, current?.id ?? doc.slideOrder.at(-1) ?? null);
   });

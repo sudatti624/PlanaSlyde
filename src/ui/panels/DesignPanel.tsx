@@ -1,6 +1,6 @@
 import { AlignCenter, AlignLeft, AlignRight } from "lucide-react";
-import { updateBackground, updateSelection } from "@/editor/actions";
-import type { CornerRadii, ImageNode, SceneNode, ShapeNode, TextNode, TextStyle } from "@/engine/model";
+import { updateBackground, updatePattern, updateSelection } from "@/editor/actions";
+import { PATTERN_TYPES, type CornerRadii, type ImageNode, type Paint, type SceneNode, type ShapeNode, type Slide, type SlidePattern, type TextNode, type TextStyle } from "@/engine/model";
 import type { MessageKey } from "@/i18n/messages";
 import { useSelectedNodes, useSlide, useT } from "../hooks";
 import { ColorRow, NumberInput, Row, Segmented, SliderRow } from "../primitives/Fields";
@@ -113,6 +113,32 @@ function ShapeSections({ node }: { node: ShapeNode }) {
   );
 }
 
+const PATTERN_LABELS: Record<SlidePattern["type"], MessageKey> = { none: "patternNone", dots: "patternDots", grid: "patternGrid" };
+
+function isDark(paint: Paint): boolean {
+  const color = paint.type === "solid" ? paint.color : (paint.stops[0]?.color ?? "#FFFFFF");
+  const [r = 0, g = 0, b = 0] = [1, 3, 5].map((i) => Number.parseInt(color.slice(i, i + 2), 16));
+  return r * 0.299 + g * 0.587 + b * 0.114 < 128;
+}
+
+function PatternSection({ slide: { pattern, background } }: { slide: Slide }) {
+  const t = useT();
+  // Black on black would look as if nothing had happened.
+  const choose = (type: SlidePattern["type"]) => updatePattern({ type, ...(pattern.type === "none" && { color: isDark(background) ? "#FFFFFF" : "#202020" }) });
+  return (
+    <Section title={t("pattern")}>
+      <Segmented label={t("pattern")} value={pattern.type} onChange={choose} options={PATTERN_TYPES.map((type) => ({ value: type, label: t(PATTERN_LABELS[type]) }))} />
+      {pattern.type !== "none" && (
+        <>
+          <SliderRow label={t("patternSpacing")} value={pattern.spacing} min={8} max={200} onChange={(v) => updatePattern({ spacing: Math.min(1000, Math.max(8, v)) }, "pattern-spacing")} />
+          <ColorRow label={t("color")} value={pattern.color} onChange={(color) => updatePattern({ color }, "pattern-color")} />
+          <SliderRow label={t("opacity")} value={pattern.opacity * 100} suffix="%" onChange={(v) => updatePattern({ opacity: Math.min(1, v / 100) }, "pattern-opacity")} />
+        </>
+      )}
+    </Section>
+  );
+}
+
 /** Shows only what applies to the selection. Each section goes from presets to exact values. */
 export function DesignPanel() {
   const t = useT();
@@ -122,9 +148,12 @@ export function DesignPanel() {
   if (!slide) return null;
   if (!first) {
     return (
-      <Section title={t("background")}>
-        <PaintEditor paint={slide.background} onChange={(paint, key) => paint && updateBackground(paint, key ?? null)} />
-      </Section>
+      <>
+        <Section title={t("background")}>
+          <PaintEditor paint={slide.background} onChange={(paint, key) => paint && updateBackground(paint, key ?? null)} />
+        </Section>
+        <PatternSection slide={slide} />
+      </>
     );
   }
   const text = nodes.find(isType("text"));

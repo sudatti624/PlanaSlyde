@@ -8,7 +8,8 @@ import * as commands from "@/engine/commands";
 import { checkSlide } from "@/engine/checks";
 import { createImage, createShape, createSlide, createText, solid } from "@/engine/factory";
 import * as flow from "@/engine/flow";
-import { animationSchema, IMAGE_MIME_TYPES, LIMITS, paintSchema, SHAPE_KINDS, strokeSchema, textStyleSchema, transitionSchema, type PlanaDocument, type SceneNode, type Slide } from "@/engine/model";
+import { groupNodes, ungroupNodes } from "@/engine/groups";
+import { animationSchema, IMAGE_MIME_TYPES, DEFAULT_PATTERN, LIMITS, paintSchema, patternSchema, SHAPE_KINDS, strokeSchema, textStyleSchema, transitionSchema, type PlanaDocument, type SceneNode, type Slide } from "@/engine/model";
 import type { McpPermission } from "@/platform";
 import { loadFonts } from "@/renderer/text";
 import { fitText } from "../actions";
@@ -82,6 +83,8 @@ const placement = {
 const style = textStyleSchema.partial().describe("Defaults: 48 px, weight 400, #202020, left, line height 1.5");
 const radius = z.number().min(0).max(10_000).describe("Corner radius of rectangles and images");
 const text = z.string().max(LIMITS.textLength);
+const pattern = patternSchema.partial().describe("Dots or squared paper over the background. Defaults: none, spacing 40, #202020, opacity 0.2");
+const notes = z.string().max(LIMITS.notesLength);
 
 const objectInput = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("text"), text, x: coordinate, y: coordinate, width: length, style: style.optional(), ...placement }),
@@ -228,9 +231,9 @@ export const TOOLS: readonly Tool[] = [
   }),
   define({
     name: "get_slide", title: "Get slide", permission: "read", readOnly: true,
-    description: "All objects of one slide with position, text and style, and its animations in playback order. Later objects lie on top.",
+    description: "All objects of one slide with position, text and style, the speaker notes, and its animations in playback order. Later objects lie on top. groups lists the ids of the groups an object is in, the outermost first.",
     input: z.strictObject({ slideId: id }),
-    output: z.object({ revision, id: z.string(), name: z.string(), background: paintSchema, objects: z.array(z.looseObject({ id: z.string(), type: z.string() })), animations: z.array(animationSchema) }),
+    output: z.object({ revision, id: z.string(), name: z.string(), background: paintSchema, pattern: patternSchema, notes: z.string(), objects: z.array(z.looseObject({ id: z.string(), type: z.string() })), animations: z.array(animationSchema) }),
     run: ({ slideId }) => {
       const doc = document();
       const { nodes, ...slide } = slideOf(doc, slideId);
@@ -295,7 +298,7 @@ export const TOOLS: readonly Tool[] = [
     description: "Adds slides with their objects, in order, after the given slide or at the end. They are also inserted into the playback flow. Returns the slide ids.",
     input: z.strictObject({
       afterSlideId: id.optional(), ifRevision,
-      slides: z.array(z.strictObject({ name: z.string().max(200).optional(), background: paint.optional(), objects: z.array(objectInput).max(500).default([]) })).min(1).max(100),
+      slides: z.array(z.strictObject({ name: z.string().max(200).optional(), background: paint.optional(), pattern: pattern.optional(), notes: notes.optional(), objects: z.array(objectInput).max(500).default([]) })).min(1).max(100),
     }),
     output: changed,
     run: async (args, context) => {
@@ -306,7 +309,7 @@ export const TOOLS: readonly Tool[] = [
         let after = args.afterSlideId === undefined ? (doc.slideOrder.at(-1) ?? null) : slideOf(doc, args.afterSlideId).id;
         if (doc.slideOrder.length + args.slides.length > LIMITS.slides) throw new ToolError(`A presentation can have at most ${LIMITS.slides} slides.`);
         for (const s of args.slides) {
-          const slide = { ...createSlide(s.name ?? `${t("slide")} ${doc.slideOrder.length + 1}`), ...(s.background && { background: toPaint(s.background) }), nodes: s.objects.map(build) };
+          const slide = { ...createSlide(s.name ?? `${t("slide")} ${doc.slideOrder.length + 1}`), ...(s.background && { background: toPaint(s.background) }), pattern: { ...DEFAULT_PATTERN, ...defined(s.pattern ?? {}) }, notes: s.notes ?? "", nodes: s.objects.map(build) };
           doc = commands.insertSlide(doc, slide, after);
           after = slide.id;
           ids.push(slide.id);
@@ -318,14 +321,14 @@ export const TOOLS: readonly Tool[] = [
   }),
   define({
     name: "update_slide", title: "Update slide", permission: "slides",
-    description: "Changes the name, the background or the position in the slide list (index from 0).",
-    input: z.strictObject({ slideId: id, name: z.string().max(200).optional(), background: paint.optional(), index: z.number().int().min(0).optional(), ifRevision }),
+    description: "Changes the name, the background, its pattern (none, dots or grid), the speaker notes or the position in the slide list (index from 0). The audience never sees the notes.",
+    input: z.strictObject({ slideId: id, name: z.string().max(200).optional(), background: paint.optional(), pattern: pattern.optional(), notes: notes.optional(), index: z.number().int().min(0).optional(), ifRevision }),
     output: changed,
-    run: ({ slideId, name, background, index, ifRevision }, context) => ({
+    run: ({ slideId, name, background, pattern, notes, index, ifRevision }, context) => ({
       value: {
         revision: edit(context, (doc) => {
           slideOf(doc, slideId);
-          const next = commands.updateSlide(doc, slideId, (s) => ({ ...s, name: name ?? s.name, background: background ? toPaint(background) : s.background }));
+          const next = commands.updateSlide(doc, slideId, (s) => ({ ...s, name: name ?? s.name, background: background ? toPaint(background) : s.background, pattern: { ...s.pattern, ...defined(pattern ?? {}) }, notes: notes ?? s.notes }));
           return index === undefined ? next : commands.moveSlide(next, slideId, index);
         }, ifRevision),
       },
@@ -428,8 +431,8 @@ export const TOOLS: readonly Tool[] = [
   }),
   define({
     name: "arrange_objects", title: "Arrange objects", permission: "objects",
-    description: "Aligns objects to each other (a single one to the slide), spaces three or more evenly, or changes the stacking order.",
-    input: z.strictObject({ slideId: id, objectIds: z.array(id).min(1).max(500), action: z.enum(["left", "center", "right", "top", "middle", "bottom", "distributeX", "distributeY", "front", "forward", "backward", "back"]) }),
+    description: "Aligns objects to each other (a single one to the slide), spaces three or more evenly, changes the stacking order, or combines them into a group that the user moves as one. Complete groups are arranged as one object.",
+    input: z.strictObject({ slideId: id, objectIds: z.array(id).min(1).max(500), action: z.enum(["left", "center", "right", "top", "middle", "bottom", "distributeX", "distributeY", "front", "forward", "backward", "back", "group", "ungroup"]) }),
     output: changed,
     run: ({ slideId, objectIds, action }, context) => {
       const rev = edit(context, (doc) => {
@@ -443,6 +446,10 @@ export const TOOLS: readonly Tool[] = [
           case "backward":
           case "back":
             return commands.restack(doc, slideId, objectIds, action);
+          case "group":
+            return groupNodes(doc, slideId, objectIds);
+          case "ungroup":
+            return ungroupNodes(doc, slideId, objectIds);
           default:
             return commands.alignNodes(doc, slideId, objectIds, action);
         }

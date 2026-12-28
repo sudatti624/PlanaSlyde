@@ -9,6 +9,9 @@ import type { PlayerRenderer } from "@/renderer/PlayerRenderer";
 import { loadFonts } from "@/renderer/text";
 import { assetBytes } from "./assets";
 
+/** Milliseconds without a frame. */
+const STALLED = 1000;
+
 export interface PlayerState {
   slideId: string;
   /** Connections to choose from, the default first. */
@@ -29,6 +32,8 @@ export class Player {
   private running: { edge: FlowEdge; transition: Transition; start: number | null } | null = null;
   private ended = false;
   private frame = 0;
+  private lastFrame = 0;
+  private guard: ReturnType<typeof setTimeout> | undefined;
   /** When the animation steps of the current slide began. */
   private starts: number[] = [];
   private settled = true;
@@ -57,8 +62,24 @@ export class Player {
   }
 
   dispose(): void {
+    clearTimeout(this.guard);
     cancelAnimationFrame(this.frame);
     this.running = null;
+  }
+
+  /**
+   * Windows draw no frames while another one covers them. The presentation still
+   * has to arrive, or the presenter would be stuck.
+   */
+  private watch(): void {
+    clearTimeout(this.guard);
+    if (!this.running && this.settled) return;
+    this.guard = setTimeout(() => {
+      if (performance.now() - this.lastFrame > STALLED) {
+        if (this.running) this.finish();
+        else if (!this.settled) this.skipStep();
+      } else this.watch();
+    }, STALLED);
   }
 
   get state(): PlayerState {
@@ -137,11 +158,14 @@ export class Player {
     if (transition.type === "none" || transition.duration === 0) return this.finish();
     this.onChange(this.state);
     this.step(null);
+    this.lastFrame = performance.now();
+    this.watch();
   }
 
   private readonly step = (now: number | null): void => {
     const run = this.running;
     if (!run) return;
+    this.lastFrame = performance.now();
     // The first frame prepares the incoming slide. Time starts to count after it.
     if (now !== null) run.start ??= now;
     const time = run.start === null || now === null ? 0 : (now - run.start) / run.transition.duration;
@@ -194,10 +218,12 @@ export class Player {
     this.settled = false;
     this.tick(performance.now());
     this.onChange(this.state);
+    this.watch();
   }
 
   /** Draws the current slide, again and again as long as something changes. */
   private readonly tick = (now: number): void => {
+    this.lastFrame = performance.now();
     const timeline = this.timeline(this.current);
     const { starts } = this;
     const poses: Poses = evaluate(timeline, starts, now);

@@ -32,6 +32,16 @@ const mcp: McpBridge = {
 export const tauriPlatform: Platform = {
   hasFiles: true,
   mcp,
+  exports: {
+    pick: (kind, suggested) => call("pick_export", { kind, suggested }),
+    write: (data) => call("write_export", data),
+    finish: (keep) => call("finish_export", { keep }),
+  },
+  presenter: {
+    open: (id, title) => call("open_presenter", { id, title }),
+    swap: () => call("swap_displays"),
+    close: () => call("close_presenter"),
+  },
   launchFile: () => call("launch_file"),
   pickProject: () => call("pick_project"),
   pickSavePath: (suggested) => call("pick_save_path", { suggested }),

@@ -4,6 +4,7 @@ import { defaultRoute } from "@/engine/flow";
 import { flowBounds } from "@/engine/flowGeometry";
 import { toDegrees, unionBounds, type Point } from "@/engine/geometry";
 import { hitTest } from "@/engine/hitTest";
+import { pickUnit } from "@/engine/groups";
 import type { Flow, PlanaDocument } from "@/engine/model";
 import { HANDLES, handleAtPoint, handleDirection, selectionFrame, type Handle } from "@/engine/transform";
 import { fitRect, toWorld, zoomAt, type Insets, type Viewport } from "@/engine/viewport";
@@ -167,7 +168,10 @@ export class CanvasController {
     const slide = currentSlide();
     const hit = slide && hitTest(slide, this.worldAt(clientX, clientY), HIT_TOLERANCE / this.viewport.zoom);
     if (!hit) select([]);
-    else if (!editorStore.getState().selection.includes(hit.id)) select([hit.id]);
+    else if (!editorStore.getState().selection.includes(hit.id)) {
+      const unit = pickUnit(slide.nodes, hit, editorStore.getState().scope);
+      select(unit.ids, unit.scope);
+    }
   }
 
   private setViewport(viewport: Viewport): void {
@@ -239,15 +243,17 @@ export class CanvasController {
       this.renderer.setOverlay(EMPTY_OVERLAY);
       return;
     }
-    const { editing, selection } = editorStore.getState();
+    const { editing, selection, scope } = editorStore.getState();
     const nodes = selectedNodes();
     const hover = this.hoverId && !selection.includes(this.hoverId) ? currentSlide()?.nodes.find((n) => n.id === this.hoverId) : undefined;
+    const around = hover && pickUnit(currentSlide()?.nodes ?? [], hover, scope).ids;
+    const hoverFrame = around ? selectionFrame(currentSlide()?.nodes.filter((n) => around.includes(n.id)) ?? []) : null;
     const state: OverlayState = {
       ...EMPTY_OVERLAY,
       outlines: nodes.length > 1 ? nodes : [],
       box: selectionFrame(nodes),
       handles: editing || nodes.every((n) => n.locked) ? [] : this.activeHandles(),
-      hover: hover ?? null,
+      hover: hoverFrame,
       marquee: this.feedback.marquee ?? null,
       guides: this.feedback.guides ?? [],
     };
@@ -316,14 +322,16 @@ export class CanvasController {
 
     const hit = hitTest(slide, input.world, HIT_TOLERANCE / this.viewport.zoom);
     if (!hit) return marqueeGesture(input);
+    const unit = pickUnit(slide.nodes, hit, editorStore.getState().scope);
+    const wasOnly = selection.length === unit.ids.length && unit.ids.every((id) => selection.includes(id));
     let onClick: (() => void) | undefined;
     if (input.shift) {
-      if (selection.includes(hit.id)) onClick = () => select(selection.filter((id) => id !== hit.id));
-      else select([...selection, hit.id]);
+      if (selection.includes(hit.id)) onClick = () => select(selection.filter((id) => !unit.ids.includes(id)), unit.scope);
+      else select([...selection, ...unit.ids], unit.scope);
     } else if (!selection.includes(hit.id)) {
-      select([hit.id]);
-    } else if (selection.length > 1) {
-      onClick = () => select([hit.id]);
+      select(unit.ids, unit.scope);
+    } else if (!wasOnly) {
+      onClick = () => select(unit.ids, unit.scope);
     }
     return moveGesture(input, slide, doc.slideSize, this.viewport.zoom, onClick);
   }
@@ -391,8 +399,16 @@ export class CanvasController {
     }
     const slide = currentSlide();
     const hit = slide && hitTest(slide, this.worldAt(e.clientX, e.clientY), HIT_TOLERANCE / this.viewport.zoom);
-    if (hit) startTextEditing(hit);
-    else if (slide && !this.handleAt(this.screenAt(e.clientX, e.clientY))) {
+    if (slide && hit) {
+      // Text can be edited at once. Anything else is entered one level at a time.
+      if (hit.type === "text") {
+        select([hit.id], hit.groups);
+        startTextEditing(hit);
+      } else if (hit.groups.length > 0) {
+        const inner = pickUnit(slide.nodes, hit, hit.groups.slice(0, Math.min(hit.groups.length, editorStore.getState().scope.length + 1)));
+        select(inner.ids, inner.scope);
+      }
+    } else if (slide && !this.handleAt(this.screenAt(e.clientX, e.clientY))) {
       const { x, y } = this.worldAt(e.clientX, e.clientY);
       const text = createText(t("text"), "", { x, y, width: 640, height: 0 });
       const lineHeight = text.style.fontSize * text.style.lineHeight;

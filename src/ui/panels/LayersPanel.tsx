@@ -1,4 +1,4 @@
-import { Eye, EyeOff, Image, Lock, LockOpen, Type } from "lucide-react";
+import { Eye, EyeOff, Image, Lock, LockOpen, Type, ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { moveLayer, updateNodes } from "@/editor/actions";
 import { editorStore, select } from "@/editor/editorStore";
@@ -19,6 +19,26 @@ function NodeIcon({ node }: { node: SceneNode }) {
 /** Text layers are easier to recognize by what they say. */
 const labelOf = (n: SceneNode) => (n.type === "text" && n.text.trim() ? n.text.trim().split("\n")[0] : n.name);
 
+const INDENT = 14;
+
+function GroupRow({ id, depth, count, open, onToggle }: { id: string; depth: number; count: number; open: boolean; onToggle: () => void }) {
+  const t = useT();
+  const slide = useSlide();
+  const selection = useEditor((s) => s.selection);
+  const members = slide?.nodes.filter((n) => n.groups.includes(id)) ?? [];
+  const selected = members.every((n) => selection.includes(n.id));
+  const Icon = open ? ChevronDown : ChevronRight;
+  return (
+    <li className={cn("flex h-9 items-center rounded-control transition-colors hover:bg-hover", selected && "bg-active hover:bg-active")} style={{ marginLeft: depth * INDENT }}>
+      <IconButton size="small" icon={Icon} label={t(open ? "collapse" : "expand")} onClick={onToggle} />
+      <button type="button" aria-pressed={selected} className="flex h-full min-w-0 flex-1 items-center gap-2 text-left font-medium"
+        onClick={() => select(members.map((n) => n.id), members[0]?.groups.slice(0, depth))}>
+        {t("groupOf", { n: count })}
+      </button>
+    </li>
+  );
+}
+
 function LayerRow({ node, selected, index, reorder }: { index: number; reorder: Reorder; node: SceneNode; selected: boolean }) {
   const t = useT();
   const [renaming, setRenaming] = useState(false);
@@ -28,7 +48,7 @@ function LayerRow({ node, selected, index, reorder }: { index: number; reorder: 
   };
   const toggle = (key: "visible" | "locked") => updateNodes([node.id], "hVisibility", (n) => ({ ...n, [key]: !n[key] }));
   return (
-    <li {...reorder.row(index)} className={cn("group relative flex h-9 items-center rounded-control pr-1 transition-colors hover:bg-hover", selected && "bg-active hover:bg-active", !node.visible && "text-ink-soft")}>
+    <li {...reorder.row(index)} className={cn("group/row relative flex h-9 items-center rounded-control pr-1 transition-colors hover:bg-hover", selected && "bg-active hover:bg-active", !node.visible && "text-ink-soft")} style={{ marginLeft: node.groups.length * INDENT }}>
       <DropLine reorder={reorder} index={index} className="-top-0.5" />
       {renaming ? (
         <input
@@ -54,7 +74,7 @@ function LayerRow({ node, selected, index, reorder }: { index: number; reorder: 
           onClick={(e) => {
             const { selection } = editorStore.getState();
             if (e.shiftKey || e.ctrlKey) select(selected ? selection.filter((id) => id !== node.id) : [...selection, node.id]);
-            else select([node.id]);
+            else select([node.id], node.groups);
           }}
           onDoubleClick={() => setRenaming(true)}
         >
@@ -64,11 +84,11 @@ function LayerRow({ node, selected, index, reorder }: { index: number; reorder: 
       )}
       <IconButton
         size="small" icon={node.locked ? Lock : LockOpen} label={t(node.locked ? "unlock" : "lock")} onClick={() => toggle("locked")}
-        className={cn(!node.locked && "opacity-0 group-hover:opacity-100 focus-visible:opacity-100")}
+        className={cn(!node.locked && "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100")}
       />
       <IconButton
         size="small" icon={node.visible ? Eye : EyeOff} label={t(node.visible ? "hide" : "show")} onClick={() => toggle("visible")}
-        className={cn(node.visible && "opacity-0 group-hover:opacity-100 focus-visible:opacity-100")}
+        className={cn(node.visible && "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100")}
       />
     </li>
   );
@@ -78,6 +98,7 @@ export function LayersPanel() {
   const t = useT();
   const slide = useSlide();
   const selection = useEditor((s) => s.selection);
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const reorder = useReorder((from, to) => {
     // The list shows the topmost object first.
     const last = (slide?.nodes.length ?? 0) - 1;
@@ -87,7 +108,17 @@ export function LayersPanel() {
   if (!slide || slide.nodes.length === 0) return <p className="px-4 py-2 leading-relaxed text-ink-soft">{t("layersEmpty")}</p>;
   return (
     <ul className="grid gap-0.5 px-2 pb-3">
-      {slide.nodes.toReversed().map((n, i) => <LayerRow key={n.id} index={i} reorder={reorder} node={n} selected={selection.includes(n.id)} />)}
+      {slide.nodes.toReversed().flatMap((n, i, list) => {
+        const before = list[i - 1]?.groups ?? [];
+        const same = n.groups.findIndex((g, k) => before[k] !== g);
+        const rows = same < 0 ? [] : n.groups.slice(same).flatMap((g, k) => {
+          const depth = same + k;
+          if (n.groups.slice(0, depth).some((outer) => closed.has(outer))) return [];
+          const toggle = () => setClosed((s) => (s.has(g) ? new Set([...s].filter((x) => x !== g)) : new Set([...s, g])));
+          return [<GroupRow key={`${g}-${n.id}`} id={g} depth={depth} count={slide.nodes.filter((x) => x.groups.includes(g)).length} open={!closed.has(g)} onToggle={toggle} />];
+        });
+        return n.groups.some((g) => closed.has(g)) ? rows : [...rows, <LayerRow key={n.id} index={i} reorder={reorder} node={n} selected={selection.includes(n.id)} />];
+      })}
     </ul>
   );
 }

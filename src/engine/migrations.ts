@@ -1,5 +1,5 @@
 /** Upgrades files of older schema versions step by step, before they are validated. */
-import { SCHEMA_VERSION, DEFAULT_TRANSITION } from "./model";
+import { SCHEMA_VERSION, DEFAULT_PATTERN, DEFAULT_TRANSITION } from "./model";
 
 export class NewerSchemaError extends Error {
   override name = "NewerSchemaError";
@@ -21,6 +21,14 @@ const STEPS: ((doc: RawDocument) => void)[] = [
   // 3: animations.
   ({ slides }) => {
     for (const slide of slides.values()) slide.animations = [];
+  },
+  // 4: groups, speaker notes and patterns.
+  ({ slides }) => {
+    for (const slide of slides.values()) {
+      slide.notes = "";
+      slide.pattern = DEFAULT_PATTERN;
+      if (Array.isArray(slide.nodes)) slide.nodes = slide.nodes.map((n: unknown) => (isObject(n) ? { ...n, groups: [] } : n));
+    }
   },
 ];
 

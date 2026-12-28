@@ -245,7 +245,7 @@ function Order({ slide, animationId }: { slide: Slide; animationId: string | nul
           <Button variant="soft" onClick={() => (playing ? stopAnimationPreview() : playAnimations())}>{playing ? <Square aria-hidden /> : <Play aria-hidden />}{t(playing ? "motionStop" : "motionPlay")}</Button>
         </>
       )}
-      <Button variant="soft" aria-pressed={timelineOpen} onClick={() => updateSettings({ timelineOpen: !timelineOpen })}><ChartNoAxesGantt aria-hidden />{t("motionTimeline")}</Button>
+      <Button variant="soft" aria-pressed={timelineOpen} onClick={() => updateSettings({ timelineOpen: !timelineOpen, notesOpen: false })}><ChartNoAxesGantt aria-hidden />{t("motionTimeline")}</Button>
     </Section>
   );
 }

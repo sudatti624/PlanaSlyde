@@ -1,13 +1,16 @@
-import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Lock, Maximize, Scissors, SquareDashedMousePointer, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Group, Lock, Maximize, Scissors, SquareDashedMousePointer, Trash2, Ungroup } from "lucide-react";
 import { ContextMenu } from "radix-ui";
-import { deleteSelection, duplicateSelection, restackSelection, selectAll, updateSelection } from "@/editor/actions";
+import { deleteSelection, duplicateSelection, groupSelection, restackSelection, selectAll, ungroupSelection, updateSelection } from "@/editor/actions";
 import { copySelection, pasteAt } from "@/editor/clipboard";
 import type { CanvasController } from "@/editor/CanvasController";
-import { useEditor, useT } from "../hooks";
+import { canGroup, canUngroup } from "@/engine/groups";
+import { useEditor, useSlide, useT } from "../hooks";
 import { menuContent, menuItem, menuSeparator, menuShortcut } from "../primitives/menu";
 
 export function CanvasMenu({ controller }: { controller: CanvasController | null }) {
   const t = useT();
+  const slide = useSlide();
+  const selection = useEditor((s) => s.selection);
   const hasSelection = useEditor((s) => s.selection.length > 0);
   const paste = (
     <ContextMenu.Item className={menuItem} onSelect={() => controller && void pasteAt(controller.menuPosition)}><ClipboardPaste aria-hidden />{t("paste")}<span className={menuShortcut}>Ctrl+V</span></ContextMenu.Item>
@@ -26,6 +29,8 @@ export function CanvasMenu({ controller }: { controller: CanvasController | null
             <ContextMenu.Item className={menuItem} onSelect={() => restackSelection("forward")}><ArrowUp aria-hidden />{t("forward")}<span className={menuShortcut}>Ctrl+]</span></ContextMenu.Item>
             <ContextMenu.Item className={menuItem} onSelect={() => restackSelection("backward")}><ArrowDown aria-hidden />{t("backward")}<span className={menuShortcut}>Ctrl+[</span></ContextMenu.Item>
             <ContextMenu.Item className={menuItem} onSelect={() => restackSelection("back")}><ArrowDownToLine aria-hidden />{t("toBack")}<span className={menuShortcut}>Ctrl+Shift+[</span></ContextMenu.Item>
+            {slide && canGroup(slide.nodes, selection) && <ContextMenu.Item className={menuItem} onSelect={groupSelection}><Group aria-hidden />{t("group")}<span className={menuShortcut}>Ctrl+G</span></ContextMenu.Item>}
+            {slide && canUngroup(slide.nodes, selection) && <ContextMenu.Item className={menuItem} onSelect={ungroupSelection}><Ungroup aria-hidden />{t("ungroup")}<span className={menuShortcut}>Ctrl+Shift+G</span></ContextMenu.Item>}
             <ContextMenu.Item className={menuItem} onSelect={() => updateSelection("hVisibility", (n) => ({ ...n, locked: true }))}><Lock aria-hidden />{t("lock")}</ContextMenu.Item>
             <ContextMenu.Separator className={menuSeparator} />
             <ContextMenu.Item className={menuItem} onSelect={deleteSelection}><Trash2 aria-hidden />{t("delete")}<span className={menuShortcut}>Delete</span></ContextMenu.Item>

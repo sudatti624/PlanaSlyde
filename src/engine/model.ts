@@ -7,13 +7,14 @@ import { z } from "zod";
 // The JIT mode of zod relies on `new Function`, which our CSP forbids.
 z.config({ jitless: true });
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const LIMITS = {
   slides: 2_000,
   nodesPerSlide: 5_000,
   animationsPerSlide: 2_000,
   textLength: 100_000,
+  notesLength: 50_000,
   coordinate: 1_000_000,
   slideSize: { min: 64, max: 8192 },
 } as const;
@@ -46,6 +47,8 @@ const nodeBase = {
   opacity: unit,
   visible: z.boolean(),
   locked: z.boolean(),
+  /** Groups that contain the object, the outermost first. */
+  groups: z.array(id).max(8),
 };
 
 export const textStyleSchema = z.object({
@@ -140,10 +143,23 @@ export const animationSchema = z.object({
   easing: easingSchema,
 });
 
+export const PATTERN_TYPES = ["none", "dots", "grid"] as const;
+/** Drawn over the background and below all objects. */
+export const patternSchema = z.object({
+  type: z.enum(PATTERN_TYPES),
+  /** Distance between two dots or lines, in pixels. */
+  spacing: z.number().min(8).max(1000),
+  color,
+  opacity: unit,
+});
+
 export const slideSchema = z.object({
   id,
   name,
   background: paintSchema,
+  pattern: patternSchema,
+  /** For the presenter. Never shown to the audience. */
+  notes: z.string().max(LIMITS.notesLength),
   /** Painted in order: the last node is on top. */
   nodes: z.array(sceneNode).max(LIMITS.nodesPerSlide),
   /** In playback order. */
@@ -209,6 +225,7 @@ export type ShapeNode = z.infer<typeof shapeNode>;
 export type ShapeKind = ShapeNode["shape"];
 export type ImageNode = z.infer<typeof imageNode>;
 export type SceneNode = z.infer<typeof sceneNode>;
+export type SlidePattern = z.infer<typeof patternSchema>;
 export type Slide = z.infer<typeof slideSchema>;
 export type Easing = z.infer<typeof easingSchema>;
 export type Track = z.infer<typeof trackSchema>;
@@ -228,6 +245,8 @@ export interface PlanaDocument extends DocumentMeta {
   slides: Record<string, Slide>;
   flow: Flow;
 }
+
+export const DEFAULT_PATTERN: SlidePattern = { type: "none", spacing: 40, color: "#202020", opacity: 0.2 };
 
 /** Camera Fly, the signature transition. */
 export const DEFAULT_TRANSITION: Transition = { type: "camera", duration: 1400, easing: [0.65, 0, 0.35, 1], direction: "left", lift: 1, tilt: 0 };

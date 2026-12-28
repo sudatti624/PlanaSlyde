@@ -1,9 +1,9 @@
-import { ChevronDown, FolderOpen, Home, PanelLeft, PanelRight, Play, Redo2, Save, SaveAll, Settings, Undo2 } from "lucide-react";
+import { Check, ChevronDown, FileOutput, FolderOpen, Home, PanelBottom, PanelLeft, PanelRight, Play, Redo2, Save, SaveAll, Settings, SkipForward, Undo2 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useState } from "react";
 import { finishTextEditing, renameProject } from "@/editor/actions";
 import { hasUnsavedChanges, redoChange, undoChange } from "@/editor/documentStore";
-import { present, setView } from "@/editor/editorStore";
+import { editorStore, present, setView } from "@/editor/editorStore";
 import { goHome, openWithDialog, saveProject } from "@/editor/project";
 import { updateSettings } from "@/editor/settings";
 import { platform } from "@/platform";
@@ -40,9 +40,42 @@ function AppMenu() {
               </DropdownMenu.Item>
             </>
           )}
+          <DropdownMenu.Separator className={menuSeparator} />
+          <DropdownMenu.Item className={menuItem} onSelect={() => editorStore.setState({ exportOpen: true })}>
+            <FileOutput aria-hidden />{t("exportMenu")}<span className={menuShortcut}>Ctrl+E</span>
+          </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
+  );
+}
+
+function PresentButton() {
+  const t = useT();
+  const presenterView = useSettings((s) => s.presenterView);
+  const start = (slideId: string | null) => {
+    finishTextEditing();
+    present(slideId);
+  };
+  return (
+    <div className="mx-1.5 flex">
+      <Button variant="soft" className="rounded-r-none pr-2.5" title="F5" onClick={() => start(null)}><Play aria-hidden />{t("present")}</Button>
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger asChild>
+          <Button variant="soft" className="w-8 rounded-l-none border-l border-line px-0" aria-label={t("presentOptions")}><ChevronDown className="!size-3.5" aria-hidden /></Button>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content align="end" sideOffset={6} className={menuContent}>
+            <DropdownMenu.Item className={menuItem} onSelect={() => start(null)}><Play aria-hidden />{t("presentFromStart")}<span className={menuShortcut}>F5</span></DropdownMenu.Item>
+            <DropdownMenu.Item className={menuItem} onSelect={() => start(editorStore.getState().slideId)}><SkipForward aria-hidden />{t("presentFromHere")}<span className={menuShortcut}>Shift+F5</span></DropdownMenu.Item>
+            <DropdownMenu.Separator className={menuSeparator} />
+            <DropdownMenu.CheckboxItem className={menuItem} checked={presenterView} onCheckedChange={(on) => updateSettings({ presenterView: on })} onSelect={(e) => e.preventDefault()}>
+              <span className="grid size-4 place-items-center"><DropdownMenu.ItemIndicator><Check aria-hidden /></DropdownMenu.ItemIndicator></span>{t("presenterUse")}
+            </DropdownMenu.CheckboxItem>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
+    </div>
   );
 }
 
@@ -94,7 +127,7 @@ export function TopBar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const t = useT();
   const undoLabel = useDocumentState((s) => s.history?.past.at(-1)?.label);
   const redoLabel = useDocumentState((s) => s.history?.future[0]?.label);
-  const { leftOpen, rightOpen } = useSettings((s) => s);
+  const { leftOpen, rightOpen, notesOpen, timelineOpen } = useSettings((s) => s);
   const view = useEditor((s) => s.view);
   const describe = (action: string, label: string | undefined) => (label ? `${action}: ${t(label as Parameters<typeof t>[0])}` : action);
   return (
@@ -110,18 +143,9 @@ export function TopBar({ onOpenSettings }: { onOpenSettings: () => void }) {
         <IconButton icon={Redo2} label={describe(t("redo"), redoLabel)} shortcut="Ctrl+Shift+Z" disabled={!redoLabel} onClick={redoChange} />
         <span className="mx-1.5 h-5 w-px bg-line" />
         <IconButton icon={PanelLeft} active={leftOpen} label={`${t("slides")}: ${t(leftOpen ? "hidePanel" : "showPanel")}`} onClick={() => updateSettings({ leftOpen: !leftOpen })} />
+        {view === "slide" && <IconButton icon={PanelBottom} active={notesOpen && !timelineOpen} label={`${t("notes")}: ${t(notesOpen && !timelineOpen ? "hidePanel" : "showPanel")}`} onClick={() => updateSettings({ notesOpen: !notesOpen || timelineOpen, timelineOpen: false })} />}
         <IconButton icon={PanelRight} active={rightOpen} label={`${t("design")}: ${t(rightOpen ? "hidePanel" : "showPanel")}`} onClick={() => updateSettings({ rightOpen: !rightOpen })} />
-        <Button
-          variant="soft"
-          className="mx-1.5"
-          title="F5"
-          onClick={() => {
-            finishTextEditing();
-            present();
-          }}
-        >
-          <Play aria-hidden />{t("present")}
-        </Button>
+        <PresentButton />
         <IconButton icon={Settings} label={t("settings")} onClick={onOpenSettings} />
         {platform.hasFiles && (
           <Button variant="primary" className="ml-1.5" onClick={() => void saveProject()}>

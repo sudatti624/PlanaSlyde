@@ -1,16 +1,17 @@
-import { AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignLeft, AlignRight, AArrowDown, AArrowUp, Bold, Copy, Sparkles, Trash2 } from "lucide-react";
+import { AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignLeft, AlignRight, AArrowDown, AArrowUp, Bold, Copy, Group, Sparkles, Trash2, Ungroup } from "lucide-react";
 import { Popover } from "radix-ui";
 import { useEffect, useRef } from "react";
 import { useStore } from "zustand";
-import { alignSelection, deleteSelection, duplicateSelection, updateSelection } from "@/editor/actions";
+import { alignSelection, deleteSelection, duplicateSelection, groupSelection, ungroupSelection, updateSelection } from "@/editor/actions";
 import { animationPreview } from "@/editor/animationPreview";
 import type { CanvasController } from "@/editor/CanvasController";
 import { sealHistory } from "@/editor/documentStore";
 import { updateSettings } from "@/editor/settings";
 import { boundsOf, clamp } from "@/engine/geometry";
+import { canGroup, canUngroup } from "@/engine/groups";
 import type { SceneNode, TextNode } from "@/engine/model";
 import { selectionFrame } from "@/engine/transform";
-import { useDocumentState, useEditor, useSelectedNodes, useT } from "../hooks";
+import { useDocumentState, useEditor, useSelectedNodes, useSlide, useT } from "../hooks";
 import { Button, IconButton } from "../primitives/Button";
 import { menuContent } from "../primitives/menu";
 
@@ -48,6 +49,8 @@ const setColor = (color: string) =>
 export function SelectionBar({ controller, insets }: { controller: CanvasController; insets: { left: number; right: number; bottom: number } }) {
   const t = useT();
   const nodes = useSelectedNodes();
+  const slide = useSlide();
+  const ids = nodes.map((n) => n.id);
   const bar = useRef<HTMLDivElement>(null);
   const idle = useEditor((s) => s.editing === null && s.tool === "select" && s.presenting === null);
   const dragging = useDocumentState((s) => s.preview !== null);
@@ -120,6 +123,8 @@ export function SelectionBar({ controller, insets }: { controller: CanvasControl
           <IconButton side="top" icon={AlignCenterHorizontal} label={t("alignMiddle")} onClick={() => alignSelection("middle")} />
         </>
       )}
+      {slide && canGroup(slide.nodes, ids) && <IconButton side="top" icon={Group} label={t("group")} shortcut="Ctrl+G" onClick={groupSelection} />}
+      {slide && canUngroup(slide.nodes, ids) && <IconButton side="top" icon={Ungroup} label={t("ungroup")} shortcut="Ctrl+Shift+G" onClick={ungroupSelection} />}
       {divider}
       <IconButton side="top" icon={Sparkles} label={t("animateSelection")} onClick={() => updateSettings({ rightTab: "motion", rightOpen: true })} />
       <IconButton side="top" icon={Copy} label={t("duplicate")} shortcut="Ctrl+D" onClick={duplicateSelection} />

@@ -5,19 +5,19 @@
 | ツール | 権限 | 説明 |
 | --- | --- | --- |
 | `get_project` | 読み取り | Overview of the open presentation: size, slides in list order, what the user has selected. Call this first. |
-| `get_slide` | 読み取り | All objects of one slide with position, text and style, and its animations in playback order. Later objects lie on top. |
+| `get_slide` | 読み取り | All objects of one slide with position, text and style, the speaker notes, and its animations in playback order. Later objects lie on top. groups lists the ids of the groups an object is in, the outermost first. |
 | `get_slide_preview` | プレビュー | A picture of the slide exactly as it is presented. Use it to judge the design after editing. |
 | `check_slides` | 読み取り | Finds text that leaves the slide, overlapping texts, weak contrast, tiny text, unreachable slides and endless loops. Checks everything when slideIds is missing. |
 | `create_project` | 新規作成と保存 | Closes the open presentation and starts an empty one with a single slide. Refused while there are unsaved changes. |
 | `save_project` | 新規作成と保存 | Overwrites the file the presentation was opened from. A new presentation has to be saved by the user once. |
 | `add_slides` | スライド | Adds slides with their objects, in order, after the given slide or at the end. They are also inserted into the playback flow. Returns the slide ids. |
-| `update_slide` | スライド | Changes the name, the background or the position in the slide list (index from 0). |
+| `update_slide` | スライド | Changes the name, the background, its pattern (none, dots or grid), the speaker notes or the position in the slide list (index from 0). The audience never sees the notes. |
 | `duplicate_slide` | スライド | Copies a slide and puts the copy after it. |
 | `delete_slides` | スライドの削除 | Deletes slides and reconnects the flow around them. At least one slide has to remain. |
 | `add_objects` | オブジェクト | Adds texts and shapes on top of a slide, in order. Returns the object ids. |
 | `add_image` | 画像の追加 | Adds a PNG, JPEG or WebP picture given as base64. Without height, the proportions are kept. |
 | `update_objects` | オブジェクト | Changes objects of one slide. Only the given properties change; style is merged. |
-| `arrange_objects` | オブジェクト | Aligns objects to each other (a single one to the slide), spaces three or more evenly, or changes the stacking order. |
+| `arrange_objects` | オブジェクト | Aligns objects to each other (a single one to the slide), spaces three or more evenly, changes the stacking order, or combines them into a group that the user moves as one. Complete groups are arranged as one object. |
 | `delete_objects` | オブジェクトの削除 | Deletes objects of one slide. |
 | `set_animations` | オブジェクト | Animates objects of one slide, in playback order. replace removes the existing animations first, append adds to them. kind in: appear fade move fly zoom wipe spin; out: the same; emphasis: pulse shake wiggle flash float turn grow travel. trigger click waits for the presenter, with starts together with the previous one, after follows it. Leave options out to get good defaults. Use few animations, and only where they help to follow the talk. |
 | `get_flow` | 読み取り | Positions of the slides on the flow canvas and the connections between them, with their transitions. Playback follows the default connections from the start slide. |

@@ -1,13 +1,17 @@
-import { ArrowLeft, ArrowRight, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, NotebookText, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { currentDocument, documentStore } from "@/editor/documentStore";
 import { editorStore, notify, type PresentingState } from "@/editor/editorStore";
 import { Player, type PlayerState } from "@/editor/player";
+import { PresenterLink } from "@/editor/presenterLink";
+import type { PresenterCommand } from "@/editor/presenterProtocol";
+import { settingsStore } from "@/editor/settings";
 import type { PlanaDocument } from "@/engine/model";
 import { platform } from "@/platform";
 import { PlayerRenderer } from "@/renderer/PlayerRenderer";
 import { useEditor, useT } from "../hooks";
 import { cn } from "../primitives/cn";
+import { BACK_KEYS, NEXT_KEYS } from "./keys";
 
 const exit = () => editorStore.setState({ presenting: null });
 const IDLE_MS = 2200;
@@ -19,9 +23,6 @@ export function Presentation() {
   return presenting && doc ? <Stage key={`${presenting.slideId}:${presenting.edgeId}`} presenting={presenting} doc={doc} /> : null;
 }
 
-const NEXT = new Set(["ArrowRight", "ArrowDown", "PageDown", " ", "Enter", "n", "N"]);
-const BACK = new Set(["ArrowLeft", "ArrowUp", "PageUp", "Backspace", "p", "P"]);
-
 /** Covers the whole window. The document is fixed for as long as it is open. */
 function Stage({ presenting, doc }: { presenting: PresentingState; doc: PlanaDocument }) {
   const t = useT();
@@ -30,6 +31,39 @@ function Stage({ presenting, doc }: { presenting: PresentingState; doc: PlanaDoc
   const [state, setState] = useState<PlayerState | null>(null);
   const [active, setActive] = useState(false);
   const { slideId, edgeId } = presenting;
+  const link = useRef<PresenterLink | null>(null);
+  const [presenterOpen, setPresenterOpen] = useState(false);
+
+  const openPresenter = async (signal?: AbortSignal) => {
+    const opened = new PresenterLink(doc, (command: PresenterCommand) => {
+      const p = player.current;
+      if (command.type === "end") exit();
+      else if (command.type === "bye") {
+        // Closed by the presenter. The presentation goes on and the window can be opened again.
+        if (link.current === opened) link.current = null;
+        opened.close();
+        setPresenterOpen(false);
+      } else if (command.type === "next") {
+        if (p && !p.next()) exit();
+      } else if (command.type === "back") p?.back();
+      else if (command.type === "restart") p?.restart();
+      else if (command.type === "choose") p?.choose(command.index);
+    });
+    link.current = opened;
+    const done = await opened.open().catch((e: unknown) => {
+      console.warn(e);
+      return false;
+    });
+    if (signal?.aborted) return;
+    if (done) {
+      setPresenterOpen(true);
+      if (player.current) opened.update(player.current.state);
+    } else {
+      opened.close();
+      link.current = null;
+      notify("presenterView", "errPresenter");
+    }
+  };
 
   useEffect(() => {
     const element = host.current;
@@ -42,6 +76,7 @@ function Stage({ presenting, doc }: { presenting: PresentingState; doc: PlanaDoc
     const { signal } = abort;
     let cleanup: (() => void) | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let start: ReturnType<typeof setTimeout> | undefined;
     const edge = doc.flow.edges.find((e) => e.id === edgeId);
 
     PlayerRenderer.create(canvas).then(
@@ -49,6 +84,7 @@ function Stage({ presenting, doc }: { presenting: PresentingState; doc: PlanaDoc
         if (signal.aborted) return renderer.destroy();
         const onChange = (next: PlayerState) => {
           setState(next);
+          link.current?.update(next);
           // A preview closes by itself after its only transition.
           if (edge && !next.moving && !next.animating && next.slideId === edge.to) timer = setTimeout(exit, PREVIEW_HOLD_MS);
         };
@@ -81,9 +117,9 @@ function Stage({ presenting, doc }: { presenting: PresentingState; doc: PlanaDoc
       if (e.key === "Escape") return exit();
       const p = player.current;
       if (!p || edge) return;
-      if (NEXT.has(e.key)) {
+      if (NEXT_KEYS.has(e.key)) {
         if (!e.repeat && !p.next()) exit();
-      } else if (BACK.has(e.key)) p.back();
+      } else if (BACK_KEYS.has(e.key)) p.back();
       else if (e.key === "Home") p.restart();
       else if (/^[1-9]$/.test(e.key)) p.choose(Number(e.key) - 1);
     };
@@ -96,7 +132,12 @@ function Stage({ presenting, doc }: { presenting: PresentingState; doc: PlanaDoc
         if (document.fullscreenElement) entered = true;
         else if (entered) exit();
       }, { signal });
-      platform.setFullscreen(true).catch(console.warn);
+      // On the next turn, so that nothing opens for an effect that is undone at once.
+      start = setTimeout(() => {
+        const ready = settingsStore.getState().presenterView ? openPresenter(signal) : Promise.resolve();
+        // The window may move to another display first.
+        void ready.then(() => (signal.aborted ? undefined : platform.setFullscreen(true))).catch(console.warn);
+      });
     }
     return () => {
       abort.abort();
@@ -104,8 +145,12 @@ function Stage({ presenting, doc }: { presenting: PresentingState; doc: PlanaDoc
       player.current = null;
       cleanup?.();
       canvas.remove();
-      if (!edgeId) platform.setFullscreen(false).catch(console.warn);
+      clearTimeout(start);
+      link.current?.close();
+      link.current = null;
+      if (!edgeId) void platform.setFullscreen(false).catch(console.warn).then(() => platform.presenter.close()).catch(console.warn);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- openPresenter only uses refs, setters and the document.
   }, [doc, slideId, edgeId]);
 
   // The pointer and the controls disappear while nobody uses them.
@@ -156,6 +201,7 @@ function Stage({ presenting, doc }: { presenting: PresentingState; doc: PlanaDoc
               <kbd className="font-sans opacity-60">{i + 1}</kbd><span className="truncate">{doc.slides[e.to]?.name}</span>
             </button>
           ))}
+          {!presenterOpen && <button type="button" tabIndex={-1} className={button} aria-label={t("presenterOpen")} title={t("presenterOpen")} onClick={() => void openPresenter()}><NotebookText aria-hidden /></button>}
           <button type="button" tabIndex={-1} className={button} aria-label={t("endPresentation")} onClick={exit}><X aria-hidden /></button>
         </div>
       )}

@@ -30,7 +30,7 @@ function createGridTexture(): Texture {
   if (ctx) {
     ctx.fillStyle = "#fff";
     ctx.beginPath();
-    ctx.arc(GRID_TEXTURE / 2, GRID_TEXTURE / 2, 2.6, 0, Math.PI * 2);
+    ctx.arc(GRID_TEXTURE / 2, GRID_TEXTURE / 2, 3.2, 0, Math.PI * 2);
     ctx.fill();
   }
   return Texture.from(canvas);

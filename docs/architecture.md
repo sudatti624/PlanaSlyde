@@ -39,6 +39,12 @@ React は文書の必要な部分だけを購読して、パネルを描画し�
 
 `engine/animation.ts` が時刻から表示用の差分を求め、`SlideView.pose` が重ねます。編集画面では `editor/animationPreview.ts`、発表では `editor/player.ts` が時刻を進めます([animation-engine.md](animation-engine.md))。
 
+## 書き出しと発表者ツール
+
+`editor/export.ts` がスライドを 1 枚ずつ描き、`engine/pdf.ts` が PDF に組み立てます。1 ページごとにファイルへ書くため、枚数が増えてもメモリに溜めません。ページは画像で、その上に見えない文字を重ねて検索と選択を可能にしています。
+
+発表者ツールは同じ `index.html` を `?presenter=<id>` 付きで開き、別の入口(`src/presenter.tsx`)だけを読み込みます。文書は渡さず、`editor/presenterLink.ts` が必要な文字と画像を送ります。
+
 ## 履歴
 
 文書のスナップショットを最大 200 件保持します。構造を共有するため、1 件ごとの負担は変更箇所の分だけです。スライダーのような連続入力は、同じ `mergeKey` を持つ間は 1 件にまとまります。
@@ -51,5 +57,5 @@ React は文書の必要な部分だけを購読して、パネルを描画し�
 
 ## 今後の拡張点
 
-- **発表・書き出し**: `SlideView` は編集用の表示(選択枠、グリッド)を含みません。発表画面もこれを使います。
+- **描画の再利用**: `SlideView` は編集用の表示(選択枠、グリッド)を含みません。発表画面と書き出しもこれを使います。
 - **WebGPU**: `SceneRenderer.create` の `preference` を変えるだけで試せます。

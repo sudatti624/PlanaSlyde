@@ -21,6 +21,8 @@ export interface EditorState {
   presenting: PresentingState | null;
   slideId: string | null;
   selection: readonly string[];
+  /** The group the user has entered with a double click, from the outermost inwards. */
+  scope: readonly string[];
   /** Animation shown in the motion panel. */
   animationId: string | null;
   tool: Tool;
@@ -32,6 +34,7 @@ export interface EditorState {
   confirm: ((answer: "save" | "discard" | "cancel") => void) | null;
   /** Unsaved work found at startup that the user has not decided on yet. */
   recovery: RecoverySnapshot | null;
+  exportOpen: boolean;
 }
 
 export const editorStore = createStore<EditorState>()(() => ({
@@ -42,6 +45,7 @@ export const editorStore = createStore<EditorState>()(() => ({
   presenting: null,
   slideId: null,
   selection: [],
+  scope: [],
   animationId: null,
   tool: "select",
   editing: null,
@@ -49,6 +53,7 @@ export const editorStore = createStore<EditorState>()(() => ({
   notices: [],
   confirm: null,
   recovery: null,
+  exportOpen: false,
 }));
 
 const NONE: readonly string[] = [];
@@ -72,10 +77,10 @@ documentStore.subscribe((s) => {
   if (selection.some((id) => !ids.has(id))) editorStore.setState({ selection: selection.filter((id) => ids.has(id)) });
 });
 
-export const select = (ids: readonly string[]) =>
+export const select = (ids: readonly string[], scope: readonly string[] = NONE) =>
   editorStore.setState((s) => {
     const nodeId = currentSlide()?.animations.find((a) => a.id === s.animationId)?.nodeId;
-    return { selection: ids, animationId: nodeId && ids.length === 1 && ids[0] === nodeId ? s.animationId : null };
+    return { selection: ids, scope, animationId: nodeId && ids.length === 1 && ids[0] === nodeId ? s.animationId : null };
   });
 export const selectAnimation = (animation: Animation | null) => editorStore.setState(animation ? { animationId: animation.id, selection: [animation.nodeId] } : { animationId: null });
 export const showSlide = (slideId: string) =>

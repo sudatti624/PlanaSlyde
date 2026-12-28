@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { hasUnsavedChanges } from "@/editor/documentStore";
 import { platform } from "@/platform";
 import { EditorScreen } from "./editor/EditorScreen";
+import { ExportDialog } from "./ExportDialog";
 import { HomeScreen } from "./home/HomeScreen";
 import { useDocumentState, useEditor, useSettings, useT } from "./hooks";
 import { McpActivity } from "./mcp/McpActivity";
@@ -48,10 +49,11 @@ export function App() {
   return (
     <Tooltip.Provider delayDuration={450}>
       <div className="mesh h-full">
-        {screen === "home" ? <HomeScreen onOpenSettings={() => setSettingsOpen(true)} /> : <EditorScreen dark={dark} onOpenSettings={() => setSettingsOpen(true)} />}
+        {screen === "home" ? <div className="dots h-full"><HomeScreen onOpenSettings={() => setSettingsOpen(true)} /></div> : <EditorScreen dark={dark} onOpenSettings={() => setSettingsOpen(true)} />}
       </div>
       <Presentation />
       <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+      <ExportDialog />
       <UnsavedDialog />
       <RecoveryDialog />
       <McpApproval />

@@ -2,10 +2,51 @@ import { PlatformError, type Platform } from "./types";
 
 const unavailable = () => Promise.reject(new PlatformError("unknown", "File access requires the desktop app"));
 
+let download: { kind: "pdf" | "png" | "pngs"; name: string; parts: Uint8Array<ArrayBuffer>[] } | null = null;
+let presenter: Window | null = null;
+
+function save(parts: Uint8Array<ArrayBuffer>[], name: string): void {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob(parts));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+}
+
 /** Used when the UI runs in a browser for development and UI tests. */
 export const webPlatform: Platform = {
   hasFiles: false,
   mcp: null,
+  exports: {
+    pick: (kind, suggested) => {
+      download = { kind, name: suggested, parts: [] };
+      return Promise.resolve(suggested);
+    },
+    write: (data) => {
+      download?.parts.push(new Uint8Array(data));
+      return Promise.resolve();
+    },
+    finish: (keep) => {
+      const { kind, name, parts } = download ?? { kind: "pdf", name: "", parts: [] };
+      download = null;
+      if (!keep) return Promise.resolve();
+      if (kind === "pngs") parts.forEach((part, i) => save([part], `${name} ${String(i + 1).padStart(3, "0")}.png`));
+      else save(parts, `${name}.${kind}`);
+      return Promise.resolve();
+    },
+  },
+  presenter: {
+    open: (id) => {
+      presenter = window.open(`?presenter=${id}`, "planaslyde-presenter", "width=1100,height=700");
+      return Promise.resolve(presenter && 1);
+    },
+    swap: () => Promise.resolve(),
+    close: () => {
+      presenter?.close();
+      presenter = null;
+      return Promise.resolve();
+    },
+  },
   launchFile: () => Promise.resolve(null),
   pickProject: () => Promise.resolve(null),
   pickSavePath: () => Promise.resolve(null),

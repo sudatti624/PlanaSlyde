@@ -6,8 +6,9 @@ import { alignSelection, distributeSelection, restackSelection, updateSelection 
 import { sealHistory } from "@/editor/documentStore";
 import type { Alignment, StackMove } from "@/engine/commands";
 import { normalizeDegrees } from "@/engine/geometry";
+import { selectionUnits } from "@/engine/groups";
 import type { MessageKey } from "@/i18n/messages";
-import { useSelectedNodes, useT } from "../hooks";
+import { useSelectedNodes, useSlide, useT } from "../hooks";
 import { IconButton } from "../primitives/Button";
 import { NumberInput } from "../primitives/Fields";
 import { Section } from "./Section";
@@ -30,9 +31,11 @@ const ORDER: [StackMove, LucideIcon, MessageKey][] = [
 export function LayoutPanel() {
   const t = useT();
   const nodes = useSelectedNodes();
+  const slide = useSlide();
   const [node] = nodes;
   if (!node) return <p className="px-4 py-2 leading-relaxed text-ink-soft">{t("layersEmpty")}</p>;
   const single = nodes.length === 1;
+  const units = slide ? selectionUnits(slide.nodes, nodes.map((n) => n.id)).length : 0;
   const fixedHeight = node.type === "text" || (node.type === "shape" && node.shape === "line");
   const field = (label: string, key: "x" | "y" | "width" | "height" | "rotation", min?: number, disabled = false) => {
     const set = (next: (value: number) => number) =>
@@ -80,7 +83,7 @@ export function LayoutPanel() {
       <Section title={t("arrange")}>
         <div className="-mx-1 grid grid-cols-6">
           {ALIGNMENTS.map(([id, icon, label]) => <IconButton key={id} icon={icon} label={t(label)} onClick={() => alignSelection(id)} />)}
-          {nodes.length > 2 && (
+          {units > 2 && (
             <>
               <IconButton icon={AlignHorizontalSpaceAround} label={t("distributeX")} onClick={() => distributeSelection("x")} />
               <IconButton icon={AlignVerticalSpaceAround} label={t("distributeY")} onClick={() => distributeSelection("y")} />
