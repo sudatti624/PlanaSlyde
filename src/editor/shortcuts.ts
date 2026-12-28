@@ -1,7 +1,8 @@
 import * as actions from "./actions";
 import { handleCopy, handlePaste } from "./clipboard";
 import { redoChange, sealHistory, undoChange } from "./documentStore";
-import { editorStore, select, type Tool } from "./editorStore";
+import { editorStore, present, select, selectSlides, setView, type Tool } from "./editorStore";
+import { deleteFlowSelection, nudgeSlides, selectAllSlides } from "./flowActions";
 import { openWithDialog, saveProject } from "./project";
 
 export interface CanvasCommands { fit(): void; zoomBy(factor: number): void; cancelGesture(): boolean }
@@ -9,6 +10,7 @@ export interface CanvasCommands { fit(): void; zoomBy(factor: number): void; can
 const TOOL_KEYS: Record<string, Tool> = { v: "select", h: "hand", t: "text", r: "rectangle", o: "ellipse", l: "line" };
 export const shortcutOf = (tool: Tool) => Object.entries(TOOL_KEYS).find(([, value]) => value === tool)?.[0]?.toUpperCase();
 
+const inFlow = () => editorStore.getState().view === "flow";
 const isTyping = (target: EventTarget | null) => target instanceof HTMLElement && target.closest("input, textarea, [contenteditable]") !== null;
 const isBlocked = (target: EventTarget | null) =>
   editorStore.getState().confirm !== null || (target instanceof HTMLElement && target.closest("[role=dialog], [role=menu]") !== null);
@@ -22,10 +24,11 @@ function withControl(key: string, e: KeyboardEvent, canvas: CanvasCommands): boo
       redoChange();
       return true;
     case "d":
-      actions.duplicateSelection();
+      if (inFlow()) editorStore.getState().flowSelection.forEach(actions.duplicateSlide);
+      else actions.duplicateSelection();
       return true;
     case "a":
-      actions.selectAll();
+      (inFlow() ? selectAllSlides : actions.selectAll)();
       return true;
     case "]":
       actions.restackSelection(e.shiftKey ? "front" : "forward");
@@ -50,29 +53,32 @@ function withControl(key: string, e: KeyboardEvent, canvas: CanvasCommands): boo
 }
 
 function plain(key: string, e: KeyboardEvent, canvas: CanvasCommands): boolean {
-  const step = e.shiftKey ? 10 : 1;
+  const flow = inFlow();
+  const step = (e.shiftKey ? 10 : 1) * (flow ? 20 : 1);
+  const nudge = flow ? nudgeSlides : actions.nudgeSelection;
   switch (key) {
     case "delete":
     case "backspace":
-      actions.deleteSelection();
+      (flow ? deleteFlowSelection : actions.deleteSelection)();
       return true;
     case "escape":
       if (!canvas.cancelGesture()) {
         if (editorStore.getState().tool !== "select") editorStore.setState({ tool: "select" });
+        else if (flow) selectSlides([]);
         else select([]);
       }
       return true;
     case "arrowleft":
-      actions.nudgeSelection(-step, 0);
+      nudge(-step, 0);
       return true;
     case "arrowright":
-      actions.nudgeSelection(step, 0);
+      nudge(step, 0);
       return true;
     case "arrowup":
-      actions.nudgeSelection(0, -step);
+      nudge(0, -step);
       return true;
     case "arrowdown":
-      actions.nudgeSelection(0, step);
+      nudge(0, step);
       return true;
     case "pageup":
       actions.stepSlide(-1);
@@ -80,8 +86,13 @@ function plain(key: string, e: KeyboardEvent, canvas: CanvasCommands): boolean {
     case "pagedown":
       actions.stepSlide(1);
       return true;
+    case "f":
+      if (e.shiftKey || e.altKey) return false;
+      setView(flow ? "slide" : "flow");
+      return true;
   }
   const tool = e.shiftKey || e.altKey ? undefined : TOOL_KEYS[key];
+  if (flow && tool !== "select" && tool !== "hand") return false;
   if (tool) editorStore.setState({ tool });
   return tool !== undefined;
 }
@@ -92,6 +103,12 @@ export function installShortcuts(canvas: CanvasCommands): () => void {
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.isComposing || isBlocked(e.target)) return;
     const key = e.key.toLowerCase();
+    if (key === "f5" && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      actions.finishTextEditing();
+      present(e.shiftKey ? editorStore.getState().slideId : null);
+      return;
+    }
     // File commands also work while typing.
     if (e.ctrlKey && !e.altKey && (key === "s" || key === "o")) {
       e.preventDefault();
@@ -107,7 +124,7 @@ export function installShortcuts(canvas: CanvasCommands): () => void {
   window.addEventListener("keydown", onKeyDown, { signal });
   window.addEventListener("keyup", (e) => e.key.startsWith("Arrow") && sealHistory(), { signal });
   const clipboard = (handler: (e: ClipboardEvent) => void) => (e: ClipboardEvent) => {
-    if (!isTyping(e.target) && !isBlocked(e.target)) handler(e);
+    if (!isTyping(e.target) && !isBlocked(e.target) && !inFlow()) handler(e);
   };
   document.addEventListener("copy", clipboard((e) => handleCopy(e, false)), { signal });
   document.addEventListener("cut", clipboard((e) => handleCopy(e, true)), { signal });

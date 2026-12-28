@@ -1,5 +1,5 @@
 /** Pure document operations. They return the same reference when nothing changes. */
-import { insertAfter, moveInFlow, removeFromFlow } from "./flow";
+import { connect, defaultRoute, insertAfter, moveInFlow, removeFromFlow } from "./flow";
 import { boundsOf, unionBounds, type Rect } from "./geometry";
 import { createId } from "./id";
 import type { AssetInfo, PlanaDocument, SceneNode, Slide } from "./model";
@@ -135,11 +135,28 @@ export function removeSlide(doc: PlanaDocument, slideId: string): PlanaDocument 
   return { ...doc, slides, slideOrder: doc.slideOrder.filter((s) => s !== slideId), flow: removeFromFlow(doc.flow, slideId) };
 }
 
+/** Adds a slide at a place on the flow canvas, optionally connected to another one. */
+export function addSlideAt(doc: PlanaDocument, slide: Slide, position: { x: number; y: number }, from: string | null): PlanaDocument {
+  const flow = { ...doc.flow, positions: { ...doc.flow.positions, [slide.id]: position } };
+  return {
+    ...doc,
+    slideOrder: [...doc.slideOrder, slide.id],
+    slides: { ...doc.slides, [slide.id]: slide },
+    flow: from ? connect(flow, from, slide.id) : flow,
+  };
+}
+
+/** The playback simply follows the list, as long as nobody has drawn other connections. */
+const followsList = (doc: PlanaDocument) =>
+  doc.flow.edges.length === doc.slideOrder.length - 1 && defaultRoute(doc.flow).every((id, i) => id === doc.slideOrder[i]) && defaultRoute(doc.flow).length === doc.slideOrder.length;
+
+/** Reorders the list. A hand-made flow keeps its connections. */
 export function moveSlide(doc: PlanaDocument, slideId: string, toIndex: number): PlanaDocument {
   const from = doc.slideOrder.indexOf(slideId);
   const to = Math.min(doc.slideOrder.length - 1, Math.max(0, toIndex));
   if (from < 0 || from === to) return doc;
   const slideOrder = doc.slideOrder.toSpliced(from, 1).toSpliced(to, 0, slideId);
+  if (!followsList(doc)) return { ...doc, slideOrder };
   return { ...doc, slideOrder, flow: moveInFlow(doc.flow, slideId, slideOrder[to - 1] ?? null) };
 }
 

@@ -1,20 +1,30 @@
 /** Connects pointer input, the stores and the renderer. Runs outside of React. */
-import { toDegrees, type Point } from "@/engine/geometry";
+import { defaultRoute } from "@/engine/flow";
+import { flowBounds } from "@/engine/flowGeometry";
+import { toDegrees, unionBounds, type Point } from "@/engine/geometry";
 import { hitTest } from "@/engine/hitTest";
+import type { Flow, PlanaDocument } from "@/engine/model";
 import { HANDLES, handleDirection, handlePosition, selectionFrame, type Handle } from "@/engine/transform";
 import { fitRect, toScreen, toWorld, zoomAt, type Insets, type Viewport } from "@/engine/viewport";
 import { EMPTY_OVERLAY, rotateHandlePosition, type OverlayState } from "@/renderer/Overlay";
 import type { SceneRenderer } from "@/renderer/SceneRenderer";
-import { loadFonts } from "@/renderer/text";
+import { FONT_FAMILIES, loadFonts } from "@/renderer/text";
 import { finishTextEditing, startTextEditing } from "./actions";
 import { assetBytes, onAssetRegistered } from "./assets";
 import { currentDocument, documentStore } from "./documentStore";
-import { currentSlide, editorStore, select, selectedNodes } from "./editorStore";
+import { currentSlide, editorStore, select, selectedNodes, selectEdge, selectSlides, setView, type View } from "./editorStore";
+import { addSlideToFlow } from "./flowActions";
+import { beginFlowGesture, flowHitAt } from "./flowGestures";
 import { createGesture, marqueeGesture, moveGesture, resizeGesture, rotateGesture, type Feedback, type Gesture, type PointerInput } from "./gestures";
 
 const DRAG_THRESHOLD = 3;
 const HANDLE_RADIUS = 9;
 const HIT_TOLERANCE = 4;
+/** Keeps a flow of few slides from filling the whole canvas. */
+const MAX_FLOW_FIT = 0.3;
+const FLOW_TEXT = { light: { textColor: "#2B2735", mutedColor: "#8C869B" }, dark: { textColor: "#F2EFFA", mutedColor: "#8F88A3" } };
+
+const inFlow = () => editorStore.getState().view === "flow";
 
 interface ActivePointer { id: number; start: Point; moved: boolean; gesture: Gesture | null; pan: Viewport | null }
 
@@ -28,6 +38,11 @@ export class CanvasController {
   private feedback: Feedback = {};
   private hoverId: string | null = null;
   private spaceHeld = false;
+  private shownView: View = "slide";
+  private flowColors = FLOW_TEXT.light;
+  private route: { flow: Flow; ids: ReadonlySet<string> } | null = null;
+  private flowNames = "";
+  private menuPoint: Point = { x: 0, y: 0 };
   private readonly viewportListeners = new Set<(v: Viewport) => void>();
   private readonly abort = new AbortController();
   private readonly unsubscribe: (() => void)[];
@@ -78,9 +93,21 @@ export class CanvasController {
   fit = (): void => {
     const doc = currentDocument(documentStore.getState());
     if (!doc) return;
+    if (inFlow()) {
+      const bounds = unionBounds(flowBounds(doc));
+      if (bounds) this.setViewport(this.limitZoom(fitRect(bounds, this.size, this.insets)));
+      this.autoFit = true;
+      return;
+    }
     this.setViewport(fitRect({ x: 0, y: 0, ...doc.slideSize }, this.size, this.insets));
     this.autoFit = true;
   };
+
+  private limitZoom(v: Viewport): Viewport {
+    if (v.zoom <= MAX_FLOW_FIT) return v;
+    const { left, right, top, bottom } = this.insets;
+    return zoomAt(v, MAX_FLOW_FIT, { x: (left + this.size.width - right) / 2, y: (top + this.size.height - bottom) / 2 });
+  }
 
   zoomBy = (factor: number, anchor?: Point): void => {
     const { left, right, top, bottom } = this.insets;
@@ -99,8 +126,28 @@ export class CanvasController {
     return toWorld(this.screenAt(clientX, clientY), this.viewport);
   }
 
-  /** Selects the node below the pointer, for the context menu. */
+  setDark(dark: boolean): void {
+    this.flowColors = dark ? FLOW_TEXT.dark : FLOW_TEXT.light;
+    this.sync();
+  }
+
+  /** Adds a slide where the context menu was opened. */
+  addSlideAtMenu(): void {
+    const width = currentDocument(documentStore.getState())?.slideSize.width ?? 0;
+    addSlideToFlow({ x: this.menuPoint.x - width / 2, y: this.menuPoint.y }, null);
+  }
+
+  /** Selects what is below the pointer, for the context menu. */
   selectAt(clientX: number, clientY: number): void {
+    const doc = currentDocument(documentStore.getState());
+    if (inFlow() && doc) {
+      this.menuPoint = this.worldAt(clientX, clientY);
+      const target = flowHitAt(doc, this.menuPoint, this.viewport.zoom);
+      if (!target) selectSlides([]);
+      else if (target.kind === "edge") selectEdge(target.edgeId);
+      else if (!editorStore.getState().flowSelection.includes(target.slideId)) selectSlides([target.slideId]);
+      return;
+    }
     const slide = currentSlide();
     const hit = slide && hitTest(slide, this.worldAt(clientX, clientY), HIT_TOLERANCE / this.viewport.zoom);
     if (!hit) select([]);
@@ -122,12 +169,39 @@ export class CanvasController {
     const doc = currentDocument(documentStore.getState());
     const slide = currentSlide();
     if (!doc || !slide) return;
+    const { view } = editorStore.getState();
+    if (view !== this.shownView) {
+      this.shownView = view;
+      this.cancelGesture();
+      this.hoverId = null;
+      this.fit();
+    }
+    if (view === "flow") {
+      this.syncFlow(doc);
+      return;
+    }
     const { editing } = editorStore.getState();
     this.renderer.setScene({ slide, size: doc.slideSize, hiddenNodeId: editing?.nodeId ?? null });
     this.requestFonts(slide.nodes.filter((n) => n.type === "text"));
     this.updateOverlay();
     this.updateCursor(null);
   };
+
+  private syncFlow(doc: PlanaDocument): void {
+    const { flowSelection, edgeId } = editorStore.getState();
+    if (this.route?.flow !== doc.flow) this.route = { flow: doc.flow, ids: new Set(defaultRoute(doc.flow)) };
+    this.renderer.setFlow({
+      doc, selectedSlides: flowSelection, selectedEdge: edgeId, route: this.route.ids,
+      pending: this.feedback.connection?.curve ?? null, target: this.feedback.connection?.target ?? null, ...this.flowColors,
+    });
+    const names = doc.slideOrder.map((id) => doc.slides[id]?.name).join("");
+    if (names !== this.flowNames) {
+      this.flowNames = names;
+      void document.fonts.load(`600 13px ${FONT_FAMILIES.sans}`, names).then((fonts) => fonts.length > 0 && this.renderer.redraw());
+    }
+    this.updateOverlay();
+    this.updateCursor(null);
+  }
 
   private requestedFonts = new Set<string>();
   private requestFonts(nodes: Parameters<typeof loadFonts>[0]): void {
@@ -141,6 +215,10 @@ export class CanvasController {
   }
 
   private updateOverlay(): void {
+    if (inFlow()) {
+      this.renderer.setOverlay({ ...EMPTY_OVERLAY, marquee: this.feedback.marquee ?? null, guides: this.feedback.guides ?? [] });
+      return;
+    }
     const { editing, selection } = editorStore.getState();
     const nodes = selectedNodes();
     const hover = this.hoverId && !selection.includes(this.hoverId) ? currentSlide()?.nodes.find((n) => n.id === this.hoverId) : undefined;
@@ -204,6 +282,7 @@ export class CanvasController {
     const slide = currentSlide();
     const { tool, selection } = editorStore.getState();
     if (!doc || !slide) return null;
+    if (inFlow()) return beginFlowGesture(doc, input, this.viewport.zoom);
     if (tool !== "select" && tool !== "hand") return createGesture(input, tool);
 
     const handle = this.handleAt(screen);
@@ -228,6 +307,10 @@ export class CanvasController {
     const screen = this.screenAt(e.clientX, e.clientY);
     const p = this.pointer;
     if (!p) {
+      if (inFlow()) {
+        this.updateCursor(screen);
+        return;
+      }
       if (editorStore.getState().tool === "select" && !this.spaceHeld) {
         const slide = currentSlide();
         const hit = slide && hitTest(slide, toWorld(screen, this.viewport), HIT_TOLERANCE / this.viewport.zoom);
@@ -242,7 +325,7 @@ export class CanvasController {
     if (p.pan) this.setViewport({ ...p.pan, x: p.pan.x + screen.x - p.start.x, y: p.pan.y + screen.y - p.start.y });
     else if (p.gesture) {
       this.feedback = p.gesture.move(this.input(e));
-      this.updateOverlay();
+      this.refreshFeedback();
     }
   };
 
@@ -252,9 +335,14 @@ export class CanvasController {
     this.pointer = null;
     this.feedback = {};
     p.gesture?.end(p.moved);
-    this.updateOverlay();
+    this.refreshFeedback();
     this.updateCursor(this.screenAt(e.clientX, e.clientY));
   };
+
+  private refreshFeedback(): void {
+    if (inFlow()) this.sync();
+    else this.updateOverlay();
+  }
 
   /** Returns true when a gesture was in progress. */
   cancelGesture(): boolean {
@@ -263,12 +351,18 @@ export class CanvasController {
     this.pointer = null;
     this.feedback = {};
     if (p.moved) p.gesture?.cancel();
-    this.updateOverlay();
+    this.refreshFeedback();
     return true;
   }
 
   private readonly onDoubleClick = (e: MouseEvent): void => {
     if (editorStore.getState().tool !== "select") return;
+    const doc = currentDocument(documentStore.getState());
+    if (inFlow() && doc) {
+      const target = flowHitAt(doc, this.worldAt(e.clientX, e.clientY), this.viewport.zoom);
+      if (target?.kind === "slide") setView("slide");
+      return;
+    }
     const slide = currentSlide();
     const hit = slide && hitTest(slide, this.worldAt(e.clientX, e.clientY), HIT_TOLERANCE / this.viewport.zoom);
     if (hit) startTextEditing(hit);
@@ -312,6 +406,11 @@ export class CanvasController {
     else if (tool === "text") cursor = "text";
     else if (tool !== "select") cursor = "crosshair";
     else if (this.pointer) return;
+    else if (inFlow()) {
+      const doc = currentDocument(documentStore.getState());
+      const kind = screen && doc && flowHitAt(doc, toWorld(screen, this.viewport), this.viewport.zoom)?.kind;
+      if (kind) cursor = { port: "crosshair", slide: "move", edge: "pointer" }[kind];
+    }
     else if (screen) {
       const handle = this.handleAt(screen);
       if (handle === "rotate") cursor = "alias";

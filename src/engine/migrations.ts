@@ -1,0 +1,30 @@
+/** Upgrades files of older schema versions step by step, before they are validated. */
+import { SCHEMA_VERSION, DEFAULT_TRANSITION } from "./model";
+
+export class NewerSchemaError extends Error {
+  override name = "NewerSchemaError";
+}
+
+type Json = Record<string, unknown>;
+export interface RawDocument { meta: Json; flow: Json; slides: Map<string, Json> }
+
+const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Index n upgrades version n + 1 to n + 2. */
+const STEPS: ((doc: RawDocument) => void)[] = [
+  // 2: transitions, intended loops and the colour of the flow canvas.
+  ({ flow }) => {
+    flow.background = "#EDE8FB";
+    if (Array.isArray(flow.edges))
+      flow.edges = flow.edges.map((e: unknown) => (isObject(e) ? { ...e, allowLoop: false, transition: DEFAULT_TRANSITION } : e));
+  },
+];
+
+export function migrate(doc: RawDocument): RawDocument {
+  const version = doc.meta.schemaVersion;
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 1) return doc;
+  if (version > SCHEMA_VERSION) throw new NewerSchemaError(`Schema version ${version}`);
+  for (let v = version; v < SCHEMA_VERSION; v++) STEPS[v - 1]?.(doc);
+  doc.meta.schemaVersion = SCHEMA_VERSION;
+  return doc;
+}

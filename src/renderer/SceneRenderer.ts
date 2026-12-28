@@ -3,6 +3,7 @@ import "pixi.js/unsafe-eval";
 import { autoDetectRenderer, Container, Graphics, Rectangle, Texture, Ticker, TilingSprite, type Renderer } from "pixi.js";
 import type { ImageMime, Slide } from "@/engine/model";
 import type { Viewport } from "@/engine/viewport";
+import { FlowLayer, type FlowScene } from "./FlowLayer";
 import { EMPTY_OVERLAY, Overlay, type OverlayState } from "./Overlay";
 import { SlideView, type Size } from "./SlideView";
 import { TextureStore } from "./TextureStore";
@@ -44,6 +45,8 @@ export class SceneRenderer {
   private readonly plate = new Graphics();
   private readonly overlay = new Overlay();
   private readonly grid: TilingSprite;
+  private readonly flowLayer: FlowLayer;
+  private flow: FlowScene | null = null;
   private slideView: SlideView | null = null;
   private scene: SceneState | null = null;
   private view: Viewport = { x: 0, y: 0, zoom: 1 };
@@ -56,7 +59,8 @@ export class SceneRenderer {
 
   private constructor(private readonly renderer: Renderer) {
     this.grid = new TilingSprite({ texture: createGridTexture(), width: 1, height: 1 });
-    this.stage.addChild(this.grid, this.plate, this.world, this.overlay.graphics);
+    this.flowLayer = new FlowLayer(renderer, this.textures, () => this.invalidate());
+    this.stage.addChild(this.grid, this.plate, this.world, this.flowLayer.container, this.overlay.graphics);
   }
 
   static async create(canvas: HTMLCanvasElement): Promise<SceneRenderer> {
@@ -87,7 +91,22 @@ export class SceneRenderer {
     this.invalidate();
   }
 
+  /** Switches to the flow canvas. */
+  setFlow(flow: FlowScene): void {
+    this.flow = flow;
+    if (this.scene) {
+      this.slideView?.destroy();
+      this.slideView = null;
+      this.scene = null;
+    }
+    this.invalidate();
+  }
+
   setScene(scene: SceneState): void {
+    if (this.flow) {
+      this.flow = null;
+      this.flowLayer.clear();
+    }
     if (this.scene?.slide.id !== scene.slide.id) {
       this.slideView?.destroy();
       this.slideView = new SlideView(this.textures);
@@ -119,6 +138,7 @@ export class SceneRenderer {
 
   /** Draws all nodes again, after fonts or textures have become available. */
   redraw(): void {
+    this.flowLayer.refresh();
     this.forceRedraw = true;
     this.invalidate();
   }
@@ -145,6 +165,7 @@ export class SceneRenderer {
     this.world.scale.set(view.zoom);
     this.drawGrid();
     this.drawPlate();
+    if (this.flow) this.flowLayer.draw(this.flow, view, this.renderer.screen);
     this.overlay.draw(this.overlayState, view);
     this.renderer.render({ container: this.stage });
     this.frames++;
@@ -198,6 +219,7 @@ export class SceneRenderer {
     this.destroyed = true;
     cancelAnimationFrame(this.frame);
     this.slideView?.destroy();
+    this.flowLayer.destroy();
     this.textures.clear();
     this.stage.destroy({ children: true });
     this.renderer.destroy();

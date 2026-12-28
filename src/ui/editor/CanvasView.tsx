@@ -5,8 +5,9 @@ import { CanvasController } from "@/editor/CanvasController";
 import { installShortcuts } from "@/editor/shortcuts";
 import { setThumbnailRenderer } from "@/editor/thumbnails";
 import { SceneRenderer } from "@/renderer/SceneRenderer";
-import { useT } from "../hooks";
+import { useEditor, useT } from "../hooks";
 import { CanvasMenu } from "./CanvasMenu";
+import { FlowMenu } from "./FlowMenu";
 import { TextEditor } from "./TextEditor";
 
 interface CanvasViewProps {
@@ -20,6 +21,7 @@ interface CanvasViewProps {
 /** Hosts the GPU canvas. React only creates it; drawing happens outside of React. */
 export function CanvasView({ dark, controller, onReady, insetLeft, insetRight }: CanvasViewProps) {
   const t = useT();
+  const view = useEditor((s) => s.view);
   const host = useRef<HTMLDivElement>(null);
   const [renderer, setRenderer] = useState<SceneRenderer | null>(null);
   const [failed, setFailed] = useState(false);
@@ -66,11 +68,12 @@ export function CanvasView({ dark, controller, onReady, insetLeft, insetRight }:
   }, [onReady]);
 
   useEffect(() => controller?.setInsets({ top: 28, bottom: 88, left: insetLeft + 20, right: insetRight + 20 }), [controller, insetLeft, insetRight]);
+  useEffect(() => controller?.setDark(dark), [controller, dark]);
   useEffect(() => renderer?.setGridColor(dark ? "#3A3548" : "#DEDEDE", 1), [renderer, dark]);
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
-    if (controller) void insertImages([...e.dataTransfer.files], controller.worldAt(e.clientX, e.clientY));
+    if (controller && view === "slide") void insertImages([...e.dataTransfer.files], controller.worldAt(e.clientX, e.clientY));
   };
 
   if (failed) return <p role="alert" className="absolute inset-0 m-auto h-fit max-w-md text-center leading-relaxed">{t("errRenderer")}</p>;
@@ -88,7 +91,7 @@ export function CanvasView({ dark, controller, onReady, insetLeft, insetRight }:
             onDrop={onDrop}
           />
         </ContextMenu.Trigger>
-        <CanvasMenu onFit={() => controller?.fit()} />
+        {view === "flow" ? <FlowMenu controller={controller} /> : <CanvasMenu onFit={() => controller?.fit()} />}
       </ContextMenu.Root>
       {controller && <TextEditor controller={controller} />}
     </>

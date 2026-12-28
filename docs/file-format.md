@@ -5,7 +5,7 @@ ZIP コンテナに JSON と素材を収めます。版は 2 つあります。
 | 版 | 場所 | 現在 | 上げるとき |
 | --- | --- | --- | --- |
 | `containerVersion` | `manifest.json` | 1 | ZIP の構成や manifest を変えたとき |
-| `schemaVersion` | `document.json` | 1 | 文書の構造を変えたとき |
+| `schemaVersion` | `document.json` | 2 | 文書の構造を変えたとき |
 
 ## 構成
 
@@ -14,7 +14,7 @@ project.plana
 ├── manifest.json             形式名、版、全ファイルのサイズと SHA-256
 ├── document.json             題名、スライドサイズ、並び順、素材の情報
 ├── slides/<id>.json          スライド
-├── flows/main.json           位置と接続
+├── flows/main.json           位置、接続、切り替え効果、背景色
 ├── assets/images/<sha256>.{png,jpg,webp}
 └── thumbnails/cover.png      ホーム画面用。省略可
 ```
@@ -44,11 +44,15 @@ JSON の構造は `src/engine/model.ts` の zod スキーマが定義です。Ty
 - manifest: 全項目のサイズとハッシュの一致、過不足なし
 - 文書: スキーマ、ID の重複、参照先の存在
 
-新しい `containerVersion` のファイルは、更新を促して開きません。
+新しい `containerVersion` や `schemaVersion` のファイルは、更新を促して開きません。
 
-## 移行の方針(仮定)
+## 移行
 
-`schemaVersion` を上げるときは、「版 n → n+1」の純粋関数を順に適用します。各版の見本ファイルをテストに残します。版が 1 つしかない現時点では、仕組みは未実装です。
+古い `schemaVersion` のファイルは、「版 n → n+1」の関数を順に適用してから検証します(`src/engine/migrations.ts`)。保存すると新しい版になり、古いアプリでは開けません。
+
+| 版 | 変更 |
+| --- | --- |
+| 2 | 接続に `transition` と `allowLoop`、Flow に `background` を追加 |
 
 ## クラッシュ復旧
 

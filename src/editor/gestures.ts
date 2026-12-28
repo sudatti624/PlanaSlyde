@@ -1,6 +1,7 @@
 /** Pointer gestures on the canvas. Each one previews its effect and commits a single undo step. */
 import { addNodes, cloneNodes, updateNodes } from "@/engine/commands";
 import { createShape, createText } from "@/engine/factory";
+import type { Curve } from "@/engine/flowGeometry";
 import { boundsOf, centerOf, rectFromPoints, unionBounds, type Frame, type Point, type Rect } from "@/engine/geometry";
 import { nodesInRect } from "@/engine/hitTest";
 import type { SceneNode, Slide } from "@/engine/model";
@@ -12,7 +13,7 @@ import { currentSlide, editorStore, select, selectedNodes, type Tool } from "./e
 import { t } from "./settings";
 
 export interface PointerInput { world: Point; shift: boolean; alt: boolean; ctrl: boolean }
-export interface Feedback { guides?: readonly Guide[]; marquee?: Rect | null }
+export interface Feedback { guides?: readonly Guide[]; marquee?: Rect | null; connection?: { curve: Curve; target: string | null } }
 
 export interface Gesture {
   move(input: PointerInput): Feedback;

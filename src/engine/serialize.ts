@@ -3,6 +3,7 @@
  * itself (ZIP, manifest, checksums, atomic writes) is handled by the Rust backend.
  */
 import { usedAssetIds } from "./commands";
+import { migrate, type RawDocument } from "./migrations";
 import { documentMetaSchema, flowSchema, slideSchema, type AssetInfo, type ImageMime, type PlanaDocument, type Slide } from "./model";
 
 export type Files = Map<string, Uint8Array>;
@@ -51,16 +52,32 @@ function parse<T>(schema: { safeParse(v: unknown): { success: true; data: T } | 
   return result.data;
 }
 
+function readObject(files: Files, path: string): Record<string, unknown> {
+  const value = readJson(files, path);
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new DocumentFormatError(`Invalid content in ${path}`);
+  return value as Record<string, unknown>;
+}
+
+function upgrade(files: Files): RawDocument {
+  const slides = new Map<string, Record<string, unknown>>();
+  for (const path of files.keys()) {
+    const id = /^slides\/([A-Za-z0-9_-]+)\.json$/.exec(path)?.[1];
+    if (id) slides.set(id, readObject(files, path));
+  }
+  return migrate({ meta: readObject(files, "document.json"), flow: readObject(files, "flows/main.json"), slides });
+}
+
 export function deserializeDocument(files: Files): { doc: PlanaDocument; assets: Map<string, Uint8Array> } {
-  const meta = parse(documentMetaSchema, readJson(files, "document.json"), "document.json");
-  const flow = parse(flowSchema, readJson(files, "flows/main.json"), "flows/main.json");
+  const raw = upgrade(files);
+  const meta = parse(documentMetaSchema, raw.meta, "document.json");
+  const flow = parse(flowSchema, raw.flow, "flows/main.json");
   const slides: Record<string, Slide> = {};
   const assets = new Map<string, Uint8Array>();
 
   for (const id of meta.slideOrder) {
     if (slides[id]) throw new DocumentFormatError(`Duplicate slide: ${id}`);
     const path = `slides/${id}.json`;
-    const slide = parse(slideSchema, readJson(files, path), path);
+    const slide = parse(slideSchema, raw.slides.get(id), path);
     if (slide.id !== id) throw new DocumentFormatError(`Slide id mismatch: ${path}`);
     if (new Set(slide.nodes.map((n) => n.id)).size !== slide.nodes.length) throw new DocumentFormatError(`Duplicate object id: ${path}`);
     slides[id] = slide;

@@ -53,6 +53,6 @@ export function createDocument(title: string, slideName: string, slideSize: { wi
     slideOrder: [slide.id],
     assets: {},
     slides: { [slide.id]: slide },
-    flow: { startSlideId: slide.id, positions: { [slide.id]: { x: 0, y: 0 } }, edges: [] },
+    flow: { background: "#EDE8FB", startSlideId: slide.id, positions: { [slide.id]: { x: 0, y: 0 } }, edges: [] },
   };
 }

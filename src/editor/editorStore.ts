@@ -1,5 +1,5 @@
 import { createStore } from "zustand/vanilla";
-import type { SceneNode, ShapeKind, Slide } from "@/engine/model";
+import type { FlowEdge, SceneNode, ShapeKind, Slide } from "@/engine/model";
 import type { MessageKey } from "@/i18n/messages";
 import type { RecoverySnapshot } from "@/platform";
 import { currentDocument, documentStore } from "./documentStore";
@@ -8,8 +8,17 @@ export type Tool = "select" | "hand" | "text" | ShapeKind;
 
 export interface Notice { id: number; title: MessageKey; detail: MessageKey }
 
+export type View = "slide" | "flow";
+/** With `edgeId`, only that transition is played. */
+export interface PresentingState { slideId: string; edgeId: string | null }
+
 export interface EditorState {
   screen: "home" | "editor";
+  view: View;
+  /** Slides selected on the flow canvas. Excludes `edgeId`. */
+  flowSelection: readonly string[];
+  edgeId: string | null;
+  presenting: PresentingState | null;
   slideId: string | null;
   selection: readonly string[];
   tool: Tool;
@@ -25,6 +34,10 @@ export interface EditorState {
 
 export const editorStore = createStore<EditorState>()(() => ({
   screen: "home",
+  view: "slide",
+  flowSelection: [],
+  edgeId: null,
+  presenting: null,
   slideId: null,
   selection: [],
   tool: "select",
@@ -42,6 +55,9 @@ documentStore.subscribe((s) => {
   const doc = currentDocument(s);
   const { slideId, selection } = editorStore.getState();
   if (!doc) return;
+  const { flowSelection, edgeId } = editorStore.getState();
+  if (flowSelection.some((id) => !doc.slides[id])) editorStore.setState({ flowSelection: flowSelection.filter((id) => doc.slides[id]) });
+  if (edgeId && !doc.flow.edges.some((e) => e.id === edgeId)) editorStore.setState({ edgeId: null });
   const slide = slideId ? doc.slides[slideId] : undefined;
   if (!slide) {
     editorStore.setState({ slideId: doc.slideOrder[0] ?? null, selection: NONE, editing: null });
@@ -53,7 +69,23 @@ documentStore.subscribe((s) => {
 
 export const select = (ids: readonly string[]) => editorStore.setState({ selection: ids });
 export const showSlide = (slideId: string) =>
-  editorStore.setState((s) => (s.slideId === slideId ? s : { slideId, selection: NONE, editing: null }));
+  editorStore.setState((s) => ({ flowSelection: [slideId], edgeId: null, ...(s.slideId !== slideId && { slideId, selection: NONE, editing: null }) }));
+
+/** The last slide of the selection becomes the current one. */
+export const selectSlides = (ids: readonly string[]) =>
+  editorStore.setState((s) => ({ flowSelection: ids, edgeId: null, slideId: ids.at(-1) ?? s.slideId, selection: NONE, editing: null }));
+export const selectEdge = (edgeId: string) => editorStore.setState({ edgeId, flowSelection: NONE });
+
+export const setView = (view: View) =>
+  editorStore.setState((s) => (s.view === view ? s : { view, selection: NONE, editing: null, tool: "select", edgeId: null, flowSelection: s.slideId ? [s.slideId] : NONE }));
+
+/** Starts at a slide, or at the beginning. */
+export function present(slideId?: string | null): void {
+  const doc = currentDocument(documentStore.getState());
+  const start = slideId ?? doc?.flow.startSlideId ?? doc?.slideOrder[0];
+  if (start) editorStore.setState({ presenting: { slideId: start, edgeId: null } });
+}
+export const previewEdge = (edge: FlowEdge) => editorStore.setState({ presenting: { slideId: edge.from, edgeId: edge.id } });
 
 export function currentSlide(): Slide | null {
   const doc = currentDocument(documentStore.getState());

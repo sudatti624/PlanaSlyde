@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import * as cmd from "./commands";
 import { commit, createHistory, HISTORY_LIMIT, redo, seal, undo } from "./history";
 import { createDocument, createImage, createShape, createSlide, createText } from "./factory";
-import { defaultRoute } from "./flow";
+import { connect, defaultRoute } from "./flow";
 import { hitTest, nodesInRect } from "./hitTest";
 import { sniffImageType } from "./imageType";
-import type { AssetInfo, PlanaDocument, SceneNode } from "./model";
+import { NewerSchemaError } from "./migrations";
+import { DEFAULT_TRANSITION, type AssetInfo, type PlanaDocument, type SceneNode } from "./model";
 import { deserializeDocument, DocumentFormatError, serializeDocument } from "./serialize";
 
 const rect = (x: number, y = 0, width = 100, height = 100) => ({ x, y, width, height });
@@ -54,10 +55,18 @@ describe("slides and flow", () => {
     expect(defaultRoute(next.flow)).toEqual(next.slideOrder);
     expect(next.flow.positions).toEqual(doc.flow.positions);
   });
+  it("keeps hand-made connections when the list is reordered", () => {
+    const doc = withSlides(4);
+    const [a, , , d] = doc.slideOrder as [string, string, string, string];
+    const branched = { ...doc, flow: connect(doc.flow, a, d) };
+    const next = cmd.moveSlide(branched, d, 0);
+    expect(next.slideOrder[0]).toBe(d);
+    expect(next.flow).toBe(branched.flow);
+  });
   it("terminates on loops", () => {
     const doc = withSlides(2);
     const [a, b] = doc.slideOrder as [string, string];
-    const flow = { ...doc.flow, edges: [...doc.flow.edges, { id: "loop", from: b, to: a, isDefault: true }] };
+    const flow = { ...doc.flow, edges: [...doc.flow.edges, { id: "loop", from: b, to: a, isDefault: true, allowLoop: false, transition: DEFAULT_TRANSITION }] };
     expect(defaultRoute(flow)).toEqual([a, b]);
   });
 });
@@ -154,7 +163,7 @@ describe("serialization", () => {
     expect(() => serializeDocument(sample(), () => undefined)).toThrow(DocumentFormatError);
   });
   it.each([
-    ["a newer schema", "document.json", (v: Record<string, unknown>) => ({ ...v, schemaVersion: 99 })],
+    ["an unknown schema", "document.json", (v: Record<string, unknown>) => ({ ...v, schemaVersion: "x" })],
     ["an unknown slide in the flow", "flows/main.json", (v: Record<string, unknown>) => ({ ...v, startSlideId: "nope" })],
     ["a slide id with a path", "document.json", (v: Record<string, unknown>) => ({ ...v, slideOrder: ["../../x"] })],
     ["a non-numeric size", "document.json", (v: Record<string, unknown>) => ({ ...v, slideSize: { width: "1", height: 1 } })],
@@ -163,6 +172,17 @@ describe("serialization", () => {
     const json = JSON.parse(new TextDecoder().decode(files.get(path))) as Record<string, unknown>;
     files.set(path, new TextEncoder().encode(JSON.stringify(change(json))));
     expect(() => deserializeDocument(files)).toThrow(DocumentFormatError);
+  });
+  it("opens files of version 1 and names newer ones", () => {
+    const doc = sample();
+    const files = serializeDocument(doc, () => bytes);
+    const edit = (path: string, change: (v: Record<string, unknown>) => unknown) =>
+      files.set(path, new TextEncoder().encode(JSON.stringify(change(JSON.parse(new TextDecoder().decode(files.get(path))) as Record<string, unknown>))));
+    edit("document.json", (v) => ({ ...v, schemaVersion: 1 }));
+    edit("flows/main.json", ({ background: _b, ...v }) => ({ ...v, edges: (v.edges as Record<string, unknown>[]).map(({ transition: _t, allowLoop: _a, ...e }) => e) }));
+    expect(deserializeDocument(files).doc).toEqual(doc);
+    edit("document.json", (v) => ({ ...v, schemaVersion: 99 }));
+    expect(() => deserializeDocument(files)).toThrow(NewerSchemaError);
   });
   it("rejects missing files and broken JSON", () => {
     expect(() => deserializeDocument(new Map())).toThrow(DocumentFormatError);

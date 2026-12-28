@@ -34,6 +34,7 @@ export interface Platform {
   readRecovery(id: string): Promise<Files>;
   discardRecovery(id: string): Promise<void>;
   setTitle(title: string): void;
+  setFullscreen(on: boolean): Promise<void>;
   setTheme(theme: "light" | "dark" | null): void;
   /** The handler returns true when the window may close. */
   onCloseRequested(mayClose: () => Promise<boolean>, hasChanges: () => boolean): void;

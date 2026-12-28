@@ -3,7 +3,7 @@ import { clamp, type Point, type Rect } from "./geometry";
 /** screen = world * zoom + offset, in CSS pixels. */
 export interface Viewport { x: number; y: number; zoom: number }
 
-export const ZOOM = { min: 0.05, max: 16 } as const;
+export const ZOOM = { min: 0.002, max: 16 } as const;
 
 export const toWorld = (p: Point, v: Viewport): Point => ({ x: (p.x - v.x) / v.zoom, y: (p.y - v.y) / v.zoom });
 export const toScreen = (p: Point, v: Viewport): Point => ({ x: p.x * v.zoom + v.x, y: p.y * v.zoom + v.y });

@@ -166,6 +166,47 @@ test("reports damaged files", async () => {
   }
 });
 
+test("presents in full screen and measures the camera flight", async () => {
+  const file = join(folder, "present.plana");
+  writeFileSync(file, createPlanaFile({ slides: 20, nodesPerSlide: 60 }));
+  const app = await launch(file, 9350);
+  try {
+    const { page } = app;
+    await expect(page.getByRole("button", { name: /\(1\/20\)$/ }).locator("canvas")).toBeVisible();
+    const before = await page.evaluate(() => [innerWidth, innerHeight]);
+    await page.keyboard.press("F5");
+    const stage = page.getByRole("dialog", { name: "発表中の画面" });
+    await expect(stage).toHaveAttribute("data-moving", "false");
+    await expect.poll(() => page.evaluate(() => innerWidth === screen.width && innerHeight === screen.height)).toBe(true);
+    await page.waitForTimeout(500);
+    const deltas: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      deltas.push(...(await page.evaluate(async () => {
+        const list: number[] = [];
+        const dialog = document.querySelector("[data-moving]") as HTMLElement;
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
+        let last = await new Promise<number>((r) => requestAnimationFrame(r));
+        for (let started = false; ;) {
+          const now = await new Promise<number>((r) => requestAnimationFrame(r));
+          list.push(now - last);
+          last = now;
+          if (dialog.dataset.moving === "true") started = true;
+          else if (started || list.length > 1000) return list;
+        }
+      })));
+    }
+    const sorted = deltas.sort((a, b) => a - b);
+    console.log(JSON.stringify({ camera: "20 slides, 1200 objects", screen: await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio]),
+      fps: (1000 * sorted.length) / sorted.reduce((a, b) => a + b, 0), p95: sorted[Math.floor(sorted.length * 0.95)], max: sorted.at(-1) }));
+    await page.keyboard.press("Escape");
+    await expect(stage).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual(before);
+    expect(app.errors).toEqual([]);
+  } finally {
+    await app.close();
+  }
+});
+
 test("measures performance", async () => {
   const file = join(folder, "large.plana");
   writeFileSync(file, createPlanaFile({ slides: 100, nodesPerSlide: 200 }));

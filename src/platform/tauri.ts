@@ -32,6 +32,7 @@ export const tauriPlatform: Platform = {
   readRecovery: async (id) => decodeFrame(await call<ArrayBuffer>("read_recovery", { id })),
   discardRecovery: (id) => call("discard_recovery", { id }),
   setTitle: (title) => quietly(getCurrentWindow().setTitle(title)),
+  setFullscreen: (on) => getCurrentWindow().setFullscreen(on),
   setTheme: (theme) => quietly(getCurrentWindow().setTheme(theme)),
   onCloseRequested: (mayClose) =>
     quietly(

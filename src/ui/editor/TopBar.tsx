@@ -1,14 +1,16 @@
-import { ChevronDown, FolderOpen, Home, PanelLeft, PanelRight, Redo2, Save, SaveAll, Settings, Undo2 } from "lucide-react";
+import { ChevronDown, FolderOpen, Home, PanelLeft, PanelRight, Play, Redo2, Save, SaveAll, Settings, Undo2 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useState } from "react";
-import { renameProject } from "@/editor/actions";
+import { finishTextEditing, renameProject } from "@/editor/actions";
 import { hasUnsavedChanges, redoChange, undoChange } from "@/editor/documentStore";
+import { present, setView } from "@/editor/editorStore";
 import { goHome, openWithDialog, saveProject } from "@/editor/project";
 import { updateSettings } from "@/editor/settings";
 import { platform } from "@/platform";
-import { useDocumentState, useSettings, useT } from "../hooks";
+import { useDocumentState, useEditor, useSettings, useT } from "../hooks";
 import { Logo } from "../Logo";
 import { Button, IconButton } from "../primitives/Button";
+import { Segmented } from "../primitives/Fields";
 import { menuContent, menuItem, menuSeparator, menuShortcut } from "../primitives/menu";
 
 function AppMenu() {
@@ -93,6 +95,7 @@ export function TopBar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const undoLabel = useDocumentState((s) => s.history?.past.at(-1)?.label);
   const redoLabel = useDocumentState((s) => s.history?.future[0]?.label);
   const { leftOpen, rightOpen } = useSettings((s) => s);
+  const view = useEditor((s) => s.view);
   const describe = (action: string, label: string | undefined) => (label ? `${action}: ${t(label as Parameters<typeof t>[0])}` : action);
   return (
     <header className="flex h-13 shrink-0 items-center gap-1.5">
@@ -100,11 +103,25 @@ export function TopBar({ onOpenSettings }: { onOpenSettings: () => void }) {
       <ProjectName />
       <SaveState />
       <div className="ml-auto flex items-center gap-0.5">
+        <div className="mr-2 flex">
+          <Segmented label={t("view")} value={view} onChange={setView} options={[{ value: "slide", label: t("slide") }, { value: "flow", label: t("flow") }]} />
+        </div>
         <IconButton icon={Undo2} label={describe(t("undo"), undoLabel)} shortcut="Ctrl+Z" disabled={!undoLabel} onClick={undoChange} />
         <IconButton icon={Redo2} label={describe(t("redo"), redoLabel)} shortcut="Ctrl+Shift+Z" disabled={!redoLabel} onClick={redoChange} />
         <span className="mx-1.5 h-5 w-px bg-line" />
         <IconButton icon={PanelLeft} active={leftOpen} label={`${t("slides")}: ${t(leftOpen ? "hidePanel" : "showPanel")}`} onClick={() => updateSettings({ leftOpen: !leftOpen })} />
         <IconButton icon={PanelRight} active={rightOpen} label={`${t("design")}: ${t(rightOpen ? "hidePanel" : "showPanel")}`} onClick={() => updateSettings({ rightOpen: !rightOpen })} />
+        <Button
+          variant="soft"
+          className="mx-1.5"
+          title="F5"
+          onClick={() => {
+            finishTextEditing();
+            present();
+          }}
+        >
+          <Play aria-hidden />{t("present")}
+        </Button>
         <IconButton icon={Settings} label={t("settings")} onClick={onOpenSettings} />
         {platform.hasFiles && (
           <Button variant="primary" className="ml-1.5" onClick={() => void saveProject()}>

@@ -16,6 +16,7 @@ const isShape = (tool: Tool): tool is ShapeKind => (SHAPE_KINDS as readonly stri
 export function ToolBar() {
   const t = useT();
   const tool = useEditor((s) => s.tool);
+  const flow = useEditor((s) => s.view === "flow");
   const [lastShape, setLastShape] = useState<ShapeKind>("rectangle");
   const fileInput = useRef<HTMLInputElement>(null);
   const shape = isShape(tool) ? tool : lastShape;
@@ -25,10 +26,10 @@ export function ToolBar() {
   };
   return (
     <div role="toolbar" className="glass pointer-events-auto flex items-center gap-1 rounded-[18px] p-1.5">
-      {BASIC_TOOLS.map((b) => (
+      {BASIC_TOOLS.filter((b) => !flow || b.tool === "select" || b.tool === "hand").map((b) => (
         <IconButton key={b.tool} side="top" icon={b.icon} label={t(b.label)} shortcut={shortcutOf(b.tool)} active={tool === b.tool} onClick={() => setTool(b.tool)} />
       ))}
-      <div className="flex items-center">
+      {!flow && <><div className="flex items-center">
         <IconButton side="top" icon={SHAPE_TOOLS[shape].icon} label={t(SHAPE_TOOLS[shape].label)} shortcut={shortcutOf(shape)} active={isShape(tool)} onClick={() => chooseShape(shape)} />
         <DropdownMenu.Root>
           <DropdownMenu.Trigger asChild>
@@ -59,7 +60,7 @@ export function ToolBar() {
           void insertImages([...(e.target.files ?? [])]);
           e.target.value = "";
         }}
-      />
+      /></>}
     </div>
   );
 }

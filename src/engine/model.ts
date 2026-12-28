@@ -7,7 +7,7 @@ import { z } from "zod";
 // The JIT mode of zod relies on `new Function`, which our CSP forbids.
 z.config({ jitless: true });
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const LIMITS = {
   slides: 2_000,
@@ -96,11 +96,30 @@ export const slideSchema = z.object({
   nodes: z.array(sceneNode).max(LIMITS.nodesPerSlide),
 });
 
+export const TRANSITION_TYPES = ["none", "fade", "push", "wipe", "zoom", "camera"] as const;
+
+const curveValue = z.number().min(-3).max(4);
+
+const transition = z.object({
+  type: z.enum(TRANSITION_TYPES),
+  /** Milliseconds. */
+  duration: z.number().min(0).max(20_000),
+  /** Control points of a cubic Bezier curve. */
+  easing: z.tuple([unit, curveValue, unit, curveValue]),
+  direction: z.enum(["left", "right", "up", "down"]),
+  /** Camera only: how far it pulls back on the way. */
+  lift: z.number().min(0).max(3),
+  /** Camera only: roll in the middle of the flight, in degrees. */
+  tilt: z.number().min(-180).max(180),
+});
+
 export const flowSchema = z.object({
+  /** Seen around the slides while the camera moves. */
+  background: color,
   startSlideId: id.nullable(),
   /** Position on the infinite canvas. Independent from the playback order. */
   positions: z.record(id, z.object({ x: finite, y: finite })),
-  edges: z.array(z.object({ id, from: id, to: id, isDefault: z.boolean() })).max(20_000),
+  edges: z.array(z.object({ id, from: id, to: id, isDefault: z.boolean(), allowLoop: z.boolean(), transition })).max(20_000),
 });
 
 export const IMAGE_MIME_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
@@ -140,6 +159,7 @@ export type ImageNode = z.infer<typeof imageNode>;
 export type SceneNode = z.infer<typeof sceneNode>;
 export type Slide = z.infer<typeof slideSchema>;
 export type Flow = z.infer<typeof flowSchema>;
+export type Transition = z.infer<typeof transition>;
 export type FlowEdge = Flow["edges"][number];
 export type ImageMime = (typeof IMAGE_MIME_TYPES)[number];
 export type AssetInfo = z.infer<typeof asset>;
@@ -151,3 +171,6 @@ export interface PlanaDocument extends DocumentMeta {
   slides: Record<string, Slide>;
   flow: Flow;
 }
+
+/** Camera Fly, the signature transition. */
+export const DEFAULT_TRANSITION: Transition = { type: "camera", duration: 1400, easing: [0.65, 0, 0.35, 1], direction: "left", lift: 1, tilt: 0 };

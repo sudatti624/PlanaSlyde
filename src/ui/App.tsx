@@ -6,6 +6,7 @@ import { EditorScreen } from "./editor/EditorScreen";
 import { HomeScreen } from "./home/HomeScreen";
 import { useDocumentState, useEditor, useSettings, useT } from "./hooks";
 import { Notices } from "./Notices";
+import { Presentation } from "./present/Presentation";
 import { RecoveryDialog } from "./RecoveryDialog";
 import { SettingsDialog } from "./SettingsDialog";
 import { UnsavedDialog } from "./UnsavedDialog";
@@ -47,6 +48,7 @@ export function App() {
       <div className="mesh h-full">
         {screen === "home" ? <HomeScreen onOpenSettings={() => setSettingsOpen(true)} /> : <EditorScreen dark={dark} onOpenSettings={() => setSettingsOpen(true)} />}
       </div>
+      <Presentation />
       <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
       <UnsavedDialog />
       <RecoveryDialog />

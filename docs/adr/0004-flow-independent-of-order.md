@@ -4,7 +4,7 @@
 
 ## 決定
 
-`slideOrder`(一覧)、`flow.edges`(再生順)、`flow.positions`(位置)を別々に保存します。Flow View がまだない Phase 1 から、この形で保存します。
+`slideOrder`(一覧)、`flow.edges`(再生順)、`flow.positions`(位置)を別々に保存します。Flow View より前の Phase 1 から、この形で保存しています。
 
 ## 理由
 

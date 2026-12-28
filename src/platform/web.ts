@@ -22,6 +22,10 @@ export const webPlatform: Platform = {
   setTitle: (title) => {
     document.title = title;
   },
+  setFullscreen: async (on) => {
+    if (on) await document.documentElement.requestFullscreen();
+    else if (document.fullscreenElement) await document.exitFullscreen();
+  },
   setTheme: () => undefined,
   onCloseRequested: (_mayClose, hasChanges) => {
     window.addEventListener("beforeunload", (e) => {

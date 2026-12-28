@@ -1,8 +1,9 @@
 import { useState } from "react";
 import type { CanvasController } from "@/editor/CanvasController";
 import { updateSettings } from "@/editor/settings";
-import { useSettings, useT } from "../hooks";
+import { useEditor, useSettings, useT } from "../hooks";
 import { DesignPanel } from "../panels/DesignPanel";
+import { FlowPanel } from "../panels/FlowPanel";
 import { LayersPanel } from "../panels/LayersPanel";
 import { LayoutPanel } from "../panels/LayoutPanel";
 import { SlidesPanel } from "../panels/SlidesPanel";
@@ -15,6 +16,7 @@ import { ZoomControl } from "./ZoomControl";
 export function EditorScreen({ dark, onOpenSettings }: { dark: boolean; onOpenSettings: () => void }) {
   const t = useT();
   const [controller, setController] = useState<CanvasController | null>(null);
+  const flow = useEditor((s) => s.view === "flow");
   const { leftOpen, rightOpen, leftWidth, rightWidth, leftTab, rightTab } = useSettings((s) => s);
   const left = leftOpen ? leftWidth + 24 : 12;
   const right = rightOpen ? rightWidth + 24 : 12;
@@ -28,15 +30,18 @@ export function EditorScreen({ dark, onOpenSettings }: { dark: boolean; onOpenSe
             side="left"
             width={leftWidth}
             onWidthChange={(leftWidth) => updateSettings({ leftWidth })}
-            tab={leftTab}
+            tab={flow ? "slides" : leftTab}
             onTabChange={(leftTab) => updateSettings({ leftTab })}
             tabs={[
               { id: "slides", label: t("slides"), content: <SlidesPanel ready={controller !== null} /> },
-              { id: "layers", label: t("layers"), content: <LayersPanel /> },
+              ...(flow ? [] : [{ id: "layers" as const, label: t("layers"), content: <LayersPanel /> }]),
             ]}
           />
         )}
-        {rightOpen && (
+        {rightOpen && flow && (
+          <SidePanel side="right" width={rightWidth} onWidthChange={(rightWidth) => updateSettings({ rightWidth })} tab="flow" onTabChange={() => undefined} tabs={[{ id: "flow", label: t("flow"), content: <FlowPanel /> }]} />
+        )}
+        {rightOpen && !flow && (
           <SidePanel
             side="right"
             width={rightWidth}

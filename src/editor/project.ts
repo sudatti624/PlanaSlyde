@@ -1,5 +1,6 @@
 import { createDocument } from "@/engine/factory";
 import type { PlanaDocument, TextNode } from "@/engine/model";
+import { NewerSchemaError } from "@/engine/migrations";
 import { deserializeDocument, DocumentFormatError, serializeDocument, type Files } from "@/engine/serialize";
 import type { MessageKey } from "@/i18n/messages";
 import { platform, PlatformError } from "@/platform";
@@ -15,6 +16,7 @@ import { coverThumbnail } from "./thumbnails";
 
 const errorKey = (e: unknown): MessageKey => {
   console.error(e);
+  if (e instanceof NewerSchemaError) return "err.newer-version";
   if (e instanceof DocumentFormatError) return "err.invalid-file";
   return e instanceof PlatformError ? `err.${e.code}` : "err.unknown";
 };
@@ -23,7 +25,7 @@ const textNodes = (doc: PlanaDocument) => Object.values(doc.slides).flatMap((s) 
 
 function show(doc: PlanaDocument, path: string | null): void {
   loadDocument(doc, path);
-  editorStore.setState({ screen: "editor", slideId: doc.slideOrder[0] ?? null, selection: [], tool: "select", editing: null });
+  editorStore.setState({ screen: "editor", view: "slide", edgeId: null, flowSelection: [], presenting: null, slideId: doc.slideOrder[0] ?? null, selection: [], tool: "select", editing: null });
 }
 
 export async function newProject(size: { width: number; height: number }, template: TemplateId): Promise<void> {

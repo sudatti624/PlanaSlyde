@@ -40,7 +40,7 @@ const Thumbnail = memo(function Thumbnail({ slide, size, assets }: ThumbnailProp
   return <span ref={holder} className="block w-full overflow-hidden rounded-[10px] bg-white outline outline-line" style={{ aspectRatio: size.width / size.height }} />;
 });
 
-function SlideItem({ slide, index, count, current, document: doc }: { slide: Slide; index: number; count: number; current: boolean; document: PlanaDocument }) {
+function SlideItem({ slide, index, count, current, connected, document: doc }: { slide: Slide; index: number; count: number; current: boolean; connected: boolean; document: PlanaDocument }) {
   const t = useT();
   const item = useRef<HTMLLIElement>(null);
   useEffect(() => {
@@ -73,7 +73,7 @@ function SlideItem({ slide, index, count, current, document: doc }: { slide: Sli
       <span aria-hidden className={cn("absolute top-2.5 left-2.5 grid h-5 min-w-5 place-items-center rounded-full bg-white/85 px-1.5 text-[11px] font-semibold text-[#202020] tabular-nums shadow-sm", current && "bg-selection text-white")}>
         {index + 1}
       </span>
-      {index < count - 1 && (
+      {connected && (
         // The connection to the next slide, as in the flow.
         <svg aria-hidden viewBox="0 0 20 22" className="absolute bottom-0 left-1/2 h-[22px] w-5 -translate-x-1/2 text-selection">
           <path d="M10 3v16" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" opacity=".55" />
@@ -95,7 +95,7 @@ export function SlidesPanel({ ready }: { ready: boolean }) {
       <ol className="min-h-0 flex-1 overflow-y-auto px-3 pt-1">
         {ready && doc.slideOrder.map((id, index) => {
           const slide = doc.slides[id];
-          return slide && <SlideItem key={id} slide={slide} index={index} count={doc.slideOrder.length} current={id === slideId} document={doc} />;
+          return slide && <SlideItem key={id} slide={slide} index={index} count={doc.slideOrder.length} current={id === slideId} connected={doc.flow.edges.some((e) => e.from === id && e.to === doc.slideOrder[index + 1])} document={doc} />;
         })}
       </ol>
       <div className="p-3 pt-2">
