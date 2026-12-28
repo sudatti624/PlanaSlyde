@@ -1,0 +1,58 @@
+import { createId } from "./id";
+import {
+  SCHEMA_VERSION,
+  type AssetInfo, type ImageNode, type Paint, type PlanaDocument, type ShapeKind, type ShapeNode, type Slide, type TextNode, type TextStyle,
+} from "./model";
+import type { Rect } from "./geometry";
+
+export const SLIDE_SIZES = {
+  "16:9": { width: 1920, height: 1080 },
+  "16:10": { width: 1920, height: 1200 },
+  "4:3": { width: 1600, height: 1200 },
+  "9:16": { width: 1080, height: 1920 },
+} as const;
+export type SlideSizePreset = keyof typeof SLIDE_SIZES;
+
+export const solid = (color: string, opacity = 1): Paint => ({ type: "solid", color, opacity });
+
+const base = (name: string, rect: Rect) => ({
+  id: createId(), name, ...rect, rotation: 0, opacity: 1, visible: true, locked: false,
+});
+
+export const DEFAULT_TEXT_STYLE: TextStyle = {
+  fontFamily: "sans", fontSize: 48, fontWeight: 400, color: "#202020", align: "left", lineHeight: 1.5, letterSpacing: 0,
+};
+
+export const createText = (name: string, text: string, rect: Rect, style: Partial<TextStyle> = {}): TextNode => ({
+  ...base(name, rect), type: "text", text, style: { ...DEFAULT_TEXT_STYLE, ...style },
+});
+
+export const createShape = (name: string, shape: ShapeKind, rect: Rect): ShapeNode => ({
+  ...base(name, rect),
+  type: "shape",
+  shape,
+  fill: shape === "line" ? null : solid("#DDD2FA"),
+  stroke: shape === "line" ? { color: "#202020", opacity: 1, width: 6 } : null,
+  cornerRadii: shape === "rectangle" ? [24, 24, 24, 24] : [0, 0, 0, 0],
+});
+
+export const createImage = (asset: AssetInfo, rect: Rect): ImageNode => ({
+  ...base(asset.name, rect), type: "image", assetId: asset.id, fit: "cover", cornerRadii: [0, 0, 0, 0],
+});
+
+export const createSlide = (name: string): Slide => ({ id: createId(), name, background: solid("#FFFFFF"), nodes: [] });
+
+export function createDocument(title: string, slideName: string, slideSize: { width: number; height: number } = SLIDE_SIZES["16:9"]): PlanaDocument {
+  const slide = createSlide(slideName);
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    id: createId(),
+    title,
+    createdAt: new Date().toISOString(),
+    slideSize: { ...slideSize },
+    slideOrder: [slide.id],
+    assets: {},
+    slides: { [slide.id]: slide },
+    flow: { startSlideId: slide.id, positions: { [slide.id]: { x: 0, y: 0 } }, edges: [] },
+  };
+}

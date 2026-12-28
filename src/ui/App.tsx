@@ -1,0 +1,56 @@
+import { Tooltip } from "radix-ui";
+import { useEffect, useState } from "react";
+import { hasUnsavedChanges } from "@/editor/documentStore";
+import { platform } from "@/platform";
+import { EditorScreen } from "./editor/EditorScreen";
+import { HomeScreen } from "./home/HomeScreen";
+import { useDocumentState, useEditor, useSettings, useT } from "./hooks";
+import { Notices } from "./Notices";
+import { RecoveryDialog } from "./RecoveryDialog";
+import { SettingsDialog } from "./SettingsDialog";
+import { UnsavedDialog } from "./UnsavedDialog";
+
+const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+
+function useAppearance(): boolean {
+  const { theme, effects, language } = useSettings((s) => s);
+  const [systemDark, setSystemDark] = useState(darkQuery.matches);
+  useEffect(() => {
+    const update = () => setSystemDark(darkQuery.matches);
+    darkQuery.addEventListener("change", update);
+    return () => darkQuery.removeEventListener("change", update);
+  }, []);
+  const dark = theme === "dark" || (theme === "system" && systemDark);
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", dark);
+    document.documentElement.classList.toggle("no-effects", !effects);
+    document.documentElement.lang = language;
+  }, [dark, effects, language]);
+  useEffect(() => platform.setTheme(theme === "system" ? null : theme), [theme]);
+  return dark;
+}
+
+function useWindowTitle() {
+  const t = useT();
+  const title = useDocumentState((s) => s.history?.present.title);
+  const unsaved = useDocumentState(hasUnsavedChanges);
+  useEffect(() => platform.setTitle(title === undefined ? "PlanaSlyde" : `${unsaved ? "● " : ""}${title} — PlanaSlyde`), [title, unsaved, t]);
+}
+
+export function App() {
+  const screen = useEditor((s) => s.screen);
+  const dark = useAppearance();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  useWindowTitle();
+  return (
+    <Tooltip.Provider delayDuration={450}>
+      <div className="mesh h-full">
+        {screen === "home" ? <HomeScreen onOpenSettings={() => setSettingsOpen(true)} /> : <EditorScreen dark={dark} onOpenSettings={() => setSettingsOpen(true)} />}
+      </div>
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+      <UnsavedDialog />
+      <RecoveryDialog />
+      <Notices />
+    </Tooltip.Provider>
+  );
+}

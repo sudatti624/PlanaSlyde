@@ -1,0 +1,52 @@
+# アーキテクチャ
+
+```mermaid
+flowchart TB
+  ui["ui — React"] --> editor["editor — ストア・操作・ポインター制御"]
+  editor --> renderer["renderer — PixiJS"]
+  editor --> platform["platform — OS との境界"]
+  renderer --> engine["engine — 純粋な TypeScript"]
+  editor --> engine
+  platform -->|"Tauri IPC"| backend["src-tauri — Rust"]
+```
+
+## 層と責務
+
+| 場所 | 責務 | 使わないもの |
+| --- | --- | --- |
+| `src/engine` | 文書モデル、検証、座標変換、当たり判定、スナップ、行分割、Flow、履歴、直列化 | React、PixiJS、DOM 操作 |
+| `src/renderer` | GPU 描画、テクスチャ、テキストの計測とラスタライズ、選択枠 | React、ストア |
+| `src/editor` | 状態の保持、利用者の操作、ジェスチャー、ショートカット、保存の流れ | React |
+| `src/platform` | ファイルとウィンドウの操作。Tauri 版とブラウザー版 | — |
+| `src/ui` | 画面 | PixiJS、Tauri API の直接利用 |
+| `src-tauri` | ダイアログ、アクセス許可、ZIP コンテナ、アトミック保存、クラッシュ復旧、最近使った項目 | 文書の中身の解釈 |
+
+依存の向きは `eslint.config.js` で検査しています。
+
+## データの流れ
+
+文書(`PlanaDocument`)は不変データです。変更は `src/engine/commands.ts` の純粋関数が新しい文書を返し、変わらない部分は参照を共有します。
+
+1. ポインター操作は `CanvasController` が受け取り、`gestures.ts` のジェスチャーを作ります。
+2. ドラッグ中は `previewChange` が仮の文書を置きます。履歴には入りません。
+3. 指を離すと `commitPreview` が 1 つの履歴として確定します。Escape で破棄します。
+4. ストアの変化を `CanvasController` が購読し、`SceneRenderer` に渡します。React は経由しません。
+5. `SceneRenderer` は次のフレームで 1 回だけ描画します。変化がなければ描画しません。
+
+React は文書の必要な部分だけを購読して、パネルを描画します。フレームごとの処理は React の外にあります。
+
+## 履歴
+
+文書のスナップショットを最大 200 件保持します。構造を共有するため、1 件ごとの負担は変更箇所の分だけです。スライダーのような連続入力は、同じ `mergeKey` を持つ間は 1 件にまとまります。
+
+## バックエンドとの通信
+
+文書は「長さ + JSON の見出し + バイト列」の 1 つのバイナリとして送ります(`src/platform/frame.ts` と `container.rs`)。大きな画像を JSON や Base64 に変換しないためです。
+
+パスはフロントエンドから自由に指定できません。詳しくは [security.md](security.md) を参照してください。
+
+## 今後の拡張点
+
+- **発表・書き出し**: `SlideView` は編集用の表示(選択枠、グリッド)を含みません。発表画面もこれを使います。
+- **アニメーション**: 時刻を受け取り、文書の値を上書きした表示用の値を返す層を `engine` に加えます([animation-engine.md](animation-engine.md))。
+- **WebGPU**: `SceneRenderer.create` の `preference` を変えるだけで試せます。

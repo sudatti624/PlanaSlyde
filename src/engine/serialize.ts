@@ -1,0 +1,79 @@
+/**
+ * Maps a document to the files of a .plana container and back. The container
+ * itself (ZIP, manifest, checksums, atomic writes) is handled by the Rust backend.
+ */
+import { usedAssetIds } from "./commands";
+import { documentMetaSchema, flowSchema, slideSchema, type AssetInfo, type ImageMime, type PlanaDocument, type Slide } from "./model";
+
+export type Files = Map<string, Uint8Array>;
+
+export class DocumentFormatError extends Error {
+  override name = "DocumentFormatError";
+}
+
+const EXTENSIONS: Record<ImageMime, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
+export const THUMBNAIL_PATH = "thumbnails/cover.png";
+export const assetPath = (a: AssetInfo) => `assets/images/${a.id}.${EXTENSIONS[a.mime]}`;
+
+const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+
+export function serializeDocument(doc: PlanaDocument, getAsset: (id: string) => Uint8Array | undefined, thumbnail?: Uint8Array): Files {
+  const files: Files = new Map();
+  const { slides, flow, ...meta } = doc;
+  const assets: Record<string, AssetInfo> = {};
+  for (const id of usedAssetIds(doc)) {
+    const info = doc.assets[id];
+    const bytes = getAsset(id);
+    if (!info || !bytes) throw new DocumentFormatError(`Missing asset data: ${id}`);
+    assets[id] = info;
+    files.set(assetPath(info), bytes);
+  }
+  files.set("document.json", encode({ ...meta, assets }));
+  files.set("flows/main.json", encode(flow));
+  for (const slide of Object.values(slides)) files.set(`slides/${slide.id}.json`, encode(slide));
+  if (thumbnail) files.set(THUMBNAIL_PATH, thumbnail);
+  return files;
+}
+
+function readJson(files: Files, path: string): unknown {
+  const bytes = files.get(path);
+  if (!bytes) throw new DocumentFormatError(`Missing file: ${path}`);
+  try {
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch {
+    throw new DocumentFormatError(`Invalid JSON: ${path}`);
+  }
+}
+
+function parse<T>(schema: { safeParse(v: unknown): { success: true; data: T } | { success: false; error: { message: string } } }, value: unknown, path: string): T {
+  const result = schema.safeParse(value);
+  if (!result.success) throw new DocumentFormatError(`Invalid content in ${path}: ${result.error.message.slice(0, 500)}`);
+  return result.data;
+}
+
+export function deserializeDocument(files: Files): { doc: PlanaDocument; assets: Map<string, Uint8Array> } {
+  const meta = parse(documentMetaSchema, readJson(files, "document.json"), "document.json");
+  const flow = parse(flowSchema, readJson(files, "flows/main.json"), "flows/main.json");
+  const slides: Record<string, Slide> = {};
+  const assets = new Map<string, Uint8Array>();
+
+  for (const id of meta.slideOrder) {
+    if (slides[id]) throw new DocumentFormatError(`Duplicate slide: ${id}`);
+    const path = `slides/${id}.json`;
+    const slide = parse(slideSchema, readJson(files, path), path);
+    if (slide.id !== id) throw new DocumentFormatError(`Slide id mismatch: ${path}`);
+    if (new Set(slide.nodes.map((n) => n.id)).size !== slide.nodes.length) throw new DocumentFormatError(`Duplicate object id: ${path}`);
+    slides[id] = slide;
+  }
+  for (const [key, info] of Object.entries(meta.assets)) {
+    const bytes = files.get(assetPath(info));
+    if (key !== info.id || !bytes) throw new DocumentFormatError(`Missing asset: ${key}`);
+    assets.set(info.id, bytes);
+  }
+  const doc: PlanaDocument = { ...meta, slides, flow };
+  for (const id of usedAssetIds(doc)) if (!meta.assets[id]) throw new DocumentFormatError(`Unknown asset: ${id}`);
+  const known = (id: string) => Object.hasOwn(slides, id);
+  if ((flow.startSlideId !== null && !known(flow.startSlideId)) || flow.edges.some((e) => !known(e.from) || !known(e.to)))
+    throw new DocumentFormatError("The flow refers to unknown slides");
+  return { doc, assets };
+}

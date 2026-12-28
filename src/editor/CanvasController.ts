@@ -1,0 +1,330 @@
+/** Connects pointer input, the stores and the renderer. Runs outside of React. */
+import { toDegrees, type Point } from "@/engine/geometry";
+import { hitTest } from "@/engine/hitTest";
+import { HANDLES, handleDirection, handlePosition, selectionFrame, type Handle } from "@/engine/transform";
+import { fitRect, toScreen, toWorld, zoomAt, type Insets, type Viewport } from "@/engine/viewport";
+import { EMPTY_OVERLAY, rotateHandlePosition, type OverlayState } from "@/renderer/Overlay";
+import type { SceneRenderer } from "@/renderer/SceneRenderer";
+import { loadFonts } from "@/renderer/text";
+import { finishTextEditing, startTextEditing } from "./actions";
+import { assetBytes, onAssetRegistered } from "./assets";
+import { currentDocument, documentStore } from "./documentStore";
+import { currentSlide, editorStore, select, selectedNodes } from "./editorStore";
+import { createGesture, marqueeGesture, moveGesture, resizeGesture, rotateGesture, type Feedback, type Gesture, type PointerInput } from "./gestures";
+
+const DRAG_THRESHOLD = 3;
+const HANDLE_RADIUS = 9;
+const HIT_TOLERANCE = 4;
+
+interface ActivePointer { id: number; start: Point; moved: boolean; gesture: Gesture | null; pan: Viewport | null }
+
+export class CanvasController {
+  private viewport: Viewport = { x: 0, y: 0, zoom: 1 };
+  private size = { width: 1, height: 1 };
+  private insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
+  /** The slide stays centred until the user pans or zooms. */
+  private autoFit = true;
+  private pointer: ActivePointer | null = null;
+  private feedback: Feedback = {};
+  private hoverId: string | null = null;
+  private spaceHeld = false;
+  private readonly viewportListeners = new Set<(v: Viewport) => void>();
+  private readonly abort = new AbortController();
+  private readonly unsubscribe: (() => void)[];
+
+  constructor(private readonly host: HTMLElement, private readonly renderer: SceneRenderer) {
+    const { signal } = this.abort;
+    host.addEventListener("pointerdown", this.onPointerDown, { signal });
+    host.addEventListener("pointermove", this.onPointerMove, { signal });
+    host.addEventListener("pointerup", this.onPointerUp, { signal });
+    host.addEventListener("pointercancel", () => this.cancelGesture(), { signal });
+    host.addEventListener("pointerleave", () => this.setHover(null), { signal });
+    host.addEventListener("dblclick", this.onDoubleClick, { signal });
+    host.addEventListener("wheel", this.onWheel, { signal, passive: false });
+    window.addEventListener("keydown", this.onKey, { signal });
+    window.addEventListener("keyup", this.onKey, { signal });
+    window.addEventListener("blur", () => this.setSpace(false), { signal });
+    this.unsubscribe = [
+      documentStore.subscribe(this.sync),
+      editorStore.subscribe(this.sync),
+      onAssetRegistered((info, bytes) => void renderer.loadTexture(info.id, bytes, info.mime)),
+    ];
+    for (const info of Object.values(currentDocument(documentStore.getState())?.assets ?? {})) {
+      const bytes = assetBytes(info.id);
+      if (bytes) void renderer.loadTexture(info.id, bytes, info.mime);
+    }
+    this.sync();
+  }
+
+  dispose(): void {
+    this.abort.abort();
+    this.unsubscribe.forEach((f) => f());
+    this.viewportListeners.clear();
+  }
+
+  // Viewport
+
+  resize(width: number, height: number): void {
+    this.size = { width, height };
+    this.renderer.resize(width, height);
+    if (this.autoFit) this.fit();
+  }
+
+  setInsets(insets: Insets): void {
+    this.insets = insets;
+    if (this.autoFit) this.fit();
+  }
+
+  fit = (): void => {
+    const doc = currentDocument(documentStore.getState());
+    if (!doc) return;
+    this.setViewport(fitRect({ x: 0, y: 0, ...doc.slideSize }, this.size, this.insets));
+    this.autoFit = true;
+  };
+
+  zoomBy = (factor: number, anchor?: Point): void => {
+    const { left, right, top, bottom } = this.insets;
+    const center = { x: (left + this.size.width - right) / 2, y: (top + this.size.height - bottom) / 2 };
+    this.setViewport(zoomAt(this.viewport, this.viewport.zoom * factor, anchor ?? center));
+  };
+
+  onViewport(listener: (v: Viewport) => void): () => void {
+    this.viewportListeners.add(listener);
+    listener(this.viewport);
+    return () => this.viewportListeners.delete(listener);
+  }
+
+  /** Slide coordinates of a position in the browser window. */
+  worldAt(clientX: number, clientY: number): Point {
+    return toWorld(this.screenAt(clientX, clientY), this.viewport);
+  }
+
+  /** Selects the node below the pointer, for the context menu. */
+  selectAt(clientX: number, clientY: number): void {
+    const slide = currentSlide();
+    const hit = slide && hitTest(slide, this.worldAt(clientX, clientY), HIT_TOLERANCE / this.viewport.zoom);
+    if (!hit) select([]);
+    else if (!editorStore.getState().selection.includes(hit.id)) select([hit.id]);
+  }
+
+  private setViewport(viewport: Viewport): void {
+    this.viewport = viewport;
+    this.autoFit = false;
+    this.renderer.setViewport(viewport);
+    editorStore.setState((s) => (s.zoom === viewport.zoom ? s : { zoom: viewport.zoom }));
+    for (const listener of this.viewportListeners) listener(viewport);
+    this.updateOverlay();
+  }
+
+  // Store -> renderer
+
+  private readonly sync = (): void => {
+    const doc = currentDocument(documentStore.getState());
+    const slide = currentSlide();
+    if (!doc || !slide) return;
+    const { editing } = editorStore.getState();
+    this.renderer.setScene({ slide, size: doc.slideSize, hiddenNodeId: editing?.nodeId ?? null });
+    this.requestFonts(slide.nodes.filter((n) => n.type === "text"));
+    this.updateOverlay();
+    this.updateCursor(null);
+  };
+
+  private requestedFonts = new Set<string>();
+  private requestFonts(nodes: Parameters<typeof loadFonts>[0]): void {
+    const missing = [...nodes].filter((n) => {
+      const key = `${n.style.fontWeight}:${n.text}`;
+      if (this.requestedFonts.has(key)) return false;
+      this.requestedFonts.add(key);
+      return true;
+    });
+    if (missing.length > 0) void loadFonts(missing).then(() => this.renderer.redraw());
+  }
+
+  private updateOverlay(): void {
+    const { editing, selection } = editorStore.getState();
+    const nodes = selectedNodes();
+    const hover = this.hoverId && !selection.includes(this.hoverId) ? currentSlide()?.nodes.find((n) => n.id === this.hoverId) : undefined;
+    const state: OverlayState = {
+      ...EMPTY_OVERLAY,
+      outlines: nodes.length > 1 ? nodes : [],
+      box: selectionFrame(nodes),
+      handles: editing || nodes.every((n) => n.locked) ? [] : this.activeHandles(),
+      hover: hover ?? null,
+      marquee: this.feedback.marquee ?? null,
+      guides: this.feedback.guides ?? [],
+    };
+    this.renderer.setOverlay(state);
+  }
+
+  /** Text height follows its content and lines have none, so only the width can be changed. */
+  private activeHandles(): readonly Handle[] {
+    const nodes = selectedNodes();
+    const widthOnly = nodes.length === 1 && (nodes[0]?.type === "text" || (nodes[0]?.type === "shape" && nodes[0].shape === "line"));
+    return widthOnly ? ["e", "w"] : HANDLES;
+  }
+
+  // Input
+
+  private screenAt(clientX: number, clientY: number): Point {
+    const r = this.host.getBoundingClientRect();
+    return { x: clientX - r.left, y: clientY - r.top };
+  }
+
+  private input(e: MouseEvent): PointerInput {
+    return { world: this.worldAt(e.clientX, e.clientY), shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey };
+  }
+
+  private handleAt(screen: Point): Handle | "rotate" | null {
+    const nodes = selectedNodes();
+    const box = selectionFrame(nodes);
+    if (!box || nodes.every((n) => n.locked) || editorStore.getState().editing) return null;
+    const near = (p: Point) => Math.hypot(p.x - screen.x, p.y - screen.y) <= HANDLE_RADIUS;
+    if (near(rotateHandlePosition(box, this.viewport))) return "rotate";
+    return this.activeHandles().find((h) => near(toScreen(handlePosition(box, h), this.viewport))) ?? null;
+  }
+
+  private readonly onPointerDown = (e: PointerEvent): void => {
+    if (this.pointer || e.button === 2) return;
+    finishTextEditing();
+    this.host.focus({ preventScroll: true });
+    this.host.setPointerCapture(e.pointerId);
+    const screen = this.screenAt(e.clientX, e.clientY);
+    const pan = e.button === 1 || this.spaceHeld || editorStore.getState().tool === "hand";
+    this.pointer = {
+      id: e.pointerId, start: screen, moved: false,
+      pan: pan ? this.viewport : null,
+      gesture: pan ? null : this.beginGesture(screen, this.input(e)),
+    };
+    this.setHover(null);
+    this.updateCursor(null);
+  };
+
+  private beginGesture(screen: Point, input: PointerInput): Gesture | null {
+    const doc = currentDocument(documentStore.getState());
+    const slide = currentSlide();
+    const { tool, selection } = editorStore.getState();
+    if (!doc || !slide) return null;
+    if (tool !== "select" && tool !== "hand") return createGesture(input, tool);
+
+    const handle = this.handleAt(screen);
+    if (handle === "rotate") return rotateGesture(input);
+    if (handle) return resizeGesture(input, handle);
+
+    const hit = hitTest(slide, input.world, HIT_TOLERANCE / this.viewport.zoom);
+    if (!hit) return marqueeGesture(input);
+    let onClick: (() => void) | undefined;
+    if (input.shift) {
+      if (selection.includes(hit.id)) onClick = () => select(selection.filter((id) => id !== hit.id));
+      else select([...selection, hit.id]);
+    } else if (!selection.includes(hit.id)) {
+      select([hit.id]);
+    } else if (selection.length > 1) {
+      onClick = () => select([hit.id]);
+    }
+    return moveGesture(input, slide, doc.slideSize, this.viewport.zoom, onClick);
+  }
+
+  private readonly onPointerMove = (e: PointerEvent): void => {
+    const screen = this.screenAt(e.clientX, e.clientY);
+    const p = this.pointer;
+    if (!p) {
+      if (editorStore.getState().tool === "select" && !this.spaceHeld) {
+        const slide = currentSlide();
+        const hit = slide && hitTest(slide, toWorld(screen, this.viewport), HIT_TOLERANCE / this.viewport.zoom);
+        this.setHover(hit?.id ?? null);
+      }
+      this.updateCursor(screen);
+      return;
+    }
+    if (p.id !== e.pointerId) return;
+    if (!p.moved && Math.hypot(screen.x - p.start.x, screen.y - p.start.y) < DRAG_THRESHOLD) return;
+    p.moved = true;
+    if (p.pan) this.setViewport({ ...p.pan, x: p.pan.x + screen.x - p.start.x, y: p.pan.y + screen.y - p.start.y });
+    else if (p.gesture) {
+      this.feedback = p.gesture.move(this.input(e));
+      this.updateOverlay();
+    }
+  };
+
+  private readonly onPointerUp = (e: PointerEvent): void => {
+    const p = this.pointer;
+    if (p?.id !== e.pointerId) return;
+    this.pointer = null;
+    this.feedback = {};
+    p.gesture?.end(p.moved);
+    this.updateOverlay();
+    this.updateCursor(this.screenAt(e.clientX, e.clientY));
+  };
+
+  /** Returns true when a gesture was in progress. */
+  cancelGesture(): boolean {
+    const p = this.pointer;
+    if (!p) return false;
+    this.pointer = null;
+    this.feedback = {};
+    if (p.moved) p.gesture?.cancel();
+    this.updateOverlay();
+    return true;
+  }
+
+  private readonly onDoubleClick = (e: MouseEvent): void => {
+    if (editorStore.getState().tool !== "select") return;
+    const slide = currentSlide();
+    const hit = slide && hitTest(slide, this.worldAt(e.clientX, e.clientY), HIT_TOLERANCE / this.viewport.zoom);
+    if (hit) startTextEditing(hit);
+  };
+
+  private readonly onWheel = (e: WheelEvent): void => {
+    e.preventDefault();
+    const unit = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
+    if (e.ctrlKey) {
+      this.zoomBy(Math.exp(-e.deltaY * unit * 0.0022), this.screenAt(e.clientX, e.clientY));
+      return;
+    }
+    const [dx, dy] = e.shiftKey && e.deltaX === 0 ? [e.deltaY, 0] : [e.deltaX, e.deltaY];
+    this.setViewport({ ...this.viewport, x: this.viewport.x - dx * unit, y: this.viewport.y - dy * unit });
+  };
+
+  private readonly onKey = (e: KeyboardEvent): void => {
+    if (e.code !== "Space") return;
+    const target = e.target instanceof HTMLElement ? e.target : null;
+    if (target?.closest("input, textarea, button, [role=dialog], [role=menu], [role=slider], [role=tab]")) return;
+    e.preventDefault();
+    this.setSpace(e.type === "keydown");
+  };
+
+  private setSpace(held: boolean): void {
+    if (this.spaceHeld === held) return;
+    this.spaceHeld = held;
+    this.updateCursor(null);
+  }
+
+  private setHover(id: string | null): void {
+    if (this.hoverId === id) return;
+    this.hoverId = id;
+    this.updateOverlay();
+  }
+
+  private updateCursor(screen: Point | null): void {
+    const { tool } = editorStore.getState();
+    let cursor = "default";
+    if (this.spaceHeld || tool === "hand" || this.pointer?.pan) cursor = this.pointer ? "grabbing" : "grab";
+    else if (tool === "text") cursor = "text";
+    else if (tool !== "select") cursor = "crosshair";
+    else if (this.pointer) return;
+    else if (screen) {
+      const handle = this.handleAt(screen);
+      if (handle === "rotate") cursor = "alias";
+      else if (handle) cursor = resizeCursor(handle, selectionFrame(selectedNodes())?.rotation ?? 0);
+      else if (this.hoverId) cursor = "move";
+    }
+    this.host.style.cursor = cursor;
+  }
+}
+
+function resizeCursor(handle: Handle, rotation: number): string {
+  const d = handleDirection(handle);
+  const angle = toDegrees(Math.atan2(d.y, d.x)) + rotation;
+  const index = ((Math.round(angle / 45) % 4) + 4) % 4;
+  return ["ew-resize", "nwse-resize", "ns-resize", "nesw-resize"][index] ?? "default";
+}

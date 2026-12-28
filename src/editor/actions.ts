@@ -1,0 +1,172 @@
+/** User actions. Everything the UI, the shortcuts and the canvas trigger goes through here. */
+import * as commands from "@/engine/commands";
+import { createImage, createSlide } from "@/engine/factory";
+import type { AssetInfo, PlanaDocument, SceneNode, Slide } from "@/engine/model";
+import { resizeAnchored } from "@/engine/transform";
+import type { MessageKey } from "@/i18n/messages";
+import { fontsReady, layoutText, loadFonts } from "@/renderer/text";
+import { importImage, UnsupportedImageError } from "./assets";
+import { amendDocument, applyChange, commitPreview, currentDocument, discardPreview, documentStore, previewChange } from "./documentStore";
+import { currentSlide, editorStore, notify, select, selectedNodes, showSlide } from "./editorStore";
+import { t } from "./settings";
+
+/** Adjusts the height of a text box to its content, keeping the top left corner in place. */
+export function fitText(node: SceneNode): SceneNode {
+  if (node.type !== "text") return node;
+  const { height } = layoutText(node);
+  if (Math.abs(height - node.height) < 0.01) return node;
+  return { ...node, ...resizeAnchored(node, node.width, height, { x: -1, y: -1 }) };
+}
+
+/** Text is measured again once the web fonts for its characters have arrived. */
+export async function refitWhenFontsReady(nodes: readonly SceneNode[]): Promise<void> {
+  const waiting = nodes.filter((n) => n.type === "text" && !fontsReady(n));
+  if (waiting.length === 0) return;
+  await loadFonts(waiting.filter((n) => n.type === "text"));
+  const ids = new Set(waiting.map((n) => n.id));
+  amendDocument((doc) => doc.slideOrder.reduce((d, slideId) => commands.updateNodes(d, slideId, ids, fitText), doc));
+}
+
+const slideId = () => editorStore.getState().slideId ?? "";
+
+export function updateNodes(ids: readonly string[], label: MessageKey, change: (n: SceneNode) => SceneNode, mergeKey: string | null = null): void {
+  applyChange(
+    label,
+    (doc) => commands.updateNodes(doc, slideId(), ids, (n) => {
+      const next = change(n);
+      return next === n ? n : fitText(next);
+    }),
+    mergeKey,
+  );
+  void refitWhenFontsReady(selectedNodes());
+}
+
+export const updateSelection = (label: MessageKey, change: (n: SceneNode) => SceneNode, mergeKey: string | null = null) =>
+  updateNodes(editorStore.getState().selection, label, change, mergeKey && `${mergeKey}:${editorStore.getState().selection.join()}`);
+
+export const updateBackground = (background: Slide["background"], mergeKey: string | null = null) =>
+  applyChange("hStyle", (doc) => commands.updateSlide(doc, slideId(), (s) => ({ ...s, background })), mergeKey && `${mergeKey}:${slideId()}`);
+
+export function addNodes(nodes: readonly SceneNode[], label: MessageKey = "hAdd", assets: readonly AssetInfo[] = []): void {
+  if (nodes.length === 0) return;
+  applyChange(label, (doc) => commands.addNodes(assets.reduce(commands.addAsset, doc), slideId(), nodes));
+  select(nodes.map((n) => n.id));
+  void refitWhenFontsReady(nodes);
+}
+
+const unlockedSelection = () => selectedNodes().filter((n) => !n.locked).map((n) => n.id);
+
+export const deleteSelection = () => {
+  const ids = unlockedSelection();
+  applyChange("delete", (doc) => commands.removeNodes(doc, slideId(), ids));
+};
+export const duplicateSelection = () => addNodes(commands.cloneNodes(selectedNodes(), 32), "duplicate");
+export const restackSelection = (move: commands.StackMove) =>
+  applyChange("hOrder", (doc) => commands.restack(doc, slideId(), editorStore.getState().selection, move));
+export const alignSelection = (alignment: commands.Alignment) =>
+  applyChange("hAlign", (doc) => commands.alignNodes(doc, slideId(), unlockedSelection(), alignment));
+export const distributeSelection = (axis: "x" | "y") =>
+  applyChange("hAlign", (doc) => commands.distributeNodes(doc, slideId(), unlockedSelection(), axis));
+export const nudgeSelection = (dx: number, dy: number) =>
+  updateNodes(unlockedSelection(), "hMove", (n) => ({ ...n, x: n.x + dx, y: n.y + dy }), `nudge:${editorStore.getState().selection.join()}`);
+export const selectAll = () => select(currentSlide()?.nodes.filter((n) => n.visible && !n.locked).map((n) => n.id) ?? []);
+
+// Slides
+
+const slideName = (doc: PlanaDocument) => `${t("slide")} ${doc.slideOrder.length + 1}`;
+
+export function addSlide(): void {
+  let id = "";
+  applyChange("addSlide", (doc) => {
+    const current = doc.slides[slideId()];
+    const slide = { ...createSlide(slideName(doc)), ...(current && { background: current.background }) };
+    id = slide.id;
+    return commands.insertSlide(doc, slide, current?.id ?? doc.slideOrder.at(-1) ?? null);
+  });
+  if (id) showSlide(id);
+}
+
+export function duplicateSlide(source: string): void {
+  let id = "";
+  applyChange("duplicate", (doc) => {
+    const slide = doc.slides[source];
+    if (!slide) return doc;
+    const copy = commands.cloneSlide(slide, slide.name + t("copySuffix"));
+    id = copy.id;
+    return commands.insertSlide(doc, copy, source);
+  });
+  if (id) showSlide(id);
+}
+
+export function deleteSlide(target: string): void {
+  const doc = currentDocument(documentStore.getState());
+  if (!doc || doc.slideOrder.length <= 1) return;
+  const index = doc.slideOrder.indexOf(target);
+  if (editorStore.getState().slideId === target) showSlide(doc.slideOrder[index + 1] ?? doc.slideOrder[index - 1] ?? "");
+  applyChange("delete", (d) => commands.removeSlide(d, target));
+}
+
+export const moveSlide = (target: string, toIndex: number) => applyChange("hOrder", (doc) => commands.moveSlide(doc, target, toIndex));
+
+export function stepSlide(step: 1 | -1): void {
+  const doc = currentDocument(documentStore.getState());
+  const next = doc?.slideOrder[doc.slideOrder.indexOf(slideId()) + step];
+  if (next) showSlide(next);
+}
+
+export const renameProject = (title: string) =>
+  applyChange("hRename", (doc) => (doc.title === title || !title.trim() ? doc : { ...doc, title: title.trim().slice(0, 200) }));
+
+// Text editing: the whole session, from opening the editor to leaving it, is one step.
+
+export function startTextEditing(node: SceneNode, isNew = false): void {
+  if (node.type !== "text" || node.locked) return;
+  if (isNew) previewChange((doc) => commands.addNodes(doc, slideId(), [fitText(node)]));
+  editorStore.setState({ editing: { nodeId: node.id, isNew }, selection: [node.id], tool: "select" });
+}
+
+export function typeText(text: string): void {
+  const { editing } = editorStore.getState();
+  const doc = currentDocument(documentStore.getState());
+  if (!editing || !doc) return;
+  const next = commands.updateNodes(doc, slideId(), [editing.nodeId], (n) => (n.type === "text" ? fitText({ ...n, text }) : n));
+  previewChange(() => next);
+}
+
+export function finishTextEditing(): void {
+  const { editing } = editorStore.getState();
+  if (!editing) return;
+  const node = currentSlide()?.nodes.find((n) => n.id === editing.nodeId);
+  editorStore.setState({ editing: null });
+  if (node?.type === "text" && node.text.trim() === "") {
+    discardPreview();
+    if (!editing.isNew) applyChange("delete", (doc) => commands.removeNodes(doc, slideId(), [editing.nodeId]));
+    return;
+  }
+  if (documentStore.getState().preview) commitPreview(editing.isNew ? "hAdd" : "hEditText");
+  if (node) void refitWhenFontsReady([node]);
+}
+
+// Images
+
+export async function insertImages(files: Iterable<File>, at?: { x: number; y: number }): Promise<void> {
+  const nodes: SceneNode[] = [];
+  const assets: AssetInfo[] = [];
+  for (const file of files) {
+    try {
+      const info = await importImage(file);
+      const size = currentDocument(documentStore.getState())?.slideSize;
+      if (!size) return;
+      const scale = Math.min(1, (size.width * 0.6) / info.width, (size.height * 0.6) / info.height);
+      const width = info.width * scale;
+      const height = info.height * scale;
+      const offset = nodes.length * 32;
+      const center = at ?? { x: size.width / 2, y: size.height / 2 };
+      assets.push(info);
+      nodes.push(createImage(info, { x: center.x - width / 2 + offset, y: center.y - height / 2 + offset, width, height }));
+    } catch (e) {
+      notify("errImage", e instanceof UnsupportedImageError ? "errImageType" : "err.invalid-file");
+    }
+  }
+  addNodes(nodes, "hAdd", assets);
+}

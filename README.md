@@ -1,0 +1,53 @@
+# PlanaSlyde
+
+**Simple to start. Free to create.** — シンプルに始めて、自由に描く。
+
+PlanaSlyde(プラナスライド)は、Windows 向けのオープンソースのプレゼンテーション作成アプリです。無料で、アカウントは不要です。作ったものはすべて手元のファイル(`.plana`)に保存されます。
+
+> **開発初期段階(0.1.0)です。** スライドの編集と保存はできますが、発表モード、アニメーション、PPTX / PDF の入出力はまだありません。できることの一覧は [docs/development-status.md](docs/development-status.md) にあります。
+
+## いまできること
+
+- テキスト、図形、画像の配置と、移動・回転・リサイズ・整列・スマートガイド
+- 単色・グラデーションの塗り、線、角丸、不透明度
+- 日本語入力(IME)と禁則処理を備えたテキスト編集
+- スライドの追加・複製・並べ替え・削除、レイヤーの管理
+- 元に戻す・やり直す、`.plana` ファイルへの保存と読み込み
+- ライト / ダークテーマ、日本語 / 英語の表示
+
+## 開発を始める
+
+必要なもの:
+
+- Windows 10 1803 以降(WebView2 ランタイムを含む)
+- [Rust](https://rustup.rs/) 1.94 以降(MSVC ツールチェーン)
+- Visual Studio Build Tools の「C++ によるデスクトップ開発」
+- Node.js 22.13 以降、pnpm 10
+
+```sh
+pnpm install
+pnpm app:dev      # デスクトップアプリを開発モードで起動
+pnpm app:build    # リリースビルドとインストーラーを作成
+```
+
+`pnpm dev` を使うと、UI だけをブラウザー(http://localhost:1420)で確認できます。ブラウザーではファイルの保存と読み込みは使えません。
+
+| コマンド | 内容 |
+| --- | --- |
+| `pnpm check` | 型チェック、Lint、単体テスト、フロントエンドのビルド |
+| `pnpm test:e2e` | UI テスト(Microsoft Edge を使用) |
+| `pnpm test:desktop` | リリースビルドを使った実機テスト(先に `pnpm app:build`) |
+| `cargo test`(`src-tauri` 内) | バックエンドのテスト |
+| `pnpm notices` | `THIRD_PARTY_NOTICES.md` の更新 |
+
+`node_modules` 内のファイルを読めないというエラーが出る場合は、[docs/testing.md](docs/testing.md#トラブルシューティング) を参照してください。
+
+## ドキュメント
+
+[製品の考え方](docs/product.md) ・ [要件](docs/requirements.md) ・ [アーキテクチャ](docs/architecture.md) ・ [デザインシステム](docs/design-system.md) ・ [ファイル形式](docs/file-format.md) ・ [ロードマップ](docs/roadmap.md)
+
+開発への参加方法は [CONTRIBUTING.md](CONTRIBUTING.md) にあります。
+
+## ライセンス
+
+[GPL-3.0-only](LICENSE)。利用しているソフトウェアは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) に記載しています。

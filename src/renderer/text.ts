@@ -1,0 +1,35 @@
+import type { TextNode, TextStyle } from "@/engine/model";
+import { breakLines } from "@/engine/textLayout";
+
+/** Latin glyphs come from Inter, everything it lacks falls back to Noto Sans JP. */
+export const FONT_FAMILIES: Record<TextStyle["fontFamily"], string[]> = {
+  sans: ["Inter Variable", "Noto Sans JP Variable", "sans-serif"],
+};
+
+const quote = (family: string) => (family === "sans-serif" ? family : `"${family}"`);
+export const cssFontFamily = (style: TextStyle) => FONT_FAMILIES[style.fontFamily].map(quote).join(", ");
+const cssFont = (style: TextStyle, size = style.fontSize) => `${style.fontWeight} ${size}px ${cssFontFamily(style)}`;
+
+type FontText = Pick<TextNode, "text" | "style">;
+
+/** Web fonts are split by character range, so availability depends on the text. */
+export const fontsReady = ({ text, style }: FontText) => document.fonts.check(cssFont(style, 16), text);
+
+export async function loadFonts(nodes: Iterable<FontText>): Promise<void> {
+  const pending = [...nodes].filter((n) => !fontsReady(n)).map((n) => document.fonts.load(cssFont(n.style, 16), n.text));
+  // A font that fails to load falls back to a system font.
+  await Promise.allSettled(pending);
+}
+
+let context: CanvasRenderingContext2D | null = null;
+
+export function layoutText(node: TextNode): { lines: string[]; height: number } {
+  context ??= document.createElement("canvas").getContext("2d");
+  const ctx = context;
+  if (!ctx) throw new Error("2D canvas is not available");
+  const { style } = node;
+  ctx.font = cssFont(style);
+  ctx.letterSpacing = `${style.letterSpacing}px`;
+  const lines = breakLines(node.text, node.width, (s) => (s ? ctx.measureText(s).width - style.letterSpacing : 0));
+  return { lines, height: lines.length * style.fontSize * style.lineHeight };
+}

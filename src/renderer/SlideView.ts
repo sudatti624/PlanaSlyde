@@ -1,0 +1,62 @@
+import { Container, Graphics, type FillGradient } from "pixi.js";
+import type { Paint, Slide } from "@/engine/model";
+import { NodeView } from "./NodeView";
+import { applyFill } from "./paint";
+import type { TextureStore } from "./TextureStore";
+
+export interface Size { width: number; height: number }
+
+/** Displays one slide in slide coordinates. Shared by the editor and the thumbnails. */
+export class SlideView {
+  readonly container = new Container();
+  private readonly background = new Graphics();
+  private readonly layer = new Container();
+  private readonly views = new Map<string, NodeView>();
+  private gradient: FillGradient | null = null;
+  private paint: Paint | null = null;
+  private size: Size = { width: 0, height: 0 };
+
+  constructor(private readonly textures: TextureStore) {
+    this.container.addChild(this.background, this.layer);
+  }
+
+  update(slide: Slide, size: Size, resolution: number, options: { hiddenNodeId?: string | null; force?: boolean } = {}): void {
+    if (slide.background !== this.paint || size.width !== this.size.width || size.height !== this.size.height) {
+      this.paint = slide.background;
+      this.size = size;
+      const { width: w, height: h } = size;
+      // An opaque sheet below the paint. It is split along the other diagonal, so that the
+      // canvas never shines through between the two triangles of the rectangle.
+      const { background } = slide;
+      const sheet = background.type === "solid" ? background.color : background.stops[Math.floor(background.stops.length / 2)]?.color;
+      this.background.clear().poly([w, 0, w, h, 0, h, 0, 0]).fill((background.opacity === 1 && sheet) || "#ffffff");
+      this.background.rect(0, 0, w, h);
+      this.gradient?.destroy();
+      this.gradient = applyFill(this.background, slide.background);
+    }
+    const remaining = new Set(this.views.keys());
+    slide.nodes.forEach((node, index) => {
+      remaining.delete(node.id);
+      let view = this.views.get(node.id);
+      if (!view) {
+        view = new NodeView(this.textures);
+        this.views.set(node.id, view);
+      }
+      view.update(node, resolution, options.force);
+      if (node.id === options.hiddenNodeId) view.container.visible = false;
+      else view.container.visible = node.visible;
+      if (this.layer.children[index] !== view.container) this.layer.addChildAt(view.container, Math.min(index, this.layer.children.length));
+    });
+    for (const id of remaining) {
+      this.views.get(id)?.destroy();
+      this.views.delete(id);
+    }
+  }
+
+  destroy(): void {
+    for (const view of this.views.values()) view.destroy();
+    this.views.clear();
+    this.gradient?.destroy();
+    this.container.destroy({ children: true });
+  }
+}

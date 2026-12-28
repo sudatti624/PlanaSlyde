@@ -1,0 +1,27 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Everything the editor window may do. File access goes through the listed commands only.",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-destroy",
+    "core:window:allow-set-title",
+    "core:window:allow-set-theme",
+    "allow-launch-file",
+    "allow-pick-project",
+    "allow-pick-save-path",
+    "allow-read-project",
+    "allow-parse-project",
+    "allow-write-project",
+    "allow-list-recent",
+    "allow-remove-recent",
+    "allow-recent-thumbnail",
+    "allow-store-recovery",
+    "allow-clear-recovery",
+    "allow-find-recovery",
+    "allow-read-recovery",
+    "allow-discard-recovery"
+  ]
+}

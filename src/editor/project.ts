@@ -1,0 +1,132 @@
+import { createDocument } from "@/engine/factory";
+import type { PlanaDocument, TextNode } from "@/engine/model";
+import { deserializeDocument, DocumentFormatError, serializeDocument, type Files } from "@/engine/serialize";
+import type { MessageKey } from "@/i18n/messages";
+import { platform, PlatformError } from "@/platform";
+import { loadFonts } from "@/renderer/text";
+import { finishTextEditing, fitText } from "./actions";
+import { assetBytes, registerAsset } from "./assets";
+import { closeDocument, documentStore, hasUnsavedChanges, loadDocument } from "./documentStore";
+import { editorStore, notify } from "./editorStore";
+import { dropRecoveryCopy, storeRecoveryCopy } from "./recovery";
+import { t } from "./settings";
+import { applyTemplate, type TemplateId } from "./templates";
+import { coverThumbnail } from "./thumbnails";
+
+const errorKey = (e: unknown): MessageKey => {
+  console.error(e);
+  if (e instanceof DocumentFormatError) return "err.invalid-file";
+  return e instanceof PlatformError ? `err.${e.code}` : "err.unknown";
+};
+
+const textNodes = (doc: PlanaDocument) => Object.values(doc.slides).flatMap((s) => s.nodes.filter((n): n is TextNode => n.type === "text"));
+
+function show(doc: PlanaDocument, path: string | null): void {
+  loadDocument(doc, path);
+  editorStore.setState({ screen: "editor", slideId: doc.slideOrder[0] ?? null, selection: [], tool: "select", editing: null });
+}
+
+export async function newProject(size: { width: number; height: number }, template: TemplateId): Promise<void> {
+  if (!(await mayDiscard())) return;
+  const doc = applyTemplate(createDocument(t("untitled"), `${t("slide")} 1`, size), template);
+  await loadFonts(textNodes(doc));
+  const slides = Object.fromEntries(Object.entries(doc.slides).map(([id, s]) => [id, { ...s, nodes: s.nodes.map(fitText) }]));
+  show({ ...doc, slides }, null);
+}
+
+async function openFiles(read: () => Promise<Files>, path: string | null): Promise<boolean> {
+  try {
+    const { doc, assets } = deserializeDocument(await read());
+    for (const [id, bytes] of assets) {
+      const info = doc.assets[id];
+      if (info) registerAsset(info, bytes);
+    }
+    await loadFonts(textNodes(doc));
+    show(doc, path);
+    return true;
+  } catch (e) {
+    notify("errOpen", errorKey(e));
+    return false;
+  }
+}
+
+export async function restoreRecovery(): Promise<void> {
+  const { recovery } = editorStore.getState();
+  editorStore.setState({ recovery: null });
+  if (!recovery || !(await mayDiscard())) return;
+  if (!(await openFiles(() => platform.readRecovery(recovery.id), recovery.path))) return;
+  documentStore.setState({ saved: null });
+  // The old copy goes only after this session has its own.
+  if (await storeRecoveryCopy()) await platform.discardRecovery(recovery.id).catch(console.warn);
+}
+
+export function discardRecovery(forever: boolean): void {
+  const { recovery } = editorStore.getState();
+  editorStore.setState({ recovery: null });
+  if (recovery && forever) platform.discardRecovery(recovery.id).catch(console.warn);
+}
+
+export async function openPath(path: string): Promise<void> {
+  if (await mayDiscard()) await openFiles(() => platform.readProject(path), path);
+}
+
+export async function openWithDialog(): Promise<void> {
+  if (!platform.hasFiles) return;
+  try {
+    const path = await platform.pickProject();
+    if (path) await openPath(path);
+  } catch (e) {
+    notify("errOpen", errorKey(e));
+  }
+}
+
+/** Dropped files carry no path, so the project opens as an unsaved copy. */
+export async function openDropped(file: File): Promise<void> {
+  if (!platform.hasFiles || !(await mayDiscard())) return;
+  await openFiles(async () => platform.parseProject(new Uint8Array(await file.arrayBuffer())), null);
+}
+
+/** Returns true when the project is on disk. */
+export async function saveProject(saveAs = false): Promise<boolean> {
+  finishTextEditing();
+  const { history, saving } = documentStore.getState();
+  if (!platform.hasFiles || !history || saving) return false;
+  const doc = history.present;
+  documentStore.setState({ saving: true });
+  try {
+    const path = (saveAs ? null : documentStore.getState().path) ?? (await platform.pickSavePath(doc.title));
+    if (!path) return false;
+    await platform.writeProject(path, serializeDocument(doc, assetBytes, await coverThumbnail(doc)));
+    // Changes made while writing stay marked as unsaved.
+    documentStore.setState({ saved: doc, path });
+    return true;
+  } catch (e) {
+    notify("errSave", errorKey(e));
+    return false;
+  } finally {
+    documentStore.setState({ saving: false });
+  }
+}
+
+/** Asks what to do with unsaved changes. Returns false to stay in the project. */
+export async function mayDiscard(): Promise<boolean> {
+  if (!(await askAboutChanges())) return false;
+  // Finished before the window closes, so that nothing is offered for recovery later.
+  await dropRecoveryCopy();
+  return true;
+}
+
+async function askAboutChanges(): Promise<boolean> {
+  finishTextEditing();
+  if (!hasUnsavedChanges(documentStore.getState())) return true;
+  if (editorStore.getState().confirm) return false;
+  const answer = await new Promise<"save" | "discard" | "cancel">((resolve) => editorStore.setState({ confirm: resolve }));
+  editorStore.setState({ confirm: null });
+  return answer === "save" ? saveProject() : answer === "discard";
+}
+
+export async function goHome(): Promise<void> {
+  if (!(await mayDiscard())) return;
+  editorStore.setState({ screen: "home", slideId: null, selection: [], editing: null });
+  closeDocument();
+}

@@ -1,0 +1,116 @@
+import * as actions from "./actions";
+import { handleCopy, handlePaste } from "./clipboard";
+import { redoChange, sealHistory, undoChange } from "./documentStore";
+import { editorStore, select, type Tool } from "./editorStore";
+import { openWithDialog, saveProject } from "./project";
+
+export interface CanvasCommands { fit(): void; zoomBy(factor: number): void; cancelGesture(): boolean }
+
+const TOOL_KEYS: Record<string, Tool> = { v: "select", h: "hand", t: "text", r: "rectangle", o: "ellipse", l: "line" };
+export const shortcutOf = (tool: Tool) => Object.entries(TOOL_KEYS).find(([, value]) => value === tool)?.[0]?.toUpperCase();
+
+const isTyping = (target: EventTarget | null) => target instanceof HTMLElement && target.closest("input, textarea, [contenteditable]") !== null;
+const isBlocked = (target: EventTarget | null) =>
+  editorStore.getState().confirm !== null || (target instanceof HTMLElement && target.closest("[role=dialog], [role=menu]") !== null);
+
+function withControl(key: string, e: KeyboardEvent, canvas: CanvasCommands): boolean {
+  switch (key) {
+    case "z":
+      (e.shiftKey ? redoChange : undoChange)();
+      return true;
+    case "y":
+      redoChange();
+      return true;
+    case "d":
+      actions.duplicateSelection();
+      return true;
+    case "a":
+      actions.selectAll();
+      return true;
+    case "]":
+      actions.restackSelection(e.shiftKey ? "front" : "forward");
+      return true;
+    case "[":
+      actions.restackSelection(e.shiftKey ? "back" : "backward");
+      return true;
+    case "0":
+      canvas.fit();
+      return true;
+    case "+":
+    case "=":
+    case ";":
+      canvas.zoomBy(1.25);
+      return true;
+    case "-":
+      canvas.zoomBy(0.8);
+      return true;
+    default:
+      return false;
+  }
+}
+
+function plain(key: string, e: KeyboardEvent, canvas: CanvasCommands): boolean {
+  const step = e.shiftKey ? 10 : 1;
+  switch (key) {
+    case "delete":
+    case "backspace":
+      actions.deleteSelection();
+      return true;
+    case "escape":
+      if (!canvas.cancelGesture()) {
+        if (editorStore.getState().tool !== "select") editorStore.setState({ tool: "select" });
+        else select([]);
+      }
+      return true;
+    case "arrowleft":
+      actions.nudgeSelection(-step, 0);
+      return true;
+    case "arrowright":
+      actions.nudgeSelection(step, 0);
+      return true;
+    case "arrowup":
+      actions.nudgeSelection(0, -step);
+      return true;
+    case "arrowdown":
+      actions.nudgeSelection(0, step);
+      return true;
+    case "pageup":
+      actions.stepSlide(-1);
+      return true;
+    case "pagedown":
+      actions.stepSlide(1);
+      return true;
+  }
+  const tool = e.shiftKey || e.altKey ? undefined : TOOL_KEYS[key];
+  if (tool) editorStore.setState({ tool });
+  return tool !== undefined;
+}
+
+export function installShortcuts(canvas: CanvasCommands): () => void {
+  const abort = new AbortController();
+  const { signal } = abort;
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.isComposing || isBlocked(e.target)) return;
+    const key = e.key.toLowerCase();
+    // File commands also work while typing.
+    if (e.ctrlKey && !e.altKey && (key === "s" || key === "o")) {
+      e.preventDefault();
+      if (!e.repeat) void (key === "s" ? saveProject(e.shiftKey) : openWithDialog());
+      return;
+    }
+    if (isTyping(e.target)) return;
+    // Arrow keys belong to focused widgets such as sliders and tabs.
+    const widget = e.target instanceof HTMLElement && e.target.closest("[role=slider], [role=tab], [role=radio], [role=separator]");
+    if (widget && key.startsWith("arrow")) return;
+    if (e.ctrlKey && !e.altKey ? withControl(key, e, canvas) : !e.ctrlKey && !e.metaKey && plain(key, e, canvas)) e.preventDefault();
+  };
+  window.addEventListener("keydown", onKeyDown, { signal });
+  window.addEventListener("keyup", (e) => e.key.startsWith("Arrow") && sealHistory(), { signal });
+  const clipboard = (handler: (e: ClipboardEvent) => void) => (e: ClipboardEvent) => {
+    if (!isTyping(e.target) && !isBlocked(e.target)) handler(e);
+  };
+  document.addEventListener("copy", clipboard((e) => handleCopy(e, false)), { signal });
+  document.addEventListener("cut", clipboard((e) => handleCopy(e, true)), { signal });
+  document.addEventListener("paste", clipboard(handlePaste), { signal });
+  return () => abort.abort();
+}
