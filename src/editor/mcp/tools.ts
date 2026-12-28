@@ -1,0 +1,573 @@
+/**
+ * What AI applications can do. Every tool goes through the same document
+ * operations and the same history as the user interface.
+ */
+import { z } from "zod";
+import * as commands from "@/engine/commands";
+import { checkSlide } from "@/engine/checks";
+import { createImage, createShape, createSlide, createText, solid } from "@/engine/factory";
+import * as flow from "@/engine/flow";
+import { IMAGE_MIME_TYPES, LIMITS, paintSchema, SHAPE_KINDS, strokeSchema, textStyleSchema, transitionSchema, type PlanaDocument, type SceneNode, type Slide } from "@/engine/model";
+import type { McpPermission } from "@/platform";
+import { loadFonts } from "@/renderer/text";
+import { fitText } from "../actions";
+import { importImage, UnsupportedImageError } from "../assets";
+import { applyChange, currentDocument, documentStore, hasUnsavedChanges, redoChange, undoChange } from "../documentStore";
+import { editorStore, select } from "../editorStore";
+import { newProject, saveProject } from "../project";
+import { t } from "../settings";
+import { slideImage } from "../thumbnails";
+
+/** A problem the AI can read and react to. */
+export class ToolError extends Error {
+  override name = "ToolError";
+}
+
+export interface ToolContext {
+  /** Changes with the same key become one undo step. */
+  mergeKey: string | null;
+  transaction(action: "begin" | "commit" | "rollback"): void;
+}
+export interface ToolResult<T> { value: T; image?: { data: string; mimeType: string } }
+
+export interface Tool {
+  name: string;
+  title: string;
+  description: string;
+  permission: McpPermission;
+  readOnly: boolean;
+  destructive: boolean;
+  input: z.ZodType;
+  output: z.ZodType;
+  run(args: unknown, context: ToolContext): Promise<ToolResult<unknown>>;
+}
+
+interface Definition<I extends z.ZodType, O extends z.ZodType> {
+  name: string;
+  title: string;
+  description: string;
+  permission: McpPermission;
+  readOnly?: boolean;
+  destructive?: boolean;
+  input: I;
+  output: O;
+  run(args: z.output<I>, context: ToolContext): ToolResult<z.input<O>> | Promise<ToolResult<z.input<O>>>;
+}
+
+const define = <I extends z.ZodType, O extends z.ZodType>(d: Definition<I, O>): Tool => ({
+  ...d,
+  readOnly: d.readOnly ?? false,
+  destructive: d.destructive ?? false,
+  run: async (args, context) => {
+    const parsed = d.input.safeParse(args);
+    if (!parsed.success) throw new ToolError(`Invalid arguments: ${z.prettifyError(parsed.error)}`);
+    return d.run(parsed.data, context);
+  },
+});
+
+// Inputs
+
+const id = z.string().max(64);
+const color = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+const coordinate = z.number().min(-100_000).max(100_000);
+const length = z.number().min(0).max(100_000);
+const unit = z.number().min(0).max(1);
+const paint = z.union([color, paintSchema]).describe("A color such as #8068F5, or a paint with opacity or a linear gradient");
+const placement = {
+  name: z.string().max(200).optional(),
+  rotation: z.number().min(-3600).max(3600).optional().describe("Degrees, clockwise"),
+  opacity: unit.optional(),
+};
+const style = textStyleSchema.partial().describe("Defaults: 48 px, weight 400, #202020, left, line height 1.5");
+const radius = z.number().min(0).max(10_000).describe("Corner radius of rectangles and images");
+const text = z.string().max(LIMITS.textLength);
+
+const objectInput = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("text"), text, x: coordinate, y: coordinate, width: length, style: style.optional(), ...placement }),
+  z.strictObject({
+    type: z.literal("shape"), shape: z.enum(SHAPE_KINDS), x: coordinate, y: coordinate, width: length, height: length,
+    fill: paint.nullable().optional(), stroke: strokeSchema.nullable().optional(), cornerRadius: radius.optional(), ...placement,
+  }),
+]);
+type ObjectInput = z.infer<typeof objectInput>;
+
+const objectPatch = z.strictObject({
+  id,
+  x: coordinate.optional(), y: coordinate.optional(), width: length.optional(), height: length.optional().describe("Not for text"),
+  visible: z.boolean().optional(), ...placement,
+  text: text.optional(), style: style.optional(),
+  fill: paint.nullable().optional(), stroke: strokeSchema.nullable().optional(), cornerRadius: radius.optional(),
+  fit: z.enum(["cover", "contain", "fill"]).optional().describe("Images only"),
+});
+type ObjectPatch = z.infer<typeof objectPatch>;
+
+const toPaint = (p: z.infer<typeof paint>) => (typeof p === "string" ? solid(p) : p);
+const toFill = (p: z.infer<typeof paint> | null) => (p === null ? null : toPaint(p));
+const corners = (r: number): [number, number, number, number] => [r, r, r, r];
+
+const defined = <T extends object>(o: T): { [K in keyof T]: Exclude<T[K], undefined> } =>
+  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as { [K in keyof T]: Exclude<T[K], undefined> };
+
+function build(input: ObjectInput): SceneNode {
+  const { name, rotation = 0, opacity = 1 } = input;
+  const extra = { rotation, opacity };
+  if (input.type === "text") {
+    const node = createText(name ?? t("text"), input.text, { x: input.x, y: input.y, width: Math.max(1, input.width), height: 0 }, defined(input.style ?? {}));
+    // Rotation turns around the centre, so the height has to be known first.
+    return { ...fitText(node), ...extra };
+  }
+  const { x, y, width, height, shape } = input;
+  return {
+    ...createShape(name ?? t(shape), shape, { x, y, width, height }), ...extra,
+    ...(input.fill !== undefined && { fill: toFill(input.fill) }),
+    ...(input.stroke !== undefined && { stroke: input.stroke }),
+    ...(input.cornerRadius !== undefined && { cornerRadii: corners(input.cornerRadius) }),
+  };
+}
+
+function patchNode(node: SceneNode, patch: ObjectPatch): SceneNode {
+  const { id: _id, text, style, fill, stroke, cornerRadius, fit, height, ...common } = patch;
+  const wrong = (field: string) => new ToolError(`"${field}" does not apply to the ${node.type} object ${node.id}.`);
+  if (node.type !== "text" && (text !== undefined || style)) throw wrong(text !== undefined ? "text" : "style");
+  if (node.type !== "shape" && (fill !== undefined || stroke !== undefined)) throw wrong(fill !== undefined ? "fill" : "stroke");
+  if (node.type !== "image" && fit) throw wrong("fit");
+  if (node.type === "text" && (height !== undefined || cornerRadius !== undefined)) throw wrong(height !== undefined ? "height" : "cornerRadius");
+  const next = { ...node, ...defined(common) };
+  if (next.type === "text") return fitText({ ...next, text: text ?? next.text, style: { ...next.style, ...defined(style ?? {}) } });
+  const box = { ...next, height: height ?? next.height, ...(cornerRadius !== undefined && { cornerRadii: corners(cornerRadius) }) };
+  if (box.type === "image") return { ...box, fit: fit ?? box.fit };
+  return { ...box, ...(fill !== undefined && { fill: toFill(fill) }), ...(stroke !== undefined && { stroke }) };
+}
+
+// Access to the document
+
+function document(): PlanaDocument {
+  const doc = currentDocument(documentStore.getState());
+  if (!doc) throw new ToolError("No presentation is open. Ask the user to open one, or use create_project.");
+  return doc;
+}
+
+function slideOf(doc: PlanaDocument, slideId: string): Slide {
+  const slide = doc.slides[slideId];
+  if (!slide) throw new ToolError(`There is no slide ${slideId}. See get_project.`);
+  return slide;
+}
+
+function editable(slide: Slide, ids: readonly string[]): void {
+  for (const objectId of ids) {
+    const node = slide.nodes.find((n) => n.id === objectId);
+    if (!node) throw new ToolError(`There is no object ${objectId} on this slide. See get_slide.`);
+    if (node.locked) throw new ToolError(`The user has locked the object ${objectId}.`);
+  }
+}
+
+const revisions = new WeakMap<PlanaDocument, number>();
+let lastRevision = 0;
+function revisionOf(doc: PlanaDocument): number {
+  let revision = revisions.get(doc);
+  if (revision === undefined) revisions.set(doc, (revision = ++lastRevision));
+  return revision;
+}
+
+const ifRevision = z.number().int().optional().describe("Fails when the presentation has changed since this revision was returned");
+const revision = z.number().int();
+const changed = z.object({ revision, ids: z.array(z.string()).optional() });
+
+/** Applies a change to the newest state. Errors thrown inside leave it untouched. */
+function edit(context: ToolContext, change: (doc: PlanaDocument) => PlanaDocument, expected?: number): number {
+  const before = document();
+  if (expected !== undefined && revisionOf(before) !== expected)
+    throw new ToolError("The presentation has changed in the meantime. Read it again before you edit it.");
+  applyChange("hAi", change, context.mergeKey);
+  return revisionOf(document());
+}
+
+/** Shows what was just edited, unless the user is working with a selection. */
+function highlight(slideId: string, ids: readonly string[]): void {
+  const s = editorStore.getState();
+  if (s.view === "slide" && s.slideId === slideId && s.selection.length === 0) select(ids);
+}
+
+const fontsFor = (inputs: readonly { text?: string | undefined; style?: { fontWeight?: number | undefined } | undefined }[]) =>
+  loadFonts(inputs.filter((i) => i.text).map((i) => createText("", i.text ?? "", { x: 0, y: 0, width: 1, height: 0 }, { fontWeight: i.style?.fontWeight ?? 400 })));
+
+const changeFlow = (context: ToolContext, change: (doc: PlanaDocument) => PlanaDocument["flow"], expected?: number) =>
+  edit(context, (doc) => {
+    const next = change(doc);
+    return next === doc.flow ? doc : { ...doc, flow: next };
+  }, expected);
+
+const edgeOutput = z.object({ id: z.string(), from: z.string(), to: z.string(), isDefault: z.boolean(), allowLoop: z.boolean(), transition: transitionSchema });
+
+export const TOOLS: readonly Tool[] = [
+  define({
+    name: "get_project", title: "Get project", permission: "read", readOnly: true,
+    description: "Overview of the open presentation: size, slides in list order, what the user has selected. Call this first.",
+    input: z.strictObject({}),
+    output: z.object({
+      revision, title: z.string(), slideSize: z.object({ width: z.number(), height: z.number() }), unsavedChanges: z.boolean(), startSlideId: z.string().nullable(),
+      slides: z.array(z.object({ id: z.string(), name: z.string(), objects: z.number() })),
+      selection: z.object({ slideId: z.string().nullable(), objectIds: z.array(z.string()) }),
+    }),
+    run: () => {
+      const doc = document();
+      const { slideId, selection } = editorStore.getState();
+      return {
+        value: {
+          revision: revisionOf(doc), title: doc.title, slideSize: doc.slideSize, unsavedChanges: hasUnsavedChanges(documentStore.getState()), startSlideId: doc.flow.startSlideId,
+          slides: doc.slideOrder.map((s) => ({ id: s, name: doc.slides[s]?.name ?? "", objects: doc.slides[s]?.nodes.length ?? 0 })),
+          selection: { slideId, objectIds: [...selection] },
+        },
+      };
+    },
+  }),
+  define({
+    name: "get_slide", title: "Get slide", permission: "read", readOnly: true,
+    description: "All objects of one slide with position, text and style. Later objects lie on top.",
+    input: z.strictObject({ slideId: id }),
+    output: z.object({ revision, id: z.string(), name: z.string(), background: paintSchema, objects: z.array(z.looseObject({ id: z.string(), type: z.string() })) }),
+    run: ({ slideId }) => {
+      const doc = document();
+      const { nodes, ...slide } = slideOf(doc, slideId);
+      return { value: { revision: revisionOf(doc), ...slide, objects: nodes } };
+    },
+  }),
+  define({
+    name: "get_slide_preview", title: "Preview slide", permission: "preview", readOnly: true,
+    description: "A picture of the slide exactly as it is presented. Use it to judge the design after editing.",
+    input: z.strictObject({ slideId: id, width: z.number().int().min(64).max(1920).default(960), format: z.enum(["png", "webp"]).default("webp") }),
+    output: z.object({ slideId: z.string(), width: z.number() }),
+    run: async ({ slideId, width, format }) => {
+      const doc = document();
+      const mimeType = `image/${format}` as const;
+      const data = await slideImage(slideOf(doc, slideId), doc, width, mimeType);
+      if (!data) throw new ToolError("The canvas is not ready yet. Try again shortly.");
+      return { value: { slideId, width }, image: { data, mimeType } };
+    },
+  }),
+  define({
+    name: "check_slides", title: "Check slides", permission: "read", readOnly: true,
+    description: "Finds text that leaves the slide, overlapping texts, weak contrast, tiny text, unreachable slides and endless loops. Checks everything when slideIds is missing.",
+    input: z.strictObject({ slideIds: z.array(id).max(LIMITS.slides).optional() }),
+    output: z.object({
+      slides: z.array(z.object({ slideId: z.string(), issues: z.array(z.object({ kind: z.string(), objectId: z.string(), otherId: z.string().optional(), detail: z.string() })) })),
+      flow: z.array(z.object({ kind: z.string(), slideId: z.string(), edgeId: z.string().optional() })),
+    }),
+    run: ({ slideIds }) => {
+      const doc = document();
+      slideIds?.forEach((s) => slideOf(doc, s));
+      const slides = (slideIds ?? doc.slideOrder).map((slideId) => ({ slideId, issues: checkSlide(doc, slideId) })).filter((s) => s.issues.length > 0);
+      return { value: { slides, flow: flow.flowIssues(doc.flow, doc.slideOrder) } };
+    },
+  }),
+  define({
+    name: "create_project", title: "Create project", permission: "project",
+    description: "Closes the open presentation and starts an empty one with a single slide. Refused while there are unsaved changes.",
+    input: z.strictObject({ title: z.string().trim().min(1).max(200), width: z.number().int().min(LIMITS.slideSize.min).max(LIMITS.slideSize.max).default(1920), height: z.number().int().min(LIMITS.slideSize.min).max(LIMITS.slideSize.max).default(1080) }),
+    output: z.object({ revision, slideId: z.string() }),
+    run: async ({ title, width, height }) => {
+      if (hasUnsavedChanges(documentStore.getState())) throw new ToolError("The open presentation has unsaved changes. Ask the user to save it first.");
+      await newProject({ width, height }, "blank");
+      applyChange("hAi", (doc) => ({ ...doc, title }));
+      const doc = document();
+      return { value: { revision: revisionOf(doc), slideId: doc.slideOrder[0] ?? "" } };
+    },
+  }),
+  define({
+    name: "save_project", title: "Save project", permission: "project",
+    description: "Overwrites the file the presentation was opened from. A new presentation has to be saved by the user once.",
+    input: z.strictObject({}),
+    output: z.object({ saved: z.boolean() }),
+    run: async () => {
+      document();
+      if (documentStore.getState().path === null) throw new ToolError("The presentation has no file yet. Ask the user to save it once.");
+      if (!(await saveProject())) throw new ToolError("Saving failed. The user sees the reason in the app.");
+      return { value: { saved: true } };
+    },
+  }),
+  define({
+    name: "add_slides", title: "Add slides", permission: "slides",
+    description: "Adds slides with their objects, in order, after the given slide or at the end. They are also inserted into the playback flow. Returns the slide ids.",
+    input: z.strictObject({
+      afterSlideId: id.optional(), ifRevision,
+      slides: z.array(z.strictObject({ name: z.string().max(200).optional(), background: paint.optional(), objects: z.array(objectInput).max(500).default([]) })).min(1).max(100),
+    }),
+    output: changed,
+    run: async (args, context) => {
+      await fontsFor(args.slides.flatMap((s) => s.objects.filter((o) => o.type === "text")));
+      const ids: string[] = [];
+      const rev = edit(context, (start) => {
+        let doc = start;
+        let after = args.afterSlideId === undefined ? (doc.slideOrder.at(-1) ?? null) : slideOf(doc, args.afterSlideId).id;
+        if (doc.slideOrder.length + args.slides.length > LIMITS.slides) throw new ToolError(`A presentation can have at most ${LIMITS.slides} slides.`);
+        for (const s of args.slides) {
+          const slide = { ...createSlide(s.name ?? `${t("slide")} ${doc.slideOrder.length + 1}`), ...(s.background && { background: toPaint(s.background) }), nodes: s.objects.map(build) };
+          doc = commands.insertSlide(doc, slide, after);
+          after = slide.id;
+          ids.push(slide.id);
+        }
+        return doc;
+      }, args.ifRevision);
+      return { value: { revision: rev, ids } };
+    },
+  }),
+  define({
+    name: "update_slide", title: "Update slide", permission: "slides",
+    description: "Changes the name, the background or the position in the slide list (index from 0).",
+    input: z.strictObject({ slideId: id, name: z.string().max(200).optional(), background: paint.optional(), index: z.number().int().min(0).optional(), ifRevision }),
+    output: changed,
+    run: ({ slideId, name, background, index, ifRevision }, context) => ({
+      value: {
+        revision: edit(context, (doc) => {
+          slideOf(doc, slideId);
+          const next = commands.updateSlide(doc, slideId, (s) => ({ ...s, name: name ?? s.name, background: background ? toPaint(background) : s.background }));
+          return index === undefined ? next : commands.moveSlide(next, slideId, index);
+        }, ifRevision),
+      },
+    }),
+  }),
+  define({
+    name: "duplicate_slide", title: "Duplicate slide", permission: "slides",
+    description: "Copies a slide and puts the copy after it.",
+    input: z.strictObject({ slideId: id }),
+    output: changed,
+    run: ({ slideId }, context) => {
+      let copyId = "";
+      const rev = edit(context, (doc) => {
+        const slide = slideOf(doc, slideId);
+        const copy = commands.cloneSlide(slide, slide.name + t("copySuffix"));
+        copyId = copy.id;
+        return commands.insertSlide(doc, copy, slideId);
+      });
+      return { value: { revision: rev, ids: [copyId] } };
+    },
+  }),
+  define({
+    name: "delete_slides", title: "Delete slides", permission: "deleteSlides", destructive: true,
+    description: "Deletes slides and reconnects the flow around them. At least one slide has to remain.",
+    input: z.strictObject({ slideIds: z.array(id).min(1).max(LIMITS.slides), ifRevision }),
+    output: changed,
+    run: ({ slideIds, ifRevision }, context) => ({
+      value: {
+        revision: edit(context, (doc) => {
+          slideIds.forEach((s) => slideOf(doc, s));
+          if (new Set(slideIds).size >= doc.slideOrder.length) throw new ToolError("At least one slide has to remain.");
+          return slideIds.reduce(commands.removeSlide, doc);
+        }, ifRevision),
+      },
+    }),
+  }),
+  define({
+    name: "add_objects", title: "Add objects", permission: "objects",
+    description: "Adds texts and shapes on top of a slide, in order. Returns the object ids.",
+    input: z.strictObject({ slideId: id, objects: z.array(objectInput).min(1).max(500), ifRevision }),
+    output: changed,
+    run: async ({ slideId, objects, ifRevision }, context) => {
+      await fontsFor(objects.filter((o) => o.type === "text"));
+      let ids: string[] = [];
+      const rev = edit(context, (doc) => {
+        const slide = slideOf(doc, slideId);
+        if (slide.nodes.length + objects.length > LIMITS.nodesPerSlide) throw new ToolError(`A slide can have at most ${LIMITS.nodesPerSlide} objects.`);
+        const nodes = objects.map(build);
+        ids = nodes.map((n) => n.id);
+        return commands.addNodes(doc, slideId, nodes);
+      }, ifRevision);
+      highlight(slideId, ids);
+      return { value: { revision: rev, ids } };
+    },
+  }),
+  define({
+    name: "add_image", title: "Add image", permission: "assets",
+    description: "Adds a PNG, JPEG or WebP picture given as base64. Without height, the proportions are kept.",
+    input: z.strictObject({ slideId: id, data: z.string().min(1).describe("Base64, without a data: prefix"), name: z.string().max(200).default("image"), x: coordinate, y: coordinate, width: length, height: length.optional(), cornerRadius: radius.optional() }),
+    output: changed,
+    run: async ({ slideId, data, name, x, y, width, height, cornerRadius }, context) => {
+      slideOf(document(), slideId);
+      let bytes: Uint8Array<ArrayBuffer>;
+      try {
+        bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+      } catch {
+        throw new ToolError("The data is not valid base64.");
+      }
+      const info = await importImage(new File([bytes], name)).catch((e: unknown) => {
+        throw new ToolError(e instanceof UnsupportedImageError ? `Only ${IMAGE_MIME_TYPES.join(", ")} are supported.` : "The picture could not be decoded.");
+      });
+      const node = createImage(info, { x, y, width, height: height ?? (width * info.height) / info.width });
+      const rev = edit(context, (doc) => {
+        slideOf(doc, slideId);
+        return commands.addNodes(commands.addAsset(doc, info), slideId, [cornerRadius === undefined ? node : { ...node, cornerRadii: corners(cornerRadius) }]);
+      });
+      highlight(slideId, [node.id]);
+      return { value: { revision: rev, ids: [node.id] } };
+    },
+  }),
+  define({
+    name: "update_objects", title: "Update objects", permission: "objects",
+    description: "Changes objects of one slide. Only the given properties change; style is merged.",
+    input: z.strictObject({ slideId: id, objects: z.array(objectPatch).min(1).max(500), ifRevision }),
+    output: changed,
+    run: async ({ slideId, objects, ifRevision }, context) => {
+      const current = slideOf(document(), slideId);
+      await fontsFor(objects.map((o) => {
+        const node = current.nodes.find((n) => n.id === o.id);
+        return node?.type === "text" ? { text: o.text ?? node.text, style: { ...node.style, ...o.style } } : {};
+      }));
+      const ids = objects.map((o) => o.id);
+      const rev = edit(context, (doc) => {
+        editable(slideOf(doc, slideId), ids);
+        return objects.reduce((d, patch) => commands.updateNodes(d, slideId, [patch.id], (n) => patchNode(n, patch)), doc);
+      }, ifRevision);
+      highlight(slideId, ids);
+      return { value: { revision: rev, ids } };
+    },
+  }),
+  define({
+    name: "arrange_objects", title: "Arrange objects", permission: "objects",
+    description: "Aligns objects to each other (a single one to the slide), spaces three or more evenly, or changes the stacking order.",
+    input: z.strictObject({ slideId: id, objectIds: z.array(id).min(1).max(500), action: z.enum(["left", "center", "right", "top", "middle", "bottom", "distributeX", "distributeY", "front", "forward", "backward", "back"]) }),
+    output: changed,
+    run: ({ slideId, objectIds, action }, context) => {
+      const rev = edit(context, (doc) => {
+        editable(slideOf(doc, slideId), objectIds);
+        switch (action) {
+          case "distributeX":
+          case "distributeY":
+            return commands.distributeNodes(doc, slideId, objectIds, action === "distributeX" ? "x" : "y");
+          case "front":
+          case "forward":
+          case "backward":
+          case "back":
+            return commands.restack(doc, slideId, objectIds, action);
+          default:
+            return commands.alignNodes(doc, slideId, objectIds, action);
+        }
+      });
+      highlight(slideId, objectIds);
+      return { value: { revision: rev } };
+    },
+  }),
+  define({
+    name: "delete_objects", title: "Delete objects", permission: "deleteObjects", destructive: true,
+    description: "Deletes objects of one slide.",
+    input: z.strictObject({ slideId: id, objectIds: z.array(id).min(1).max(LIMITS.nodesPerSlide), ifRevision }),
+    output: changed,
+    run: ({ slideId, objectIds, ifRevision }, context) => ({
+      value: {
+        revision: edit(context, (doc) => {
+          editable(slideOf(doc, slideId), objectIds);
+          return commands.removeNodes(doc, slideId, objectIds);
+        }, ifRevision),
+      },
+    }),
+  }),
+  define({
+    name: "get_flow", title: "Get flow", permission: "read", readOnly: true,
+    description: "Positions of the slides on the flow canvas and the connections between them, with their transitions. Playback follows the default connections from the start slide.",
+    input: z.strictObject({}),
+    output: z.object({ revision, startSlideId: z.string().nullable(), background: z.string(), positions: z.record(z.string(), z.object({ x: z.number(), y: z.number() })), connections: z.array(edgeOutput) }),
+    run: () => {
+      const doc = document();
+      const { edges, ...rest } = doc.flow;
+      return { value: { revision: revisionOf(doc), ...rest, connections: edges } };
+    },
+  }),
+  define({
+    name: "update_flow", title: "Update flow", permission: "flow",
+    description: "Sets the start slide, the background seen while the camera moves, or positions of slides. With arrange, all slides are laid out automatically. Slides far apart make longer camera flights.",
+    input: z.strictObject({ startSlideId: id.optional(), background: color.optional(), positions: z.array(z.strictObject({ slideId: id, x: coordinate, y: coordinate })).max(LIMITS.slides).optional(), arrange: z.boolean().optional(), ifRevision }),
+    output: changed,
+    run: ({ startSlideId, background, positions, arrange, ifRevision }, context) => ({
+      value: {
+        revision: changeFlow(context, (doc) => {
+          [startSlideId, ...(positions ?? []).map((p) => p.slideId)].forEach((s) => s && slideOf(doc, s));
+          const base = { ...doc.flow, startSlideId: startSlideId ?? doc.flow.startSlideId, background: background ?? doc.flow.background };
+          const arranged = arrange ? flow.arrange(base, doc.slideOrder, doc.slideSize) : base;
+          return { ...arranged, positions: { ...arranged.positions, ...Object.fromEntries((positions ?? []).map(({ slideId, x, y }) => [slideId, { x, y }])) } };
+        }, ifRevision),
+      },
+    }),
+  }),
+  define({
+    name: "connect_slides", title: "Connect slides", permission: "flow",
+    description: "Connects slides for playback. Several connections from one slide are branches the presenter can choose from; one of them is the default. Existing connections are updated. allowLoop marks an intended loop.",
+    input: z.strictObject({ connections: z.array(z.strictObject({ from: id, to: id, makeDefault: z.boolean().optional(), allowLoop: z.boolean().optional(), transition: transitionSchema.partial().optional() })).min(1).max(1000), ifRevision }),
+    output: changed,
+    run: ({ connections, ifRevision }, context) => {
+      const ids: string[] = [];
+      const rev = changeFlow(context, (doc) => connections.reduce((f, c) => {
+        slideOf(doc, c.from);
+        slideOf(doc, c.to);
+        if (c.from === c.to) throw new ToolError("A slide cannot be connected to itself.");
+        let next = flow.connect(f, c.from, c.to);
+        const edge = next.edges.find((e) => e.from === c.from && e.to === c.to);
+        if (!edge) return next;
+        ids.push(edge.id);
+        if (c.allowLoop !== undefined || c.transition) next = flow.updateEdge(next, edge.id, { allowLoop: c.allowLoop ?? edge.allowLoop, transition: { ...edge.transition, ...defined(c.transition ?? {}) } });
+        return c.makeDefault ? flow.setDefaultEdge(next, edge.id) : next;
+      }, doc.flow), ifRevision);
+      return { value: { revision: rev, ids } };
+    },
+  }),
+  define({
+    name: "disconnect_slides", title: "Disconnect slides", permission: "flow", destructive: true,
+    description: "Removes connections. The slides stay.",
+    input: z.strictObject({ connectionIds: z.array(id).min(1).max(1000), ifRevision }),
+    output: changed,
+    run: ({ connectionIds, ifRevision }, context) => ({
+      value: {
+        revision: changeFlow(context, (doc) => {
+          for (const c of connectionIds) if (!doc.flow.edges.some((e) => e.id === c)) throw new ToolError(`There is no connection ${c}. See get_flow.`);
+          return connectionIds.reduce(flow.disconnect, doc.flow);
+        }, ifRevision),
+      },
+    }),
+  }),
+  define({
+    name: "set_transitions", title: "Set transitions", permission: "flow",
+    description: "Changes the transition of connections, or of all when connectionIds is missing. camera flies across the canvas (lift: how far it pulls back, tilt: roll in degrees), push and wipe use direction. Duration in milliseconds, easing as cubic Bezier control points.",
+    input: z.strictObject({ connectionIds: z.array(id).min(1).max(20_000).optional(), transition: transitionSchema.partial(), ifRevision }),
+    output: changed,
+    run: ({ connectionIds, transition, ifRevision }, context) => ({
+      value: {
+        revision: changeFlow(context, (doc) => {
+          for (const c of connectionIds ?? []) if (!doc.flow.edges.some((e) => e.id === c)) throw new ToolError(`There is no connection ${c}. See get_flow.`);
+          const targets = connectionIds && new Set(connectionIds);
+          return { ...doc.flow, edges: doc.flow.edges.map((e) => (!targets || targets.has(e.id) ? { ...e, transition: { ...e.transition, ...defined(transition) } } : e)) };
+        }, ifRevision),
+      },
+    }),
+  }),
+  define({
+    name: "history", title: "Undo or redo", permission: "objects",
+    description: "Undoes or redoes the last change, but only if it was made by an AI application. Changes of the user are never touched.",
+    input: z.strictObject({ action: z.enum(["undo", "redo"]) }),
+    output: changed,
+    run: ({ action }) => {
+      document();
+      const { history } = documentStore.getState();
+      const entry = action === "undo" ? history?.past.at(-1) : history?.future[0];
+      if (entry?.label !== "hAi") throw new ToolError(entry ? "The last change was made by the user." : `There is nothing to ${action}.`);
+      (action === "undo" ? undoChange : redoChange)();
+      return { value: { revision: revisionOf(document()) } };
+    },
+  }),
+  define({
+    name: "transaction", title: "Transaction", permission: "objects",
+    description: "begin groups the following changes into one undo step, commit ends the group, rollback undoes it. Changes stay visible to the user while the transaction runs.",
+    input: z.strictObject({ action: z.enum(["begin", "commit", "rollback"]) }),
+    output: changed,
+    run: ({ action }, context) => {
+      document();
+      context.transaction(action);
+      return { value: { revision: revisionOf(document()) } };
+    },
+  }),
+];
+
+/** Descriptions in the form that MCP uses. */
+export const describeTools = () =>
+  TOOLS.map(({ name, title, description, permission, readOnly, destructive, input, output }) => ({
+    name, title, description, permission, readOnly, destructive,
+    inputSchema: z.toJSONSchema(input, { io: "input" }),
+    outputSchema: z.toJSONSchema(output, { io: "input" }),
+  }));

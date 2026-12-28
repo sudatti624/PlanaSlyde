@@ -1,6 +1,6 @@
 [package]
 name = "planaslyde"
-version = "0.2.1"
+version = "0.3.0"
 description = "Simple to start. Free to create. A local-first presentation editor."
 license = "GPL-3.0-only"
 repository = "https://github.com/sudatti624/PlanaSlyde"
@@ -15,6 +15,9 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2.8", features = [] }
 
 [dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+getrandom = "0.4.4"
+rmcp = { version = "3.17", default-features = false, features = ["server", "transport-streamable-http-server"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
@@ -22,6 +25,8 @@ tauri = { version = "2.13", features = [] }
 tauri-plugin-dialog = "2.9"
 tempfile = "3"
 thiserror = "2"
+tokio = { version = "1.55.1", default-features = false, features = ["net", "rt", "sync", "time", "io-util"] }
+tokio-util = { version = "0.7.20", default-features = false }
 zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [profile.release]
@@ -36,3 +41,6 @@ unsafe_code = "forbid"
 
 [lints.clippy]
 all = { level = "deny", priority = -1 }
+
+[dev-dependencies]
+tokio = { version = "1.55.1", features = ["macros", "rt-multi-thread"] }

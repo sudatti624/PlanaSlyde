@@ -15,6 +15,15 @@ fn main() {
         "find_recovery",
         "read_recovery",
         "discard_recovery",
+        "mcp_status",
+        "mcp_ready",
+        "mcp_configure",
+        "mcp_add_client",
+        "mcp_rotate_token",
+        "mcp_remove_client",
+        "mcp_set_permissions",
+        "mcp_reply",
+        "mcp_test",
     ];
     tauri_build::try_build(
         tauri_build::Attributes::new()

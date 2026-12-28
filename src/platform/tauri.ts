@@ -1,7 +1,8 @@
 import { invoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { decodeFrame, encodeFrame } from "./frame";
-import { PlatformError, type Platform, type PlatformErrorCode, type RecentProject, type RecoverySnapshot } from "./types";
+import { PlatformError, type McpBridge, type McpEvent, type McpStatus, type Platform, type PlatformErrorCode, type RecentProject, type RecoverySnapshot } from "./types";
 
 async function call<T>(command: string, args?: InvokeArgs, options?: InvokeOptions): Promise<T> {
   try {
@@ -15,8 +16,22 @@ async function call<T>(command: string, args?: InvokeArgs, options?: InvokeOptio
 
 const quietly = (p: Promise<unknown>) => void p.catch((e: unknown) => console.warn(e));
 
+const mcp: McpBridge = {
+  listen: (handler) => quietly(getCurrentWebviewWindow().listen<McpEvent>("mcp", (e) => handler(e.payload))),
+  ready: (tools) => call<McpStatus>("mcp_ready", { tools }),
+  status: () => call<McpStatus>("mcp_status"),
+  configure: (enabled, port) => call<McpStatus>("mcp_configure", { enabled, port }),
+  addClient: (name) => call("mcp_add_client", { name }),
+  rotateToken: (id) => call("mcp_rotate_token", { id }),
+  removeClient: (id) => call<McpStatus>("mcp_remove_client", { id }),
+  setPermissions: (id, permissions) => call<McpStatus>("mcp_set_permissions", { id, permissions }),
+  reply: (id, reply) => call("mcp_reply", { id, reply }),
+  test: () => call<boolean>("mcp_test"),
+};
+
 export const tauriPlatform: Platform = {
   hasFiles: true,
+  mcp,
   launchFile: () => call("launch_file"),
   pickProject: () => call("pick_project"),
   pickSavePath: (suggested) => call("pick_save_path", { suggested }),

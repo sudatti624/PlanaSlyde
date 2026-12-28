@@ -19,7 +19,7 @@ flowchart TB
 | `src/editor` | 状態の保持、利用者の操作、ジェスチャー、ショートカット、保存の流れ | React |
 | `src/platform` | ファイルとウィンドウの操作。Tauri 版とブラウザー版 | — |
 | `src/ui` | 画面 | PixiJS、Tauri API の直接利用 |
-| `src-tauri` | ダイアログ、アクセス許可、ZIP コンテナ、アトミック保存、クラッシュ復旧、最近使った項目 | 文書の中身の解釈 |
+| `src-tauri` | ダイアログ、アクセス許可、ZIP コンテナ、アトミック保存、クラッシュ復旧、最近使った項目、[MCP サーバー](mcp/architecture.md) | 文書の中身の解釈 |
 
 依存の向きは `eslint.config.js` で検査しています。
 

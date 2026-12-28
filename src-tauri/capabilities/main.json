@@ -23,6 +23,15 @@
     "allow-clear-recovery",
     "allow-find-recovery",
     "allow-read-recovery",
-    "allow-discard-recovery"
+    "allow-discard-recovery",
+    "allow-mcp-status",
+    "allow-mcp-ready",
+    "allow-mcp-configure",
+    "allow-mcp-add-client",
+    "allow-mcp-rotate-token",
+    "allow-mcp-remove-client",
+    "allow-mcp-set-permissions",
+    "allow-mcp-reply",
+    "allow-mcp-test"
   ]
 }

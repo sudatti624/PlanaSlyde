@@ -1,0 +1,83 @@
+/** Finds things on a slide that a viewer would notice. Used to review generated slides. */
+import { boundsOf, type Rect } from "./geometry";
+import type { Paint, PlanaDocument, SceneNode, TextNode } from "./model";
+
+export type SlideIssue =
+  | { kind: "outside"; objectId: string; detail: string }
+  | { kind: "overlap"; objectId: string; otherId: string; detail: string }
+  | { kind: "contrast"; objectId: string; detail: string }
+  | { kind: "smallText"; objectId: string; detail: string }
+  | { kind: "emptyText"; objectId: string; detail: string };
+
+function luminance(hex: string): number {
+  const channel = (at: number) => {
+    const c = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+}
+
+/** Contrast ratio as defined by WCAG, from 1 to 21. */
+export function contrastRatio(a: string, b: string): number {
+  const [x, y] = [luminance(a), luminance(b)];
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+const colors = (p: Paint) => (p.type === "solid" ? [p.color] : p.stops.map((s) => s.color));
+const contains = (a: Rect, b: Rect) => a.x <= b.x && a.y <= b.y && a.x + a.width >= b.x + b.width && a.y + a.height >= b.y + b.height;
+
+function overlap(a: Rect, b: Rect): number {
+  const width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+  const height = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+  return width > 0 && height > 0 ? width * height : 0;
+}
+
+/** What lies directly behind a text, or null when that cannot be told, e.g. over a picture. */
+function backdrop(nodes: readonly SceneNode[], text: TextNode, background: Paint): Paint | null {
+  const area = boundsOf(text);
+  for (const n of nodes.slice(0, nodes.indexOf(text)).reverse()) {
+    if (!n.visible || overlap(boundsOf(n), area) === 0) continue;
+    if (n.type === "text") continue;
+    const solid = n.type === "shape" && n.shape === "rectangle" && n.fill && n.fill.opacity * n.opacity > 0.95 && contains(boundsOf(n), area);
+    return solid && n.type === "shape" ? n.fill : null;
+  }
+  return background;
+}
+
+export function checkSlide(doc: PlanaDocument, slideId: string): SlideIssue[] {
+  const slide = doc.slides[slideId];
+  if (!slide) return [];
+  const issues: SlideIssue[] = [];
+  const frame = { x: 0, y: 0, ...doc.slideSize };
+  const nodes = slide.nodes.filter((n) => n.visible);
+  const texts = nodes.filter((n): n is TextNode => n.type === "text");
+  for (const n of texts) {
+    const b = boundsOf(n);
+    if (!n.text.trim()) {
+      issues.push({ kind: "emptyText", objectId: n.id, detail: "The text is empty." });
+      continue;
+    }
+    if (!contains(frame, b))
+      issues.push({ kind: "outside", objectId: n.id, detail: `The text reaches from (${Math.round(b.x)}, ${Math.round(b.y)}) to (${Math.round(b.x + b.width)}, ${Math.round(b.y + b.height)}), beyond the slide of ${frame.width} × ${frame.height}.` });
+    // 1.6 % of the height is about 17 px on a slide of 1080 px.
+    if (n.style.fontSize < doc.slideSize.height * 0.016) issues.push({ kind: "smallText", objectId: n.id, detail: `${n.style.fontSize} px is hard to read from a distance.` });
+    const behind = backdrop(slide.nodes, n, slide.background);
+    if (behind) {
+      const ratio = Math.min(...colors(behind).map((c) => contrastRatio(n.style.color, c)));
+      const large = n.style.fontSize >= doc.slideSize.height * 0.04;
+      const needed = large ? 3 : 4.5;
+      if (ratio < needed) issues.push({ kind: "contrast", objectId: n.id, detail: `The contrast is ${ratio.toFixed(1)}:1. At least ${needed}:1 is needed at this size.` });
+    }
+  }
+  texts.forEach((a, i) => {
+    for (const b of texts.slice(i + 1)) {
+      const [ra, rb] = [boundsOf(a), boundsOf(b)];
+      if (overlap(ra, rb) > Math.min(ra.width * ra.height, rb.width * rb.height) * 0.05)
+        issues.push({ kind: "overlap", objectId: a.id, otherId: b.id, detail: "Two texts overlap." });
+    }
+  });
+  for (const n of nodes)
+    if (n.type !== "text" && overlap(frame, boundsOf(n)) === 0 && !(n.type === "shape" && n.shape === "line"))
+      issues.push({ kind: "outside", objectId: n.id, detail: "The object is completely outside of the slide." });
+  return issues;
+}

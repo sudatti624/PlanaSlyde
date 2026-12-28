@@ -1,0 +1,149 @@
+/** Connects to the release build the way an AI application does. */
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test } from "@playwright/test";
+import { launch } from "./desktop-app";
+import { createPlanaFile } from "./plana-file";
+
+const PORT = 6299;
+const URL = `http://127.0.0.1:${PORT}/mcp`;
+const store = join(process.env.APPDATA ?? "", "org.planaslyde.app", "mcp.json");
+
+let folder: string;
+let previous: Buffer | null;
+test.beforeAll(() => {
+  folder = mkdtempSync(join(tmpdir(), "plana-mcp-"));
+  previous = existsSync(store) ? readFileSync(store) : null;
+  writeFileSync(store, JSON.stringify({ enabled: false, port: PORT, clients: [] }));
+});
+test.afterAll(() => {
+  if (previous) writeFileSync(store, previous);
+  else rmSync(store, { force: true });
+  rmSync(folder, { recursive: true, force: true });
+});
+
+interface CallResult { isError?: boolean; structuredContent?: Record<string, unknown>; content: { type: string; text?: string; data?: string; mimeType?: string }[] }
+
+test("lets an AI application build, check, preview and undo", async () => {
+  const file = join(folder, "mcp.plana");
+  writeFileSync(file, createPlanaFile({ slides: 1, nodesPerSlide: 1 }));
+  const app = await launch(file, 9351);
+  const { page } = app;
+  try {
+    await expect(fetch(URL)).rejects.toThrow(); // Off by default.
+    await page.getByRole("button", { name: "設定", exact: true }).click();
+    await page.getByRole("button", { name: "設定を開く" }).click();
+    await page.getByRole("switch").click();
+    await expect(page.getByText(URL)).toBeVisible();
+    await page.getByRole("button", { name: "接続テスト" }).click();
+    await expect(page.getByText("正常に応答しています")).toBeVisible();
+    await page.getByRole("button", { name: "追加", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Claude Code" }).click();
+    const command = await page.getByRole("dialog").locator("pre").innerText();
+    const token = /Bearer (plana_[0-9a-f]{64})/.exec(command)?.[1] ?? "";
+    expect(token).not.toBe("");
+    expect(readFileSync(store, "utf8")).not.toContain(token);
+    await page.getByRole("button", { name: "設定できたので閉じる" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /Claude Code/ }).click();
+    await page.screenshot({ path: "test-results/mcp-settings.png" });
+    await page.getByRole("button", { name: "閉じる" }).click();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    let id = 0;
+    const rpc = async (method: string, params: object) => {
+      const response = await fetch(URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", Authorization: `Bearer ${token}`, "MCP-Protocol-Version": "2025-11-25" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }),
+      });
+      expect(response.status).toBe(200);
+      const body = await response.text();
+      return (JSON.parse(body.slice(body.indexOf("{"), body.lastIndexOf("}") + 1)) as { result: unknown }).result;
+    };
+    const call = async (name: string, args: object = {}) => (await rpc("tools/call", { name, arguments: args })) as CallResult;
+    const ok = async (name: string, args: object = {}) => {
+      const result = await call(name, args);
+      expect(result.isError, JSON.stringify(result.content[0]?.text)).toBeFalsy();
+      return result.structuredContent as Record<string, unknown> & { ids: string[]; revision: number };
+    };
+
+    const { tools } = (await rpc("tools/list", {})) as { tools: { name: string; inputSchema: { type: string } }[] };
+    expect(tools.length).toBeGreaterThan(20);
+    expect(tools.every((x) => x.inputSchema.type === "object")).toBe(true);
+
+    // Several changes in one transaction are a single undo step.
+    await ok("transaction", { action: "begin" });
+    const added = await ok("add_slides", {
+      slides: [
+        { name: "はじめに", background: { type: "linear", angle: 30, opacity: 1, stops: [{ offset: 0, color: "#EDE8FB" }, { offset: 1, color: "#CFEFFA" }] }, objects: [
+          { type: "shape", shape: "rectangle", x: 140, y: 300, width: 16, height: 300, fill: "#8068F5", cornerRadius: 8 },
+          { type: "text", text: "AI と一緒につくる、\nプレゼンテーション", x: 200, y: 290, width: 1500, style: { fontSize: 112, fontWeight: 700, lineHeight: 1.3 } },
+          { type: "text", text: "画面を見ながら、いつでも元に戻せます", x: 200, y: 640, width: 1400, style: { fontSize: 44, color: "#4A4458" } },
+        ] },
+        { name: "まとめ", objects: [{ type: "text", text: "はみ出す文字", x: 1700, y: 900, width: 600 }] },
+      ],
+    });
+    const [intro, summary] = added.ids as [string, string];
+    const issues = (await ok("check_slides", { slideIds: added.ids })) as unknown as { slides: { slideId: string; issues: { kind: string; objectId: string }[] }[] };
+    expect(issues.slides).toMatchObject([{ slideId: summary, issues: [{ kind: "outside" }] }]);
+    await ok("update_objects", { slideId: summary, objects: [{ id: issues.slides[0]?.issues[0]?.objectId, x: 200, y: 200 }] });
+    expect(((await ok("check_slides")) as unknown as { slides: { slideId: string }[] }).slides.map((s) => s.slideId)).not.toContain(summary);
+    await ok("set_transitions", { transition: { duration: 900, tilt: 5 } });
+    await ok("transaction", { action: "commit" });
+
+    const preview = await call("get_slide_preview", { slideId: intro, width: 1280, format: "png" });
+    const picture = preview.content.find((c) => c.type === "image");
+    const png = Buffer.from(picture?.data ?? "", "base64");
+    expect(png.subarray(1, 4).toString()).toBe("PNG");
+    expect(png.readUInt32BE(16)).toBe(1280);
+    writeFileSync("test-results/mcp-preview.png", png);
+    await page.getByRole("button", { name: /^はじめに/ }).click();
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: "test-results/mcp-activity.png" });
+
+    await page.getByRole("status", { name: "AI 連携(MCP)" }).getByRole("button", { name: "取り消す" }).click();
+    await expect(page.getByRole("button", { name: /\(1\/1\)$/ })).toBeVisible();
+    await page.keyboard.press("Control+Shift+z");
+    await expect(page.getByRole("button", { name: /\(3\/3\)$/ })).toBeVisible();
+
+    // Mistakes are explained and change nothing.
+    const stale = await call("update_slide", { slideId: intro, name: "x", ifRevision: added.revision });
+    expect(stale).toMatchObject({ isError: true });
+    expect((await call("add_objects", { slideId: intro, objects: [{ type: "text", text: "x", x: 0, y: 0, width: 10, evil: 1 }] })).content[0]?.text).toContain("Invalid arguments");
+    expect((await call("get_slide", { slideId: "nope" })).isError).toBe(true);
+
+    // Rolling back leaves what was there before.
+    await ok("transaction", { action: "begin" });
+    await ok("duplicate_slide", { slideId: intro });
+    await ok("update_slide", { slideId: intro, name: "変更" });
+    await ok("transaction", { action: "rollback" });
+    await expect(page.getByRole("button", { name: /^はじめに \(2\/3\)$/ })).toBeVisible();
+
+    // The user's own steps are out of reach.
+    await page.getByRole("button", { name: "スライドを追加", exact: true }).click();
+    expect((await call("history", { action: "undo" })).isError).toBe(true);
+
+    // Deleting waits for the user.
+    const refused = call("delete_slides", { slideIds: [summary] });
+    await expect(page.getByRole("dialog", { name: "Claude Code の操作を許可しますか?" })).toBeVisible();
+    await expect(page.getByRole("list", { name: "対象" })).toContainText("まとめ");
+    await expect(page.getByRole("button", { name: "拒否" })).toBeFocused();
+    await page.screenshot({ path: "test-results/mcp-approval.png" });
+    await page.getByRole("button", { name: "拒否" }).click();
+    expect((await refused).isError).toBe(true);
+    const allowed = call("delete_slides", { slideIds: [summary] });
+    await page.getByRole("button", { name: "今回だけ許可" }).click();
+    expect((await allowed).isError).toBeFalsy();
+    await expect(page.getByRole("button", { name: /\(3\/3\)$/ })).toBeVisible();
+
+    // A picture, then the end of all connections.
+    await ok("add_image", { slideId: intro, data: png.toString("base64"), x: 1200, y: 700, width: 480, cornerRadius: 24 });
+    await page.getByRole("status", { name: "AI 連携(MCP)" }).getByRole("button", { name: "すべて切断" }).click();
+    await expect.poll(() => fetch(URL).then(() => "up", () => "down")).toBe("down");
+    expect(app.errors).toEqual([]);
+  } finally {
+    await app.close();
+  }
+});

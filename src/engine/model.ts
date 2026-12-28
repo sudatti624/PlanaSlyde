@@ -32,8 +32,8 @@ const linearPaint = z.object({
   stops: z.array(z.object({ offset: unit, color })).min(2).max(16),
   opacity: unit,
 });
-const paint = z.discriminatedUnion("type", [solidPaint, linearPaint]);
-const stroke = z.object({ color, opacity: unit, width: z.number().min(0).max(500) });
+export const paintSchema = z.discriminatedUnion("type", [solidPaint, linearPaint]);
+export const strokeSchema = z.object({ color, opacity: unit, width: z.number().min(0).max(500) });
 
 /** Unrotated frame in slide coordinates. Rotation is applied around its centre. */
 const frame = { x: finite, y: finite, width: size, height: size, rotation: finite };
@@ -47,7 +47,7 @@ const nodeBase = {
   locked: z.boolean(),
 };
 
-const textStyle = z.object({
+export const textStyleSchema = z.object({
   fontFamily: z.enum(["sans"]),
   fontSize: z.number().min(1).max(2000),
   fontWeight: z.number().int().min(100).max(900),
@@ -63,7 +63,7 @@ const textNode = z.object({
   ...nodeBase,
   type: z.literal("text"),
   text: z.string().max(LIMITS.textLength),
-  style: textStyle,
+  style: textStyleSchema,
 });
 
 export const SHAPE_KINDS = ["rectangle", "ellipse", "triangle", "diamond", "star", "line"] as const;
@@ -72,8 +72,8 @@ const shapeNode = z.object({
   ...nodeBase,
   type: z.literal("shape"),
   shape: z.enum(SHAPE_KINDS),
-  fill: paint.nullable(),
-  stroke: stroke.nullable(),
+  fill: paintSchema.nullable(),
+  stroke: strokeSchema.nullable(),
   /** Top-left, top-right, bottom-right, bottom-left. Rectangles only. */
   cornerRadii: z.tuple([size, size, size, size]),
 });
@@ -91,7 +91,7 @@ const sceneNode = z.discriminatedUnion("type", [textNode, shapeNode, imageNode])
 export const slideSchema = z.object({
   id,
   name,
-  background: paint,
+  background: paintSchema,
   /** Painted in order: the last node is on top. */
   nodes: z.array(sceneNode).max(LIMITS.nodesPerSlide),
 });
@@ -100,7 +100,7 @@ export const TRANSITION_TYPES = ["none", "fade", "push", "wipe", "zoom", "camera
 
 const curveValue = z.number().min(-3).max(4);
 
-const transition = z.object({
+export const transitionSchema = z.object({
   type: z.enum(TRANSITION_TYPES),
   /** Milliseconds. */
   duration: z.number().min(0).max(20_000),
@@ -119,7 +119,7 @@ export const flowSchema = z.object({
   startSlideId: id.nullable(),
   /** Position on the infinite canvas. Independent from the playback order. */
   positions: z.record(id, z.object({ x: finite, y: finite })),
-  edges: z.array(z.object({ id, from: id, to: id, isDefault: z.boolean(), allowLoop: z.boolean(), transition })).max(20_000),
+  edges: z.array(z.object({ id, from: id, to: id, isDefault: z.boolean(), allowLoop: z.boolean(), transition: transitionSchema })).max(20_000),
 });
 
 export const IMAGE_MIME_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
@@ -149,9 +149,9 @@ export const documentMetaSchema = z.object({
 
 export type SolidPaint = z.infer<typeof solidPaint>;
 export type LinearPaint = z.infer<typeof linearPaint>;
-export type Paint = z.infer<typeof paint>;
-export type Stroke = z.infer<typeof stroke>;
-export type TextStyle = z.infer<typeof textStyle>;
+export type Paint = z.infer<typeof paintSchema>;
+export type Stroke = z.infer<typeof strokeSchema>;
+export type TextStyle = z.infer<typeof textStyleSchema>;
 export type TextNode = z.infer<typeof textNode>;
 export type ShapeNode = z.infer<typeof shapeNode>;
 export type ShapeKind = ShapeNode["shape"];
@@ -159,7 +159,7 @@ export type ImageNode = z.infer<typeof imageNode>;
 export type SceneNode = z.infer<typeof sceneNode>;
 export type Slide = z.infer<typeof slideSchema>;
 export type Flow = z.infer<typeof flowSchema>;
-export type Transition = z.infer<typeof transition>;
+export type Transition = z.infer<typeof transitionSchema>;
 export type FlowEdge = Flow["edges"][number];
 export type ImageMime = (typeof IMAGE_MIME_TYPES)[number];
 export type AssetInfo = z.infer<typeof asset>;

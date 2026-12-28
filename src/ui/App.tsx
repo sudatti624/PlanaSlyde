@@ -5,6 +5,8 @@ import { platform } from "@/platform";
 import { EditorScreen } from "./editor/EditorScreen";
 import { HomeScreen } from "./home/HomeScreen";
 import { useDocumentState, useEditor, useSettings, useT } from "./hooks";
+import { McpActivity } from "./mcp/McpActivity";
+import { McpApproval } from "./mcp/McpApproval";
 import { Notices } from "./Notices";
 import { Presentation } from "./present/Presentation";
 import { RecoveryDialog } from "./RecoveryDialog";
@@ -52,6 +54,8 @@ export function App() {
       <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
       <UnsavedDialog />
       <RecoveryDialog />
+      <McpApproval />
+      <McpActivity />
       <Notices />
     </Tooltip.Provider>
   );

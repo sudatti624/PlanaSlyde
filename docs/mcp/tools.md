@@ -1,0 +1,34 @@
+# ツールの一覧
+
+説明は AI アプリに渡しているものと同じです。入力と出力の正確なスキーマは、接続したアプリの `tools/list` で取得できます。
+
+| ツール | 権限 | 説明 |
+| --- | --- | --- |
+| `get_project` | 読み取り | Overview of the open presentation: size, slides in list order, what the user has selected. Call this first. |
+| `get_slide` | 読み取り | All objects of one slide with position, text and style. Later objects lie on top. |
+| `get_slide_preview` | プレビュー | A picture of the slide exactly as it is presented. Use it to judge the design after editing. |
+| `check_slides` | 読み取り | Finds text that leaves the slide, overlapping texts, weak contrast, tiny text, unreachable slides and endless loops. Checks everything when slideIds is missing. |
+| `create_project` | 新規作成と保存 | Closes the open presentation and starts an empty one with a single slide. Refused while there are unsaved changes. |
+| `save_project` | 新規作成と保存 | Overwrites the file the presentation was opened from. A new presentation has to be saved by the user once. |
+| `add_slides` | スライド | Adds slides with their objects, in order, after the given slide or at the end. They are also inserted into the playback flow. Returns the slide ids. |
+| `update_slide` | スライド | Changes the name, the background or the position in the slide list (index from 0). |
+| `duplicate_slide` | スライド | Copies a slide and puts the copy after it. |
+| `delete_slides` | スライドの削除 | Deletes slides and reconnects the flow around them. At least one slide has to remain. |
+| `add_objects` | オブジェクト | Adds texts and shapes on top of a slide, in order. Returns the object ids. |
+| `add_image` | 画像の追加 | Adds a PNG, JPEG or WebP picture given as base64. Without height, the proportions are kept. |
+| `update_objects` | オブジェクト | Changes objects of one slide. Only the given properties change; style is merged. |
+| `arrange_objects` | オブジェクト | Aligns objects to each other (a single one to the slide), spaces three or more evenly, or changes the stacking order. |
+| `delete_objects` | オブジェクトの削除 | Deletes objects of one slide. |
+| `get_flow` | 読み取り | Positions of the slides on the flow canvas and the connections between them, with their transitions. Playback follows the default connections from the start slide. |
+| `update_flow` | フロー | Sets the start slide, the background seen while the camera moves, or positions of slides. With arrange, all slides are laid out automatically. Slides far apart make longer camera flights. |
+| `connect_slides` | フロー | Connects slides for playback. Several connections from one slide are branches the presenter can choose from; one of them is the default. Existing connections are updated. allowLoop marks an intended loop. |
+| `disconnect_slides` | フロー | Removes connections. The slides stay. |
+| `set_transitions` | フロー | Changes the transition of connections, or of all when connectionIds is missing. camera flies across the canvas (lift: how far it pulls back, tilt: roll in degrees), push and wipe use direction. Duration in milliseconds, easing as cubic Bezier control points. |
+| `history` | オブジェクト | Undoes or redoes the last change, but only if it was made by an AI application. Changes of the user are never touched. |
+| `transaction` | オブジェクト | begin groups the following changes into one undo step, commit ends the group, rollback undoes it. Changes stay visible to the user while the transaction runs. |
+
+## 共通の決まり
+
+- 失敗したときは `isError` と、理由と次にすべきことを書いた文章を返します。失敗した呼び出しは文書を変えません。
+- 変更のツールは、文書の版(`revision`)を返します。
+- トランザクションの外では、1 回の呼び出しが 1 回の「元に戻す」になります。

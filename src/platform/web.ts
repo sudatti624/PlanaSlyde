@@ -5,6 +5,7 @@ const unavailable = () => Promise.reject(new PlatformError("unknown", "File acce
 /** Used when the UI runs in a browser for development and UI tests. */
 export const webPlatform: Platform = {
   hasFiles: false,
+  mcp: null,
   launchFile: () => Promise.resolve(null),
   pickProject: () => Promise.resolve(null),
   pickSavePath: () => Promise.resolve(null),

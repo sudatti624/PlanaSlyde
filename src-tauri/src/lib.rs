@@ -2,6 +2,7 @@ mod access;
 mod commands;
 mod container;
 mod error;
+mod mcp;
 mod recovery;
 
 use std::path::PathBuf;
@@ -30,6 +31,10 @@ pub fn run() {
             app.manage(RecoveryState(
                 Recovery::start(app.path().app_data_dir()?.join("recovery")).ok(),
             ));
+            app.manage(mcp::Mcp::new(
+                app.path().app_data_dir()?.join("mcp.json"),
+                app.handle().clone(),
+            ));
             app.manage(LaunchFile(launch.map(|p| p.to_string_lossy().into_owned())));
             Ok(())
         })
@@ -48,6 +53,15 @@ pub fn run() {
             commands::find_recovery,
             commands::read_recovery,
             commands::discard_recovery,
+            mcp::mcp_status,
+            mcp::mcp_ready,
+            mcp::mcp_configure,
+            mcp::mcp_add_client,
+            mcp::mcp_rotate_token,
+            mcp::mcp_remove_client,
+            mcp::mcp_set_permissions,
+            mcp::mcp_reply,
+            mcp::mcp_test,
         ])
         .run(tauri::generate_context!())
         .expect("failed to start PlanaSlyde");

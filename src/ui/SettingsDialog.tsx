@@ -1,9 +1,11 @@
 import { Switch } from "radix-ui";
 import { updateSettings, type Theme } from "@/editor/settings";
 import type { Language } from "@/i18n/messages";
+import { platform } from "@/platform";
 import { useState } from "react";
 import { AboutDialog } from "./AboutDialog";
 import { useSettings, useT } from "./hooks";
+import { McpDialog } from "./mcp/McpDialog";
 import { Button } from "./primitives/Button";
 import { Row, Segmented } from "./primitives/Fields";
 import { Modal } from "./primitives/Modal";
@@ -12,6 +14,8 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
   const t = useT();
   const settings = useSettings((s) => s);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [mcpOpen, setMcpOpen] = useState(false);
+  if (mcpOpen) return <McpDialog open={open} onOpenChange={(next) => (next ? undefined : setMcpOpen(false))} />;
   if (aboutOpen) return <AboutDialog open={open} onOpenChange={(next) => (next ? undefined : setAboutOpen(false))} />;
   return (
     <Modal open={open} onOpenChange={onOpenChange} title={t("settings")}>
@@ -45,6 +49,15 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             <Switch.Thumb className="block size-5 rounded-full bg-white shadow transition-transform data-[state=checked]:translate-x-4" />
           </Switch.Root>
         </label>
+        {platform.mcp && (
+          <div className="flex items-center justify-between gap-4 border-t border-line pt-4">
+            <span>
+              {t("mcp")}
+              <span className="block text-xs text-ink-soft">{t("mcpHint")}</span>
+            </span>
+            <Button variant="soft" onClick={() => setMcpOpen(true)}>{t("mcpOpen")}</Button>
+          </div>
+        )}
       </div>
       <div className="mt-6 flex justify-between">
         <Button className="-ml-3.5" onClick={() => setAboutOpen(true)}>{t("about")}</Button>
