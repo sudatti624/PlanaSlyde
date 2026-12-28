@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { cloneNodes } from "@/engine/commands";
-import { createText } from "@/engine/factory";
+import { createText, fitTextBox } from "@/engine/factory";
 import { boundsOf, unionBounds, type Point } from "@/engine/geometry";
 import { documentMetaSchema, slideSchema, type AssetInfo, type SceneNode } from "@/engine/model";
 import { addNodes, deleteSelection, insertImages } from "./actions";
@@ -85,7 +85,7 @@ function pasteText(content: string, at?: Point): void {
   const text = content.slice(0, 20_000);
   if (!doc || !text.trim()) return;
   const { width, height } = doc.slideSize;
-  const node: SceneNode = createText(t("text"), text, { x: at?.x ?? width * 0.2, y: at?.y ?? height * 0.35, width: width * 0.6, height: 0 });
+  const node: SceneNode = createText(t("text"), text, { y: at?.y ?? height * 0.35, height: 0, ...fitTextBox(at?.x ?? width * 0.2, width * 0.6, width) });
   addNodes([node], "paste");
 }
 

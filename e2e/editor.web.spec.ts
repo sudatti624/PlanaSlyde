@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { on } from "./canvas";
 
 const canvas = (page: Page) => page.getByTestId("canvas");
 
@@ -17,10 +18,11 @@ async function openEditor(page: Page, template = "白紙") {
 }
 
 async function drag(page: Page, from: [number, number], to: [number, number]) {
-  await page.mouse.move(...from);
+  const [start, end] = [await on(page, ...from), await on(page, ...to)];
+  await page.mouse.move(...start);
   await page.mouse.down();
-  await page.mouse.move((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, { steps: 4 });
-  await page.mouse.move(...to, { steps: 4 });
+  await page.mouse.move((start[0] + end[0]) / 2, (start[1] + end[1]) / 2, { steps: 4 });
+  await page.mouse.move(...end, { steps: 4 });
   await page.mouse.up();
 }
 
@@ -52,24 +54,24 @@ test("home screen", async ({ page }) => {
 test("draws, moves, resizes and rotates with undo", async ({ page }) => {
   await openEditor(page);
   await page.getByRole("tab", { name: "レイヤー" }).click();
-  await page.getByRole("tab", { name: "レイアウト" }).click();
-  await drawShape(page, "r", [500, 300], [700, 400]);
+  await page.getByRole("button", { name: "書式", exact: true }).click();
+  await drawShape(page, "r", [506, 208], [979, 445]);
   await expect(layers(page)).toHaveCount(1);
   const x = Number(await field(page, "X").inputValue());
   const width = Number(await field(page, "幅").inputValue());
 
-  await drag(page, [600, 350], [640, 385]);
+  await drag(page, [742, 326], [837, 409]);
   expect(Number(await field(page, "X").inputValue())).toBeGreaterThan(x);
   await page.keyboard.press("Control+z");
   await expect(field(page, "X")).toHaveValue(String(x));
 
-  await drag(page, [700, 400], [760, 440]);
+  await drag(page, [979, 445], [1121, 539]);
   expect(Number(await field(page, "幅").inputValue())).toBeGreaterThan(width);
   await field(page, "回転").fill("30");
   await page.keyboard.press("Enter");
   await expect(field(page, "回転")).toHaveValue("30");
 
-  await page.mouse.click(400, 600);
+  await page.mouse.click(...(await on(page, 270, 917)));
   await page.keyboard.press("Control+a");
   await page.keyboard.press("Control+d");
   await expect(layers(page)).toHaveCount(2);
@@ -83,12 +85,12 @@ test("draws, moves, resizes and rotates with undo", async ({ page }) => {
 
 test("Escape cancels a drag", async ({ page }) => {
   await openEditor(page);
-  await page.getByRole("tab", { name: "レイアウト" }).click();
-  await drawShape(page, "o", [500, 300], [650, 450]);
+  await page.getByRole("button", { name: "書式", exact: true }).click();
+  await drawShape(page, "o", [506, 208], [861, 563]);
   const x = await field(page, "X").inputValue();
-  await page.mouse.move(575, 375);
+  await page.mouse.move(...(await on(page, 683, 385)));
   await page.mouse.down();
-  await page.mouse.move(700, 400, { steps: 5 });
+  await page.mouse.move(...(await on(page, 979, 445)), { steps: 5 });
   await page.keyboard.press("Escape");
   await page.mouse.up();
   await expect(field(page, "X")).toHaveValue(x);
@@ -98,7 +100,7 @@ test("edits Japanese text as one undo step", async ({ page }) => {
   await openEditor(page);
   await page.getByRole("tab", { name: "レイヤー" }).click();
   await page.keyboard.press("t");
-  await drag(page, [420, 260], [760, 300]);
+  await drag(page, [317, 114], [1121, 208]);
   const editor = page.getByRole("textbox", { name: "テキスト" });
   await expect(editor).toBeFocused();
   await page.keyboard.insertText("「日本語」の禁則処理、そしてPlanaSlydeという長い文章の折り返しを確認します。");
@@ -106,7 +108,7 @@ test("edits Japanese text as one undo step", async ({ page }) => {
   await expect(editor).toHaveCount(0);
   await expect(layers(page)).toHaveText([/日本語/]);
 
-  await page.mouse.dblclick(480, 275);
+  await page.mouse.dblclick(...(await on(page, 459, 149)));
   await expect(editor).toBeFocused();
   await page.keyboard.insertText("変更後");
   await page.keyboard.press("Escape");
@@ -119,9 +121,9 @@ test("edits Japanese text as one undo step", async ({ page }) => {
 
 test("wraps the same way while editing and on the canvas", async ({ page }) => {
   await openEditor(page);
-  await page.getByRole("tab", { name: "レイアウト" }).click();
+  await page.getByRole("button", { name: "書式", exact: true }).click();
   await page.keyboard.press("t");
-  await drag(page, [420, 260], [610, 300]);
+  await drag(page, [317, 114], [766, 208]);
   const editor = page.getByRole("textbox", { name: "テキスト" });
   const samples = [
     "「日本語」の禁則処理、そしてPlanaSlydeという長い文章の折り返しを確認します。",
@@ -148,7 +150,7 @@ test("composes text through an input method", async ({ page }) => {
   await openEditor(page);
   await page.getByRole("tab", { name: "レイヤー" }).click();
   await page.keyboard.press("t");
-  await page.mouse.click(500, 300);
+  await page.mouse.click(...(await on(page, 506, 208)));
   await expect(page.getByRole("textbox", { name: "テキスト" })).toBeFocused();
   const cdp = await page.context().newCDPSession(page);
   for (const text of ["に", "にほ", "にほんご"]) await cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
@@ -156,7 +158,7 @@ test("composes text through an input method", async ({ page }) => {
   await cdp.send("Input.imeSetComposition", { text: "日本語", selectionStart: 3, selectionEnd: 3 });
   await cdp.send("Input.insertText", { text: "日本語" });
   await expect(page.getByRole("textbox", { name: "テキスト" })).toHaveValue("日本語");
-  await page.mouse.click(400, 600);
+  await page.mouse.click(...(await on(page, 270, 917)));
   await expect(layers(page)).toHaveText(["日本語"]);
 });
 
@@ -200,7 +202,7 @@ test("imports images by content and rejects others", async ({ page }) => {
 test("copies between slides", async ({ page }) => {
   await openEditor(page);
   await page.getByRole("tab", { name: "レイヤー" }).click();
-  await drawShape(page, "r", [500, 300], [700, 400]);
+  await drawShape(page, "r", [506, 208], [979, 445]);
   await page.keyboard.press("Control+c");
   await page.getByRole("tab", { name: "スライド" }).click();
   await page.getByRole("button", { name: "スライドを追加" }).click();
@@ -212,7 +214,7 @@ test("copies between slides", async ({ page }) => {
 
 test("asks before discarding changes", async ({ page }) => {
   await openEditor(page);
-  await drawShape(page, "r", [500, 300], [700, 400]);
+  await drawShape(page, "r", [506, 208], [979, 445]);
   await page.getByRole("button", { name: "メニュー" }).click();
   await page.getByRole("menuitem", { name: "ホームへ戻る" }).click();
   await page.getByRole("button", { name: "キャンセル" }).click();
@@ -225,7 +227,7 @@ test("asks before discarding changes", async ({ page }) => {
 
 test("draws nothing while idle", async ({ page }) => {
   await openEditor(page);
-  await drawShape(page, "r", [500, 300], [700, 400]);
+  await drawShape(page, "r", [506, 208], [979, 445]);
   await page.waitForTimeout(500);
   const frames = () => page.evaluate(() => (window as unknown as { __planaRenderer: { frames: number } }).__planaRenderer.frames);
   const before = await frames();
@@ -254,7 +256,8 @@ test("works in English without background effects", async ({ page }) => {
   await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
   await page.screenshot({ path: "test-results/settings-en.png" });
   await page.getByRole("button", { name: "Close" }).click();
-  await page.mouse.click(480, 480);
+  await page.mouse.click(...(await on(page, 459, 634)));
+  await page.getByRole("button", { name: "Format", exact: true }).click();
   await page.getByRole("button", { name: "Advanced" }).first().click();
   await expect(page.getByRole("region", { name: "Text" })).toBeVisible();
   await page.waitForTimeout(300);
@@ -263,19 +266,20 @@ test("works in English without background effects", async ({ page }) => {
 
 test("looks right with a filled slide", async ({ page }) => {
   await openEditor(page, "パステル");
-  await drawShape(page, "r", [420, 260], [640, 400]);
+  await drawShape(page, "r", [317, 114], [837, 445]);
+  await page.getByRole("button", { name: "書式", exact: true }).click();
   await page.getByRole("button", { name: "#8068F5 – #FF5798" }).click();
-  await drawShape(page, "o", [560, 340], [700, 480]);
+  await drawShape(page, "o", [648, 303], [979, 634]);
   await page.getByRole("button", { name: "詳細設定" }).first().click();
   await page.keyboard.press("t");
-  await drag(page, [420, 620], [900, 640]);
+  await drag(page, [317, 965], [1452, 1012]);
   await page.keyboard.insertText("プレゼンテーションを、もっと自由に。");
   await page.screenshot({ path: "test-results/editing.png" });
   await page.keyboard.press("Escape");
   await page.screenshot({ path: "test-results/text.png" });
   await page.getByRole("button", { name: "スライドを追加" }).click();
   await page.getByRole("button", { name: "スライド 1 (1/2)" }).click();
-  await page.mouse.click(600, 300);
+  await page.mouse.click(...(await on(page, 742, 208)));
   await page.waitForTimeout(400);
   await page.screenshot({ path: "test-results/editor.png" });
   await page.getByRole("button", { name: "設定", exact: true }).click();

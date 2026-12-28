@@ -31,7 +31,7 @@ async function openFlow(page: Page, count: number) {
   await expect(page.getByRole("button", { name: "スライド 1 (1/1)" }).locator("canvas")).toBeVisible();
   for (let i = 1; i < count; i++) await page.getByRole("button", { name: "スライドを追加", exact: true }).click();
   await page.getByRole("button", { name: "フロー", exact: true }).click();
-  await expect(page.getByRole("tab", { name: "フロー" })).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "つながり" })).toBeVisible();
 }
 
 async function drag(page: Page, from: [number, number], to: [number, number]) {
@@ -63,7 +63,7 @@ test("connects slides, adds one by dragging and deletes connections", async ({ p
 
   // A second way out of the first slide.
   await drag(page, await at(page, 0, 1, 0.5), await at(page, 2, 0.5, 0.5));
-  const makeDefault = page.getByRole("tabpanel", { name: "フロー" }).getByRole("button", { name: "既定の経路にする" });
+  const makeDefault = page.getByRole("complementary", { name: "つながり" }).getByRole("button", { name: "既定の経路にする" });
   await expect(makeDefault).toBeVisible();
   await makeDefault.click();
   await expect(page.getByText("「次へ」で進む既定の経路です")).toBeVisible();
@@ -94,7 +94,7 @@ test("moves slides, undoes it and warns about unreachable slides", async ({ page
   await page.screenshot({ path: "test-results/flow.png" });
   await page.getByRole("button", { name: "自動で整列" }).click();
   await page.keyboard.press("f");
-  await expect(page.getByRole("tab", { name: "デザイン" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "書式", exact: true })).toBeVisible();
 });
 
 test("moves the view by dragging and zooms with the wheel", async ({ page }) => {
@@ -164,7 +164,7 @@ test("presents with a camera flight, goes back and ends", async ({ page }) => {
   await expect(page.getByText("発表は終わりです")).toBeVisible();
   await page.keyboard.press("Space");
   await expect(stage(page)).toHaveCount(0);
-  await expect(page.getByRole("tab", { name: "フロー" })).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "つながり" })).toBeVisible();
 });
 
 for (const name of ["フェード", "スライド", "ワイプ", "ズーム", "カメラ移動"]) {
@@ -180,6 +180,6 @@ for (const name of ["フェード", "スライド", "ワイプ", "ズーム", "�
     await page.getByRole("button", { name: "プレビュー" }).click();
     await expect.poll(moved).toBe(true);
     await expect(stage(page)).toHaveCount(0);
-    await expect(page.getByRole("tab", { name: "フロー" })).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "つながり" })).toBeVisible();
   });
 }

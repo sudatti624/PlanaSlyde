@@ -30,7 +30,7 @@ const watchPreview = async (page: Page) => {
 async function open(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: "パステル" }).click();
-  await page.getByRole("tab", { name: "動き" }).click();
+  await page.getByRole("button", { name: "動き", exact: true }).click();
   await expect(page.getByText("オブジェクトを選ぶと、動きを付けられます。")).toBeVisible();
 }
 /** Selects by the layer list, which does not depend on positions. */

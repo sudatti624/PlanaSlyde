@@ -1,4 +1,3 @@
-import { AlignCenter, AlignLeft, AlignRight } from "lucide-react";
 import { updateBackground, updatePattern, updateSelection } from "@/editor/actions";
 import { PATTERN_TYPES, type CornerRadii, type ImageNode, type Paint, type SceneNode, type ShapeNode, type Slide, type SlidePattern, type TextNode, type TextStyle } from "@/engine/model";
 import type { MessageKey } from "@/i18n/messages";
@@ -39,20 +38,9 @@ function TextSection({ node }: { node: TextNode }) {
           </button>
         ))}
       </div>
-      <SliderRow label={t("fontSize")} value={style.fontSize} min={8} max={240} onChange={(fontSize) => setText({ fontSize: Math.min(2000, fontSize) }, "size")} />
-      <SliderRow label={t("fontWeight")} value={style.fontWeight} min={100} max={900} step={100} onChange={(v) => setText({ fontWeight: Math.min(900, Math.round(v)) }, "weight")} />
-      <ColorRow label={t("color")} value={style.color} onChange={(color) => setText({ color }, "color")} />
-      <Segmented<TextStyle["align"]>
-        label={t("arrange")}
-        value={style.align}
-        onChange={(align) => setText({ align })}
-        options={[
-          { value: "left", label: <AlignLeft aria-hidden />, title: t("alignLeft") },
-          { value: "center", label: <AlignCenter aria-hidden />, title: t("alignCenter") },
-          { value: "right", label: <AlignRight aria-hidden />, title: t("alignRight") },
-        ]}
-      />
       <Advanced>
+        <SliderRow label={t("fontWeight")} value={style.fontWeight} min={100} max={900} step={100} onChange={(v) => setText({ fontWeight: Math.min(900, Math.round(v)) }, "weight")} />
+        <ColorRow label={t("color")} value={style.color} onChange={(color) => setText({ color }, "color")} />
         <SliderRow label={t("lineHeight")} value={style.lineHeight} min={0.8} max={3} step={0.05} onChange={(v) => setText({ lineHeight: Math.min(5, v) }, "line")} />
         <SliderRow label={t("letterSpacing")} value={style.letterSpacing} min={-20} max={60} step={0.5} onChange={(v) => setText({ letterSpacing: Math.min(500, v) }, "letter")} />
       </Advanced>

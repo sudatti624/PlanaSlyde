@@ -1,57 +1,104 @@
-import { ChevronUp, Image } from "lucide-react";
-import { DropdownMenu } from "radix-ui";
-import { useRef, useState } from "react";
-import { insertImages } from "@/editor/actions";
+import {
+  AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround, AlignLeft, AlignRight,
+  AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Baseline, Bold, ChevronDown,
+  Group, Image, Layers2, Minus, MousePointer2, PaintBucket, Plus, Redo2, SlidersHorizontal, Sparkles, Type, Undo2, Ungroup, Waypoints, type LucideIcon,
+} from "lucide-react";
+import { DropdownMenu, Popover } from "radix-ui";
+import { useRef } from "react";
+import { addSlide, alignSelection, distributeSelection, groupSelection, insertImages, restackSelection, ungroupSelection, updateSelection } from "@/editor/actions";
+import { redoChange, sealHistory, undoChange } from "@/editor/documentStore";
 import { editorStore, type Tool } from "@/editor/editorStore";
+import { updateSettings, type RightTab } from "@/editor/settings";
 import { shortcutOf } from "@/editor/shortcuts";
-import { IMAGE_MIME_TYPES, SHAPE_KINDS, type ShapeKind } from "@/engine/model";
-import { useEditor, useT } from "../hooks";
+import type { Alignment, StackMove } from "@/engine/commands";
+import { canGroup, canUngroup, selectionUnits } from "@/engine/groups";
+import { IMAGE_MIME_TYPES, SHAPE_KINDS, type SceneNode, type ShapeKind, type TextNode } from "@/engine/model";
+import type { MessageKey } from "@/i18n/messages";
+import { useDocumentState, useEditor, useSelectedNodes, useSettings, useSlide, useT } from "../hooks";
 import { Button, IconButton } from "../primitives/Button";
-import { menuContent, menuItem, menuShortcut } from "../primitives/menu";
-import { BASIC_TOOLS, SHAPE_TOOLS } from "./tools";
+import { NumberInput } from "../primitives/Fields";
+import { menuContent, menuItem, menuSeparator, menuShortcut } from "../primitives/menu";
+import { Tip } from "../primitives/Tip";
+import { SHAPE_TOOLS } from "./tools";
+
+const SIZES = [12, 16, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 80, 96, 112, 128, 144, 160, 192, 224, 256, 320, 400, 500, 640, 800, 1000, 1400, 2000];
+const COLORS = ["#202020", "#625D72", "#FFFFFF", "#DDD2FA", "#BCEBFA", "#E7BCF7", "#8068F5", "#3B2F66", "#FF5798", "#FFDE45", "#2BB3A3", "#2F6FED"];
+const ALIGNMENTS: [Alignment, LucideIcon, MessageKey][] = [
+  ["left", AlignStartVertical, "alignLeft"],
+  ["center", AlignCenterVertical, "alignCenter"],
+  ["right", AlignEndVertical, "alignRight"],
+  ["top", AlignStartHorizontal, "alignTop"],
+  ["middle", AlignCenterHorizontal, "alignMiddle"],
+  ["bottom", AlignEndHorizontal, "alignBottom"],
+];
+const ORDER: [StackMove, LucideIcon, MessageKey, string][] = [
+  ["front", ArrowUpToLine, "toFront", "Ctrl+Shift+]"],
+  ["forward", ArrowUp, "forward", "Ctrl+]"],
+  ["backward", ArrowDown, "backward", "Ctrl+["],
+  ["back", ArrowDownToLine, "toBack", "Ctrl+Shift+["],
+];
 
 const setTool = (tool: Tool) => editorStore.setState({ tool });
 const isShape = (tool: Tool): tool is ShapeKind => (SHAPE_KINDS as readonly string[]).includes(tool);
 
-export function ToolBar() {
+const styleText = (style: Partial<TextNode["style"]>, key?: string) =>
+  updateSelection("hStyle", (n) => (n.type === "text" ? { ...n, style: { ...n.style, ...style } } : n), key);
+const resizeText = (up: boolean) =>
+  updateSelection("hStyle", (n) => {
+    if (n.type !== "text") return n;
+    const { fontSize } = n.style;
+    const next = up ? SIZES.find((s) => s > fontSize + 0.01) : SIZES.findLast((s) => s < fontSize - 0.01);
+    return next === undefined ? n : { ...n, style: { ...n.style, fontSize: next } };
+  });
+
+function colorOf(n: SceneNode): string | null {
+  if (n.type === "text") return n.style.color;
+  if (n.type === "image") return null;
+  if (n.shape === "line") return n.stroke?.color ?? null;
+  return n.fill?.type === "solid" ? n.fill.color : (n.fill?.stops[0]?.color ?? "#FFFFFF");
+}
+const setColor = (color: string) =>
+  updateSelection("hStyle", (n) => {
+    if (n.type === "text") return { ...n, style: { ...n.style, color } };
+    if (n.type === "image") return n;
+    if (n.shape === "line") return { ...n, stroke: { opacity: 1, width: 6, ...n.stroke, color } };
+    return { ...n, fill: { type: "solid", color, opacity: n.fill?.opacity ?? 1 } };
+  }, "bar-color");
+
+const Divider = () => <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-line" />;
+/** Names next to the icons, as long as the window has room for them. */
+const wide = "max-[1240px]:hidden";
+
+function Insert() {
   const t = useT();
   const tool = useEditor((s) => s.tool);
-  const flow = useEditor((s) => s.view === "flow");
-  const [lastShape, setLastShape] = useState<ShapeKind>("rectangle");
-  const fileInput = useRef<HTMLInputElement>(null);
-  const shape = isShape(tool) ? tool : lastShape;
-  const chooseShape = (kind: ShapeKind) => {
-    setLastShape(kind);
-    setTool(kind);
-  };
+  const files = useRef<HTMLInputElement>(null);
+  const shape = isShape(tool) ? tool : null;
+  const ShapeIcon = SHAPE_TOOLS[shape ?? "rectangle"].icon;
   return (
-    <div role="toolbar" className="glass pointer-events-auto flex items-center gap-1 rounded-[18px] p-1.5">
-      {BASIC_TOOLS.filter((b) => !flow || b.tool === "select" || b.tool === "hand").map((b) => (
-        <IconButton key={b.tool} side="top" icon={b.icon} label={t(b.label)} shortcut={shortcutOf(b.tool)} active={tool === b.tool} onClick={() => setTool(b.tool)} />
-      ))}
-      {!flow && <><div className="flex items-center">
-        <IconButton side="top" icon={SHAPE_TOOLS[shape].icon} label={t(SHAPE_TOOLS[shape].label)} shortcut={shortcutOf(shape)} active={isShape(tool)} onClick={() => chooseShape(shape)} />
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger asChild>
-            <Button size="small" className="h-9 w-7" aria-label={t("toolShape")}><ChevronUp className="!size-4" aria-hidden /></Button>
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Portal>
-            <DropdownMenu.Content side="top" sideOffset={12} className={menuContent} onCloseAutoFocus={(e) => e.preventDefault()}>
-              {SHAPE_KINDS.map((kind) => {
-                const { icon: Icon, label } = SHAPE_TOOLS[kind];
-                return (
-                  <DropdownMenu.Item key={kind} className={menuItem} onSelect={() => chooseShape(kind)}>
-                    <Icon aria-hidden />{t(label)}<span className={menuShortcut}>{shortcutOf(kind)}</span>
-                  </DropdownMenu.Item>
-                );
-              })}
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
-        </DropdownMenu.Root>
-      </div>
-      <IconButton side="top" icon={Image} label={t("toolImage")} onClick={() => fileInput.current?.click()} />
+    <>
+      <IconButton icon={MousePointer2} label={t("toolSelect")} shortcut={shortcutOf("select")} active={tool === "select"} onClick={() => setTool("select")} />
+      <Tip label={t("toolText")} shortcut={shortcutOf("text")}>
+        <Button className="px-2.5" aria-label={t("toolText")} aria-pressed={tool === "text"} data-active={tool === "text"} onClick={() => setTool("text")}><Type aria-hidden /><span className={wide}>{t("toolText")}</span></Button>
+      </Tip>
+      <Tip label={t("toolImage")}>
+        <Button className="px-2.5" aria-label={t("toolImage")} onClick={() => files.current?.click()}><Image aria-hidden /><span className={wide}>{t("toolImage")}</span></Button>
+      </Tip>
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger asChild>
+          <Button className="gap-1.5 px-2.5" aria-label={t("toolShape")} title={t("toolShape")} data-active={shape !== null}><ShapeIcon aria-hidden /><span className={wide}>{t("toolShape")}</span><ChevronDown className="!size-3.5 text-ink-soft" aria-hidden /></Button>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content align="start" sideOffset={6} className={menuContent} onCloseAutoFocus={(e) => e.preventDefault()}>
+            {SHAPE_KINDS.map((kind) => {
+              const { icon: Icon, label } = SHAPE_TOOLS[kind];
+              return <DropdownMenu.Item key={kind} className={menuItem} onSelect={() => setTool(kind)}><Icon aria-hidden />{t(label)}<span className={menuShortcut}>{shortcutOf(kind)}</span></DropdownMenu.Item>;
+            })}
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
       <input
-        ref={fileInput}
+        ref={files}
         type="file"
         multiple
         hidden
@@ -60,7 +107,130 @@ export function ToolBar() {
           void insertImages([...(e.target.files ?? [])]);
           e.target.value = "";
         }}
-      /></>}
+      />
+    </>
+  );
+}
+
+function ColorButton({ color, icon: Icon }: { color: string; icon: LucideIcon }) {
+  const t = useT();
+  return (
+    <Popover.Root onOpenChange={sealHistory}>
+      <Popover.Trigger asChild>
+        <Button size="icon" className="flex-col gap-0.5" aria-label={t("color")} title={t("color")}>
+          <Icon aria-hidden className="!size-4" />
+          <span aria-hidden className="h-1 w-5 rounded-full outline outline-line" style={{ background: color }} />
+        </Button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content sideOffset={6} className={`${menuContent} p-3`} onCloseAutoFocus={(e) => e.preventDefault()}>
+          <div className="grid grid-cols-6 gap-2">
+            {COLORS.map((c) => (
+              <Popover.Close key={c} aria-label={c} aria-pressed={c === color} onClick={() => setColor(c)}
+                className="size-8 rounded-full border border-line transition-transform hover:scale-110 aria-pressed:ring-2 aria-pressed:ring-selection aria-pressed:ring-offset-2" style={{ background: c }} />
+            ))}
+          </div>
+          <label className="relative mt-3 flex h-9 items-center justify-center rounded-control bg-field transition-colors hover:bg-hover">
+            {t("customColor")}
+            <input type="color" aria-label={t("customColor")} value={color.toLowerCase()} onChange={(e) => setColor(e.target.value.toUpperCase())} className="absolute inset-0 size-full cursor-pointer opacity-0" />
+          </label>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+function ArrangeMenu({ ids }: { ids: string[] }) {
+  const t = useT();
+  const slide = useSlide();
+  if (!slide) return null;
+  const grid = "grid size-9 place-items-center rounded-control outline-none data-[highlighted]:bg-hover [&_svg]:size-[17px] [&_svg]:stroke-[1.75]";
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <Button className="gap-1.5 px-2.5" aria-label={t("arrangeMenu")} title={t("arrangeMenu")}><Layers2 aria-hidden /><span className={wide}>{t("arrangeMenu")}</span><ChevronDown className="!size-3.5 text-ink-soft" aria-hidden /></Button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content align="start" sideOffset={6} className={menuContent}>
+          <DropdownMenu.Label className="px-2.5 pt-1 pb-0.5 text-xs text-ink-soft">{t("arrange")}</DropdownMenu.Label>
+          <div className="grid grid-cols-6">
+            {ALIGNMENTS.map(([id, Icon, label]) => <DropdownMenu.Item key={id} className={grid} aria-label={t(label)} title={t(label)} onSelect={() => alignSelection(id)}><Icon aria-hidden /></DropdownMenu.Item>)}
+          </div>
+          {selectionUnits(slide.nodes, ids).length > 2 && (
+            <>
+              <DropdownMenu.Item className={menuItem} onSelect={() => distributeSelection("x")}><AlignHorizontalSpaceAround aria-hidden />{t("distributeX")}</DropdownMenu.Item>
+              <DropdownMenu.Item className={menuItem} onSelect={() => distributeSelection("y")}><AlignVerticalSpaceAround aria-hidden />{t("distributeY")}</DropdownMenu.Item>
+            </>
+          )}
+          <DropdownMenu.Separator className={menuSeparator} />
+          {ORDER.map(([id, Icon, label, keys]) => <DropdownMenu.Item key={id} className={menuItem} onSelect={() => restackSelection(id)}><Icon aria-hidden />{t(label)}<span className={menuShortcut}>{keys}</span></DropdownMenu.Item>)}
+          {(canGroup(slide.nodes, ids) || canUngroup(slide.nodes, ids)) && <DropdownMenu.Separator className={menuSeparator} />}
+          {canGroup(slide.nodes, ids) && <DropdownMenu.Item className={menuItem} onSelect={groupSelection}><Group aria-hidden />{t("group")}<span className={menuShortcut}>Ctrl+G</span></DropdownMenu.Item>}
+          {canUngroup(slide.nodes, ids) && <DropdownMenu.Item className={menuItem} onSelect={ungroupSelection}><Ungroup aria-hidden />{t("ungroup")}<span className={menuShortcut}>Ctrl+Shift+G</span></DropdownMenu.Item>}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
+/** What can be done with the selection. Always in the same place, so that the hand learns it. */
+function SelectionTools() {
+  const t = useT();
+  const nodes = useSelectedNodes();
+  if (nodes.length === 0)
+    return <Button className="px-2.5" onClick={() => updateSettings({ rightTab: "format", rightOpen: true })}>{t("background")}</Button>;
+  if (nodes.some((n) => n.locked)) return null;
+  const text = nodes.every((n) => n.type === "text") ? (nodes[0] as TextNode) : null;
+  const color = nodes.map(colorOf).find((c) => c !== null) ?? null;
+  const bold = text !== null && text.style.fontWeight >= 600;
+  return (
+    <div role="group" aria-label={t("selectionBar")} className="flex items-center gap-0.5">
+      {text && (
+        <>
+          <IconButton size="small" icon={Minus} label={t("fontSmaller")} onClick={() => resizeText(false)} />
+          <NumberInput label={t("fontSize")} value={text.style.fontSize} min={1} max={2000} className="w-14 flex-none [&_input]:px-1 [&_input]:text-center" onChange={(fontSize) => styleText({ fontSize }, "size")} />
+          <IconButton size="small" icon={Plus} label={t("fontLarger")} onClick={() => resizeText(true)} />
+          <IconButton icon={Bold} label={t("toggleBold")} active={bold} onClick={() => styleText({ fontWeight: bold ? 400 : 700 })} />
+        </>
+      )}
+      {color && <ColorButton color={color} icon={text ? Baseline : PaintBucket} />}
+      {text && (
+        <>
+          <IconButton icon={AlignLeft} label={t("alignLeft")} active={text.style.align === "left"} onClick={() => styleText({ align: "left" })} />
+          <IconButton icon={AlignCenter} label={t("alignCenter")} active={text.style.align === "center"} onClick={() => styleText({ align: "center" })} />
+          <IconButton icon={AlignRight} label={t("alignRight")} active={text.style.align === "right"} onClick={() => styleText({ align: "right" })} />
+        </>
+      )}
+      <ArrangeMenu ids={nodes.map((n) => n.id)} />
+    </div>
+  );
+}
+
+function PanelButton({ tab, icon: Icon, label }: { tab: RightTab; icon: LucideIcon; label: string }) {
+  const open = useSettings((s) => s.rightOpen && s.rightTab === tab);
+  return <Button className="px-2.5" aria-pressed={open} data-active={open} onClick={() => updateSettings({ rightOpen: !open, rightTab: tab })}><Icon aria-hidden />{label}</Button>;
+}
+
+/** The one row of tools. Exact settings open on the right only when asked for. */
+export function ToolBar() {
+  const t = useT();
+  const flow = useEditor((s) => s.view === "flow");
+  const flowOpen = useSettings((s) => s.flowOpen);
+  const undoLabel = useDocumentState((s) => s.history?.past.at(-1)?.label);
+  const redoLabel = useDocumentState((s) => s.history?.future[0]?.label);
+  const describe = (action: string, label: string | undefined) => (label ? `${action}: ${t(label as MessageKey)}` : action);
+  return (
+    <div role="toolbar" aria-label={t("tools")} className="flex h-12 shrink-0 items-center gap-0.5 rounded-[16px] border border-line bg-panel px-1.5">
+      <Tip label={t("addSlide")}><Button className="px-2.5" aria-label={t("addSlide")} onClick={addSlide}><Plus aria-hidden />{t("slide")}</Button></Tip>
+      <Divider />
+      <IconButton icon={Undo2} label={describe(t("undo"), undoLabel)} shortcut="Ctrl+Z" disabled={!undoLabel} onClick={undoChange} />
+      <IconButton icon={Redo2} label={describe(t("redo"), redoLabel)} shortcut="Ctrl+Shift+Z" disabled={!redoLabel} onClick={redoChange} />
+      {!flow && <><Divider /><Insert /><Divider /><SelectionTools /></>}
+      <div className="ml-auto flex items-center gap-0.5">
+        {flow
+          ? <Button className="px-2.5" aria-pressed={flowOpen} data-active={flowOpen} onClick={() => updateSettings({ flowOpen: !flowOpen })}><Waypoints aria-hidden />{t("connections")}</Button>
+          : <><PanelButton tab="format" icon={SlidersHorizontal} label={t("format")} /><PanelButton tab="motion" icon={Sparkles} label={t("motion")} /></>}
+      </div>
     </div>
   );
 }

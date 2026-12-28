@@ -1,6 +1,6 @@
 /** Pointer gestures on the canvas. Each one previews its effect and commits a single undo step. */
 import { addNodes, cloneNodes, updateNodes } from "@/engine/commands";
-import { createShape, createText } from "@/engine/factory";
+import { createShape, createText, fitTextBox } from "@/engine/factory";
 import type { Curve } from "@/engine/flowGeometry";
 import { boundsOf, centerOf, rectFromPoints, unionBounds, type Frame, type Point, type Rect } from "@/engine/geometry";
 import { nodesInRect } from "@/engine/hitTest";
@@ -191,8 +191,8 @@ export function createGesture(pressed: PointerInput, tool: Exclude<Tool, "select
     end(moved) {
       editorStore.setState({ tool: "select" });
       if (tool === "text") {
-        const width = moved && rect ? Math.max(40, rect.width) : 640;
-        startTextEditing(place({ x: rect && moved ? rect.x : pressed.world.x, y: rect && moved ? rect.y : pressed.world.y, width, height: 0 }), true);
+        const box = moved && rect ? { x: rect.x, y: rect.y, width: Math.max(40, rect.width) } : { y: pressed.world.y, ...fitTextBox(pressed.world.x, 640, size.width) };
+        startTextEditing(place({ ...box, height: 0 }), true);
         return;
       }
       if (!moved) {

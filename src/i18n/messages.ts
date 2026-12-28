@@ -48,7 +48,7 @@ const ja = {
   delete: "削除",
   moveUp: "上へ移動",
   moveDown: "下へ移動",
-  layersEmpty: "下のツールバーからオブジェクトを追加できます",
+  layersEmpty: "上のツールバーからオブジェクトを追加できます",
   show: "表示",
   hide: "非表示",
   lock: "ロック",
@@ -369,7 +369,6 @@ const ja = {
   fontLarger: "文字を大きく",
   toggleBold: "太字",
   customColor: "ほかの色",
-  animateSelection: "動きを付ける",
   dragToChange: "左右にドラッグして変更",
   cut: "切り取り",
   errClipboard: "クリップボードを読み取れませんでした。Ctrl+V で貼り付けてください。",
@@ -416,6 +415,10 @@ const ja = {
   patternDots: "ドットグリッド",
   patternGrid: "方眼",
   patternSpacing: "間隔",
+  format: "書式",
+  connections: "つながり",
+  arrangeMenu: "配置",
+  tools: "ツールバー",
 };
 
 export type MessageKey = keyof typeof ja;
@@ -470,7 +473,7 @@ const en: Record<MessageKey, string> = {
   delete: "Delete",
   moveUp: "Move up",
   moveDown: "Move down",
-  layersEmpty: "Add objects from the toolbar below",
+  layersEmpty: "Add objects from the toolbar above",
   show: "Show",
   hide: "Hide",
   lock: "Lock",
@@ -791,7 +794,6 @@ const en: Record<MessageKey, string> = {
   fontLarger: "Larger text",
   toggleBold: "Bold",
   customColor: "Other colour",
-  animateSelection: "Animate",
   dragToChange: "Drag sideways to change",
   cut: "Cut",
   errClipboard: "The clipboard could not be read. Paste with Ctrl+V instead.",
@@ -838,6 +840,10 @@ const en: Record<MessageKey, string> = {
   patternDots: "Dot grid",
   patternGrid: "Squares",
   patternSpacing: "Spacing",
+  format: "Format",
+  connections: "Connections",
+  arrangeMenu: "Arrange",
+  tools: "Toolbar",
 };
 
 export const MESSAGES = { ja, en };

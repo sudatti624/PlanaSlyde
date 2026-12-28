@@ -1,8 +1,8 @@
-import { Check, ChevronDown, FileOutput, FolderOpen, Home, PanelBottom, PanelLeft, PanelRight, Play, Redo2, Save, SaveAll, Settings, SkipForward, Undo2 } from "lucide-react";
+import { Check, ChevronDown, FileOutput, FolderOpen, Home, Play, Save, SaveAll, Settings, SkipForward } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useState } from "react";
 import { finishTextEditing, renameProject } from "@/editor/actions";
-import { hasUnsavedChanges, redoChange, undoChange } from "@/editor/documentStore";
+import { hasUnsavedChanges } from "@/editor/documentStore";
 import { editorStore, present, setView } from "@/editor/editorStore";
 import { goHome, openWithDialog, saveProject } from "@/editor/project";
 import { updateSettings } from "@/editor/settings";
@@ -58,11 +58,11 @@ function PresentButton() {
     present(slideId);
   };
   return (
-    <div className="mx-1.5 flex">
-      <Button variant="soft" className="rounded-r-none pr-2.5" title="F5" onClick={() => start(null)}><Play aria-hidden />{t("present")}</Button>
+    <div className="flex">
+      <Button variant="primary" className="rounded-r-none pr-2.5" title="F5" onClick={() => start(null)}><Play aria-hidden />{t("present")}</Button>
       <DropdownMenu.Root>
         <DropdownMenu.Trigger asChild>
-          <Button variant="soft" className="w-8 rounded-l-none border-l border-line px-0" aria-label={t("presentOptions")}><ChevronDown className="!size-3.5" aria-hidden /></Button>
+          <Button variant="primary" className="w-8 rounded-l-none border-l border-canvas/25 px-0" aria-label={t("presentOptions")}><ChevronDown className="!size-3.5" aria-hidden /></Button>
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content align="end" sideOffset={6} className={menuContent}>
@@ -86,7 +86,7 @@ function ProjectName() {
   const shown = draft ?? title;
   return (
     // The hidden copy gives the field the width of its text.
-    <span className="inline-grid max-w-80 items-center rounded-control transition-colors hover:bg-hover">
+    <span className="inline-grid min-w-0 max-w-80 items-center rounded-control transition-colors hover:bg-hover">
       <span className="invisible col-start-1 row-start-1 truncate px-2.5 font-semibold whitespace-pre">{shown || " "}</span>
       <input
         aria-label={t("projectName")}
@@ -116,42 +116,30 @@ function SaveState() {
   const stored = useDocumentState((s) => s.path !== null);
   if (!platform.hasFiles || (!unsaved && !saving && !stored)) return null;
   return (
-    <span role="status" className="flex items-center gap-1.5 text-xs text-ink-soft">
+    <span role="status" className="flex shrink-0 items-center gap-1.5 text-xs text-ink-soft">
       <span className={`size-1.5 rounded-full ${unsaved ? "bg-pink-accent" : "bg-selection"}`} />
       {t(saving ? "saving" : unsaved ? "unsaved" : "saved")}
     </span>
   );
 }
 
+/** The document: what it is called, how it is seen, and showing it. */
 export function TopBar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const t = useT();
-  const undoLabel = useDocumentState((s) => s.history?.past.at(-1)?.label);
-  const redoLabel = useDocumentState((s) => s.history?.future[0]?.label);
-  const { leftOpen, rightOpen, notesOpen, timelineOpen } = useSettings((s) => s);
+  const unsaved = useDocumentState(hasUnsavedChanges);
   const view = useEditor((s) => s.view);
-  const describe = (action: string, label: string | undefined) => (label ? `${action}: ${t(label as Parameters<typeof t>[0])}` : action);
   return (
     <header className="flex h-13 shrink-0 items-center gap-1.5">
       <AppMenu />
       <ProjectName />
       <SaveState />
-      <div className="ml-auto flex items-center gap-0.5">
-        <div className="mr-2 flex">
+      {platform.hasFiles && unsaved && <Button size="small" className="w-auto px-2.5 text-accent-ink" onClick={() => void saveProject()}>{t("save")}</Button>}
+      <div className="ml-auto flex shrink-0 items-center gap-1">
+        <div className="flex">
           <Segmented label={t("view")} value={view} onChange={setView} options={[{ value: "slide", label: t("slide") }, { value: "flow", label: t("flow") }]} />
         </div>
-        <IconButton icon={Undo2} label={describe(t("undo"), undoLabel)} shortcut="Ctrl+Z" disabled={!undoLabel} onClick={undoChange} />
-        <IconButton icon={Redo2} label={describe(t("redo"), redoLabel)} shortcut="Ctrl+Shift+Z" disabled={!redoLabel} onClick={redoChange} />
-        <span className="mx-1.5 h-5 w-px bg-line" />
-        <IconButton icon={PanelLeft} active={leftOpen} label={`${t("slides")}: ${t(leftOpen ? "hidePanel" : "showPanel")}`} onClick={() => updateSettings({ leftOpen: !leftOpen })} />
-        {view === "slide" && <IconButton icon={PanelBottom} active={notesOpen && !timelineOpen} label={`${t("notes")}: ${t(notesOpen && !timelineOpen ? "hidePanel" : "showPanel")}`} onClick={() => updateSettings({ notesOpen: !notesOpen || timelineOpen, timelineOpen: false })} />}
-        <IconButton icon={PanelRight} active={rightOpen} label={`${t("design")}: ${t(rightOpen ? "hidePanel" : "showPanel")}`} onClick={() => updateSettings({ rightOpen: !rightOpen })} />
-        <PresentButton />
         <IconButton icon={Settings} label={t("settings")} onClick={onOpenSettings} />
-        {platform.hasFiles && (
-          <Button variant="primary" className="ml-1.5" onClick={() => void saveProject()}>
-            {t("save")}
-          </Button>
-        )}
+        <PresentButton />
       </div>
     </header>
   );

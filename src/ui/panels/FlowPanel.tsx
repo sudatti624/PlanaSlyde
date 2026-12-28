@@ -121,7 +121,7 @@ function Overview({ doc }: { doc: PlanaDocument }) {
   const issues = useMemo(() => flowIssues(doc.flow, doc.slideOrder), [doc.flow, doc.slideOrder]);
   return (
     <>
-      <Section title={t("flow")}>
+      <Section title={t("flow")} hideTitle>
         <p className="leading-relaxed text-ink-soft">{t("connectHint")}</p>
         <Button variant="soft" onClick={arrangeFlow}><LayoutGrid aria-hidden />{t("autoArrange")}</Button>
         <ColorRow label={t("background")} value={doc.flow.background} onChange={setFlowBackground} />

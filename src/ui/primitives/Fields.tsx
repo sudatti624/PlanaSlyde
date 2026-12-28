@@ -7,7 +7,7 @@ import { cn } from "./cn";
 const inputStyle = "h-8 w-full min-w-0 rounded-[9px] bg-field px-2.5 tabular-nums outline-none transition-colors select-text hover:bg-hover focus:ring-2 focus:ring-selection";
 
 export const Row = ({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) => (
-  <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-2">
+  <div className="grid grid-cols-[80px_minmax(0,1fr)] items-center gap-2">
     <label htmlFor={htmlFor} className="truncate text-ink-soft" title={label}>{label}</label>
     <div className="flex min-w-0 items-center gap-2">{children}</div>
   </div>
@@ -136,7 +136,7 @@ export const Segmented = <T extends string>({ label, value, options, onChange }:
         aria-label={o.title}
         aria-pressed={o.value === value}
         onClick={() => o.value !== value && onChange(o.value)}
-        className="flex h-8 flex-auto items-center justify-center rounded-[9px] px-1.5 whitespace-nowrap text-ink-soft transition-colors hover:text-ink aria-pressed:bg-canvas aria-pressed:font-medium aria-pressed:text-ink aria-pressed:shadow-sm [&_svg]:size-4 [&_svg]:stroke-[1.75]"
+        className="flex h-8 min-w-0 flex-auto items-center justify-center rounded-[9px] px-1.5 whitespace-nowrap text-ink-soft transition-colors hover:text-ink aria-pressed:bg-canvas aria-pressed:font-medium aria-pressed:text-ink aria-pressed:shadow-sm [&_svg]:size-4 [&_svg]:stroke-[1.75]"
       >
         {o.label}
       </button>

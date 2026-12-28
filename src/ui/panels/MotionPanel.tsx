@@ -32,7 +32,7 @@ export function MotionPanel() {
   const animation = slide.animations.find((a) => a.id === animationId);
   return (
     <>
-      <div data-motion className="border-b border-line"><Order slide={slide} animationId={animationId} /></div>
+      {slide.animations.length > 0 && <div data-motion className="border-b border-line"><Order slide={slide} animationId={animationId} /></div>}
       {animation ? <Settings key={animation.id} animation={animation} /> : <Add count={count} />}
     </>
   );
@@ -217,8 +217,6 @@ function Order({ slide, animationId }: { slide: Slide; animationId: string | nul
   let click = 0;
   return (
     <Section title={t("motionList")}>
-      {animations.length === 0 ? <p className="text-ink-soft">{t("timelineEmpty")}</p> : (
-        <>
           <ol aria-label={t("motionList")} className="-mx-1.5 grid max-h-52 gap-0.5 overflow-y-auto">
             {animations.map((a, i) => {
               if (a.trigger === "click") click++;
@@ -243,8 +241,6 @@ function Order({ slide, animationId }: { slide: Slide; animationId: string | nul
             })}
           </ol>
           <Button variant="soft" onClick={() => (playing ? stopAnimationPreview() : playAnimations())}>{playing ? <Square aria-hidden /> : <Play aria-hidden />}{t(playing ? "motionStop" : "motionPlay")}</Button>
-        </>
-      )}
       <Button variant="soft" aria-pressed={timelineOpen} onClick={() => updateSettings({ timelineOpen: !timelineOpen, notesOpen: false })}><ChartNoAxesGantt aria-hidden />{t("motionTimeline")}</Button>
     </Section>
   );

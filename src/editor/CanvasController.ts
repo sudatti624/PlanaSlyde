@@ -1,5 +1,5 @@
 /** Connects pointer input, the stores and the renderer. Runs outside of React. */
-import { createText } from "@/engine/factory";
+import { createText, fitTextBox } from "@/engine/factory";
 import { defaultRoute } from "@/engine/flow";
 import { flowBounds } from "@/engine/flowGeometry";
 import { toDegrees, unionBounds, type Point } from "@/engine/geometry";
@@ -408,9 +408,9 @@ export class CanvasController {
         const inner = pickUnit(slide.nodes, hit, hit.groups.slice(0, Math.min(hit.groups.length, editorStore.getState().scope.length + 1)));
         select(inner.ids, inner.scope);
       }
-    } else if (slide && !this.handleAt(this.screenAt(e.clientX, e.clientY))) {
+    } else if (doc && slide && !this.handleAt(this.screenAt(e.clientX, e.clientY))) {
       const { x, y } = this.worldAt(e.clientX, e.clientY);
-      const text = createText(t("text"), "", { x, y, width: 640, height: 0 });
+      const text = createText(t("text"), "", { y, height: 0, ...fitTextBox(x, 640, doc.slideSize.width) });
       const lineHeight = text.style.fontSize * text.style.lineHeight;
       startTextEditing({ ...text, y: y - lineHeight / 2 }, true);
     }

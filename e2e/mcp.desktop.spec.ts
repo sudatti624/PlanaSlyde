@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { launch } from "./desktop-app";
+import { findOverflow } from "./overflow";
 import { createPlanaFile } from "./plana-file";
 
 const PORT = 6299;
@@ -44,7 +45,9 @@ test("lets an AI application build, check, preview and undo", async () => {
     const token = /Bearer (plana_[0-9a-f]{64})/.exec(command)?.[1] ?? "";
     expect(token).not.toBe("");
     expect(readFileSync(store, "utf8")).not.toContain(token);
+    expect(await findOverflow(page)).toEqual([]);
     await page.getByRole("button", { name: "設定できたので閉じる" }).click();
+    expect(await findOverflow(page)).toEqual([]);
     await page.getByRole("dialog").getByRole("button", { name: /Claude Code/ }).click();
     await page.screenshot({ path: "test-results/mcp-settings.png" });
     await page.getByRole("button", { name: "閉じる" }).click();

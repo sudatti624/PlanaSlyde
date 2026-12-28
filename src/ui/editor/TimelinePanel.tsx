@@ -63,7 +63,7 @@ export function TimelinePanel() {
   const tick = [100, 250, 500, 1000, 2000, 5000, 10_000, 30_000, 60_000].find((x) => x * scale >= 56) ?? 120_000;
   const scrub = (e: PointerEvent<HTMLElement>) => scrubAnimations(clamp((e.clientX - e.currentTarget.getBoundingClientRect().left) / scale, 0, total));
   return (
-    <section data-motion aria-label={t("motionTimeline")} className="glass flex h-full flex-col overflow-hidden rounded-panel">
+    <section data-motion aria-label={t("motionTimeline")} className="flex h-full flex-col overflow-hidden">
       <header className="flex h-10 shrink-0 items-center gap-1 pr-2 pl-3">
         <h2 className="mr-1 font-semibold">{t("motionTimeline")}</h2>
         <IconButton size="small" side="top" icon={playing ? Square : Play} label={t(playing ? "motionStop" : "motionPlay")} disabled={timeline.items.length === 0} onClick={() => (playing ? stopAnimationPreview() : playAnimations())} />

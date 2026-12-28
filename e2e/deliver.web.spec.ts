@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
+import { on } from "./canvas";
 
-const bar = (page: Page) => page.getByRole("toolbar", { name: "選択したものの操作" });
+const bar = (page: Page) => page.getByRole("group", { name: "選択したものの操作" });
 let errors: string[];
 test.beforeEach(async ({ page }) => {
   errors = [];
@@ -14,22 +15,23 @@ test.afterEach(() => expect(errors).toEqual([]));
 
 test("groups objects, moves them as one and reaches inside", async ({ page }) => {
   await page.getByRole("tab", { name: "レイヤー" }).click();
-  await page.getByRole("tab", { name: "レイアウト" }).click();
+  await page.getByRole("button", { name: "書式", exact: true }).click();
   const x = page.getByRole("textbox", { name: "X", exact: true });
   const layers = page.getByRole("tabpanel", { name: "レイヤー" });
-  await page.mouse.click(480, 475);
+  await page.mouse.click(...(await on(page, 459, 622)));
   await page.keyboard.down("Shift");
-  await page.mouse.click(385, 535);
+  await page.mouse.click(...(await on(page, 234, 764)));
   await page.keyboard.up("Shift");
-  await bar(page).getByRole("button", { name: "グループ化" }).click();
+  await bar(page).getByRole("button", { name: "配置" }).click();
+  await page.getByRole("menuitem", { name: "グループ化" }).click();
   await expect(layers.getByRole("button", { name: "グループ(2)" })).toHaveAttribute("aria-pressed", "true");
   await page.screenshot({ path: "test-results/group.png" });
 
   // One member is enough to take hold of both.
-  await page.mouse.click(420, 640);
-  await page.mouse.move(480, 475);
+  await page.mouse.click(...(await on(page, 317, 1012)));
+  await page.mouse.move(...(await on(page, 459, 622)));
   await page.mouse.down();
-  await page.mouse.move(520, 445, { steps: 4 });
+  await page.mouse.move(...(await on(page, 553, 551)), { steps: 4 });
   await page.mouse.up();
   await expect(layers.getByRole("button", { name: "グループ(2)" })).toHaveAttribute("aria-pressed", "true");
   await expect(x).toHaveCount(0);
@@ -38,8 +40,8 @@ test("groups objects, moves them as one and reaches inside", async ({ page }) =>
   expect(moved).toBeGreaterThan(250);
 
   // Text inside of a group is edited with a double click. Escape leaves step by step.
-  await page.mouse.click(420, 640);
-  await page.mouse.dblclick(520, 445);
+  await page.mouse.click(...(await on(page, 317, 1012)));
+  await page.mouse.dblclick(...(await on(page, 553, 551)));
   await page.keyboard.press("End");
   await page.keyboard.type("!");
   await page.keyboard.press("Escape");
@@ -123,6 +125,7 @@ test("shows notes, the next slide and the time in the presenter window", async (
 });
 
 test("puts dots or squares behind a slide", async ({ page }) => {
+  await page.getByRole("button", { name: "書式", exact: true }).click();
   await page.screenshot({ path: "test-results/pattern-none.png" });
   for (const [name, file] of [["ドットグリッド", "dots"], ["方眼", "grid"]] as const) {
     await page.getByRole("button", { name, exact: true }).click();

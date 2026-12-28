@@ -56,3 +56,12 @@ export function createDocument(title: string, slideName: string, slideSize: { wi
     flow: { background: "#EDE8FB", startSlideId: slide.id, positions: { [slide.id]: { x: 0, y: 0 } }, edges: [] },
   };
 }
+
+/** Keeps a new text box on the slide. One started outside of the slide stays where it is. */
+export function fitTextBox(x: number, width: number, slideWidth: number): { x: number; width: number } {
+  if (x < 0 || x >= slideWidth) return { x, width };
+  const margin = slideWidth * 0.03;
+  const narrow = Math.min(width, slideWidth * 0.15);
+  const fitted = Math.min(width, Math.max(narrow, slideWidth - margin - x));
+  return { x: Math.max(0, Math.min(x, slideWidth - margin - fitted)), width: fitted };
+}

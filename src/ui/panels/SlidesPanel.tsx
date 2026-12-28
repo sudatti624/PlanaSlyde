@@ -1,12 +1,11 @@
-import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, Trash2 } from "lucide-react";
 import { ContextMenu } from "radix-ui";
 import { memo, useEffect, useRef, useState } from "react";
-import { addSlide, deleteSlide, duplicateSlide, moveSlide } from "@/editor/actions";
+import { deleteSlide, duplicateSlide, moveSlide } from "@/editor/actions";
 import { showSlide } from "@/editor/editorStore";
 import { renderThumbnail } from "@/editor/thumbnails";
 import type { PlanaDocument, Slide } from "@/engine/model";
 import { useDocument, useEditor, useT } from "../hooks";
-import { Button } from "../primitives/Button";
 import { cn } from "../primitives/cn";
 import { DropLine, useReorder, type Reorder } from "../primitives/reorder";
 import { menuContent, menuItem, menuSeparator } from "../primitives/menu";
@@ -89,7 +88,6 @@ function SlideItem({ slide, index, count, current, connected, document: doc, reo
 }
 
 export function SlidesPanel({ ready }: { ready: boolean }) {
-  const t = useT();
   const doc = useDocument();
   const slideId = useEditor((s) => s.slideId);
   const reorder = useReorder((from, to) => {
@@ -105,9 +103,6 @@ export function SlidesPanel({ ready }: { ready: boolean }) {
           return slide && <SlideItem key={id} reorder={reorder} slide={slide} index={index} count={doc.slideOrder.length} current={id === slideId} connected={doc.flow.edges.some((e) => e.from === id && e.to === doc.slideOrder[index + 1])} document={doc} />;
         })}
       </ol>
-      <div className="p-3 pt-2">
-        <Button variant="soft" className="w-full" onClick={addSlide}><Plus aria-hidden />{t("addSlide")}</Button>
-      </div>
     </div>
   );
 }

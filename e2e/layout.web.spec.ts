@@ -1,0 +1,76 @@
+import { expect, test } from "@playwright/test";
+import { findOverflow } from "./overflow";
+
+const NAMES = {
+  ja: { title: "タイトル", pastel: "パステル", format: "書式", motion: "動き", layers: "レイヤー", slides: "スライド", settings: "設定", close: "閉じる", arrange: "配置", present: "発表の設定", flow: "フロー", advanced: "詳細設定", fly: "画面外から", timeline: "タイムライン", notes: "発表者ノート: パネルを表示", keys: "キーフレームで編集", add: "スライドを追加", about: "PlanaSlyde について", grid: "ドットグリッド" },
+  en: { title: "Title", pastel: "Pastel", format: "Format", motion: "Motion", layers: "Layers", slides: "Slides", settings: "Settings", close: "Close", arrange: "Arrange", present: "Presentation options", flow: "Flow", advanced: "Advanced", fly: "Fly", timeline: "Timeline", notes: "Speaker notes: Show panel", keys: "Edit as keyframes", add: "Add slide", about: "About PlanaSlyde", grid: "Dot grid" },
+} as const;
+
+for (const language of ["ja", "en"] as const)
+  for (const [size, viewport, left, right] of [["small", { width: 960, height: 640 }, 176, 264], ["usual", { width: 1440, height: 900 }, 208, 280]] as const)
+    test(`fits all text: ${language}, ${size}`, async ({ page }) => {
+      test.slow();
+      const n = NAMES[language];
+      await page.setViewportSize(viewport);
+      await page.addInitScript((state) => localStorage.setItem("planaslyde.settings", JSON.stringify({ state, version: 2 })), { language, leftWidth: left, rightWidth: right });
+      const check = async (name: string) => {
+        await page.waitForTimeout(250);
+        await page.screenshot({ path: `test-results/layout/${language}-${size}-${name}.png` });
+        expect.soft(await findOverflow(page), name).toEqual([]);
+      };
+      const button = (name: string) => page.getByRole("button", { name, exact: true });
+
+      await page.goto("/");
+      await check("home");
+      await button(n.settings).click();
+      await check("settings");
+      await button(n.about).click();
+      await check("about");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+
+      await button(n.pastel).click();
+      await page.getByRole("button", { name: /\(1\/1\)$/ }).locator("canvas").waitFor();
+      await check("start");
+      await button(n.format).click();
+      await button(n.grid).click();
+      await page.getByRole("button", { name: n.advanced }).first().click();
+      await check("background");
+      await page.getByRole("tab", { name: n.layers }).click();
+      const layer = page.getByRole("tabpanel", { name: n.layers }).getByRole("listitem");
+      await layer.nth(1).getByRole("button").first().click();
+      await check("text");
+      await button(n.arrange).click();
+      await check("arrange");
+      await page.keyboard.press("Escape");
+      await layer.nth(2).getByRole("button").first().click();
+      await check("shape");
+      await page.getByTestId("canvas").focus();
+      await page.keyboard.press("Control+a");
+      await check("several");
+
+      await button(n.motion).click();
+      await layer.nth(1).getByRole("button").first().click();
+      await check("motion");
+      await button(n.fly).click();
+      await page.waitForTimeout(900);
+      await button(n.timeline).click();
+      await check("motion-settings");
+      await button(n.keys).click();
+      await check("keyframes");
+      await button(n.notes).click();
+      await check("notes");
+      await button(n.present).click();
+      await check("present");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Control+e");
+      await check("export");
+      await page.keyboard.press("Escape");
+
+      await button(n.add).click();
+      await button(n.flow).click();
+      await check("flow");
+      await page.getByRole("complementary").last().getByRole("listitem").getByRole("button").first().click().catch(() => undefined);
+      await check("flow-edge");
+    });

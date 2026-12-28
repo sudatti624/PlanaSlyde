@@ -4,7 +4,7 @@ import { translate, type Language, type MessageKey } from "@/i18n/messages";
 
 export type Theme = "system" | "light" | "dark";
 export type LeftTab = "slides" | "layers";
-export type RightTab = "design" | "layout" | "motion";
+export type RightTab = "format" | "motion";
 
 export interface Settings {
   theme: Theme;
@@ -12,6 +12,8 @@ export interface Settings {
   language: Language;
   leftOpen: boolean;
   rightOpen: boolean;
+  /** The connections, in the flow. */
+  flowOpen: boolean;
   leftWidth: number;
   rightWidth: number;
   leftTab: LeftTab;
@@ -25,7 +27,7 @@ export interface Settings {
   advanced: boolean;
 }
 
-export const PANEL_WIDTH = { min: 208, max: 420 } as const;
+export const PANEL_WIDTH = { left: { min: 176, max: 420 }, right: { min: 264, max: 420 } } as const;
 
 export const settingsStore = createStore<Settings>()(
   persist(
@@ -34,17 +36,18 @@ export const settingsStore = createStore<Settings>()(
       effects: true,
       language: globalThis.navigator?.language.startsWith("ja") ? "ja" : "en",
       leftOpen: true,
-      rightOpen: true,
-      leftWidth: 232,
-      rightWidth: 288,
+      rightOpen: false,
+      flowOpen: true,
+      leftWidth: 208,
+      rightWidth: 280,
       leftTab: "slides",
-      rightTab: "design",
+      rightTab: "format",
       timelineOpen: false,
       notesOpen: false,
       presenterView: false,
       advanced: false,
     }),
-    { name: "planaslyde.settings", version: 1 },
+    { name: "planaslyde.settings", version: 2, migrate: (old) => ({ ...(old as Settings), leftWidth: 208, rightWidth: 280, rightOpen: false, flowOpen: true, rightTab: "format" }) },
   ),
 );
 

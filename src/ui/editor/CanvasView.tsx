@@ -8,20 +8,16 @@ import { SceneRenderer } from "@/renderer/SceneRenderer";
 import { useEditor, useT } from "../hooks";
 import { CanvasMenu } from "./CanvasMenu";
 import { FlowMenu } from "./FlowMenu";
-import { SelectionBar } from "./SelectionBar";
 import { TextEditor } from "./TextEditor";
 
 interface CanvasViewProps {
   dark: boolean;
   controller: CanvasController | null;
   onReady: (controller: CanvasController | null) => void;
-  insetLeft: number;
-  insetRight: number;
-  insetBottom: number;
 }
 
 /** Hosts the GPU canvas. React only creates it; drawing happens outside of React. */
-export function CanvasView({ dark, controller, onReady, insetLeft, insetRight, insetBottom }: CanvasViewProps) {
+export function CanvasView({ dark, controller, onReady }: CanvasViewProps) {
   const t = useT();
   const view = useEditor((s) => s.view);
   const host = useRef<HTMLDivElement>(null);
@@ -69,7 +65,7 @@ export function CanvasView({ dark, controller, onReady, insetLeft, insetRight, i
     };
   }, [onReady]);
 
-  useEffect(() => controller?.setInsets({ top: 28, bottom: 88 + insetBottom, left: insetLeft + 20, right: insetRight + 20 }), [controller, insetLeft, insetRight, insetBottom]);
+  useEffect(() => controller?.setInsets({ top: 32, bottom: 32, left: 32, right: 32 }), [controller]);
   useEffect(() => controller?.setDark(dark), [controller, dark]);
   useEffect(() => renderer?.setGridColor(dark ? "#5A526F" : "#B7AFD2", 1), [renderer, dark]);
 
@@ -96,7 +92,6 @@ export function CanvasView({ dark, controller, onReady, insetLeft, insetRight, i
         {view === "flow" ? <FlowMenu controller={controller} /> : <CanvasMenu controller={controller} />}
       </ContextMenu.Root>
       {controller && <TextEditor controller={controller} />}
-      {controller && view === "slide" && <SelectionBar controller={controller} insets={{ left: insetLeft, right: insetRight, bottom: insetBottom + 76 }} />}
     </>
   );
 }
