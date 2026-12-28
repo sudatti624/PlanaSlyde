@@ -4,7 +4,7 @@
  * With --check it only verifies that the file is up to date.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -54,6 +54,8 @@ function npmPackages() {
       if (parent === folder) return; // Optional peer that is not installed.
       folder = parent;
     }
+    // pnpm links packages; their dependencies are next to the real folder.
+    path = realpathSync(path);
     const pkg = JSON.parse(readFileSync(join(path, "package.json"), "utf8"));
     const key = `${pkg.name}@${pkg.version}`;
     if (found.has(key) || pkg.name.startsWith("@types/")) return;
@@ -118,7 +120,11 @@ ${[...texts].map(([text, names]) => `### ${names.join(", ")}\n\n${"`".repeat(4)}
 
 const file = join(root, "THIRD_PARTY_NOTICES.md");
 if (process.argv.includes("--check")) {
-  if (readFileSync(file, "utf8").replaceAll("\r\n", "\n") !== output) {
+  const current = readFileSync(file, "utf8").replaceAll("\r\n", "\n");
+  if (current !== output) {
+    const [before, after] = [current, output].map((s) => new Set(s.split("\n")));
+    const changes = [...[...before].filter((l) => !after.has(l)).map((l) => `- ${l}`), ...[...after].filter((l) => !before.has(l)).map((l) => `+ ${l}`)];
+    console.error(changes.slice(0, 40).join("\n"));
     console.error("THIRD_PARTY_NOTICES.md is out of date. Run `pnpm notices`.");
     process.exit(1);
   }

@@ -1,11 +1,15 @@
 import { defineConfig } from "@playwright/test";
 
+/** CI machines draw without a GPU, which is many times slower. */
+const slow = Boolean(process.env.CI);
+
 export default defineConfig({
   testDir: "e2e",
-  timeout: 20_000,
+  timeout: slow ? 120_000 : 20_000,
+  expect: { timeout: slow ? 30_000 : 5_000 },
   fullyParallel: true,
-  workers: 4,
-  use: { actionTimeout: 5_000, trace: "off" },
+  workers: slow ? 2 : 4,
+  use: { actionTimeout: slow ? 30_000 : 5_000, trace: "off" },
   projects: [
     {
       name: "web",
