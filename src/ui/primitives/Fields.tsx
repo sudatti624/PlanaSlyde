@@ -7,7 +7,7 @@ import { cn } from "./cn";
 const inputStyle = "h-8 w-full min-w-0 rounded-[9px] bg-field px-2.5 tabular-nums outline-none transition-colors select-text hover:bg-hover focus:ring-2 focus:ring-selection";
 
 export const Row = ({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) => (
-  <div className="grid grid-cols-[84px_minmax(0,1fr)] items-center gap-2">
+  <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-2">
     <label htmlFor={htmlFor} className="truncate text-ink-soft" title={label}>{label}</label>
     <div className="flex min-w-0 items-center gap-2">{children}</div>
   </div>
@@ -71,7 +71,7 @@ export function SliderRow({ label, value, onChange, min = 0, max = 100, step = 1
   return (
     <Row label={label} htmlFor={id}>
       <Slider.Root
-        className="relative flex h-5 min-w-0 flex-1 touch-none items-center"
+        className="relative flex h-8 min-w-0 cursor-pointer flex-1 touch-none items-center"
         value={[clamp(value, min, max)]}
         min={min}
         max={max}
@@ -79,10 +79,10 @@ export function SliderRow({ label, value, onChange, min = 0, max = 100, step = 1
         onValueChange={([v]) => v !== undefined && onChange(v)}
         onValueCommit={sealHistory}
       >
-        <Slider.Track className="relative h-1 grow rounded-full bg-active">
+        <Slider.Track className="relative h-1.5 grow rounded-full bg-active">
           <Slider.Range className="absolute h-full rounded-full bg-selection" />
         </Slider.Track>
-        <Slider.Thumb aria-label={label} className="block size-3.5 rounded-full border-2 border-selection bg-white shadow-sm transition-transform hover:scale-115" />
+        <Slider.Thumb aria-label={label} className="relative block size-[18px] rounded-full border-2 before:absolute before:-inset-2 before:content-[''] border-selection bg-white shadow-sm transition-transform hover:scale-115" />
       </Slider.Root>
       <NumberInput id={id} label={label} value={value} onChange={onChange} min={min} step={step} {...(suffix && { suffix })} className="max-w-[68px]" />
     </Row>
@@ -136,7 +136,7 @@ export const Segmented = <T extends string>({ label, value, options, onChange }:
         aria-label={o.title}
         aria-pressed={o.value === value}
         onClick={() => o.value !== value && onChange(o.value)}
-        className="flex h-7 flex-auto items-center justify-center rounded-[9px] px-1.5 whitespace-nowrap text-ink-soft transition-colors hover:text-ink aria-pressed:bg-canvas aria-pressed:font-medium aria-pressed:text-ink aria-pressed:shadow-sm [&_svg]:size-4 [&_svg]:stroke-[1.75]"
+        className="flex h-8 flex-auto items-center justify-center rounded-[9px] px-1.5 whitespace-nowrap text-ink-soft transition-colors hover:text-ink aria-pressed:bg-canvas aria-pressed:font-medium aria-pressed:text-ink aria-pressed:shadow-sm [&_svg]:size-4 [&_svg]:stroke-[1.75]"
       >
         {o.label}
       </button>

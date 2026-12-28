@@ -32,7 +32,7 @@ export const settingsStore = createStore<Settings>()(
       leftOpen: true,
       rightOpen: true,
       leftWidth: 232,
-      rightWidth: 272,
+      rightWidth: 288,
       leftTab: "slides",
       rightTab: "design",
       timelineOpen: false,

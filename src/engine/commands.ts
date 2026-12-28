@@ -67,6 +67,15 @@ export function restack(doc: PlanaDocument, slideId: string, ids: Iterable<strin
   });
 }
 
+/** Moves a node to an index in the painting order. */
+export const moveNode = (doc: PlanaDocument, slideId: string, nodeId: string, toIndex: number): PlanaDocument =>
+  updateSlide(doc, slideId, (s) => {
+    const from = s.nodes.findIndex((n) => n.id === nodeId);
+    const node = s.nodes[from];
+    const to = Math.min(s.nodes.length - 1, Math.max(0, toIndex));
+    return !node || from === to ? s : { ...s, nodes: s.nodes.toSpliced(from, 1).toSpliced(to, 0, node) };
+  });
+
 export type Alignment = "left" | "center" | "right" | "top" | "middle" | "bottom";
 
 /** Aligns to the slide for a single node, otherwise to the bounds of the selection. */

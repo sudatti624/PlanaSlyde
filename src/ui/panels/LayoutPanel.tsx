@@ -3,6 +3,7 @@ import {
   AlignStartVertical, AlignVerticalSpaceAround, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, type LucideIcon,
 } from "lucide-react";
 import { alignSelection, distributeSelection, restackSelection, updateSelection } from "@/editor/actions";
+import { sealHistory } from "@/editor/documentStore";
 import type { Alignment, StackMove } from "@/engine/commands";
 import { normalizeDegrees } from "@/engine/geometry";
 import type { MessageKey } from "@/i18n/messages";
@@ -33,17 +34,36 @@ export function LayoutPanel() {
   if (!node) return <p className="px-4 py-2 leading-relaxed text-ink-soft">{t("layersEmpty")}</p>;
   const single = nodes.length === 1;
   const fixedHeight = node.type === "text" || (node.type === "shape" && node.shape === "line");
-  const field = (label: string, key: "x" | "y" | "width" | "height" | "rotation", min?: number, disabled = false) => (
+  const field = (label: string, key: "x" | "y" | "width" | "height" | "rotation", min?: number, disabled = false) => {
+    const set = (next: (value: number) => number) =>
+      updateSelection(key === "x" || key === "y" ? "hMove" : key === "rotation" ? "hRotate" : "hResize", (n) => ({ ...n, [key]: key === "rotation" ? normalizeDegrees(next(n[key])) : next(n[key]) }), key);
+    return (
     <label className={`flex items-center gap-2 ${disabled ? "pointer-events-none opacity-40" : ""}`} inert={disabled}>
-      <span className="w-7 shrink-0 text-ink-soft">{label}</span>
+      <span
+        title={t("dragToChange")}
+        className="w-7 shrink-0 cursor-ew-resize touch-none text-ink-soft select-none"
+        onPointerDown={(e) => {
+          e.preventDefault();
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          if (!e.currentTarget.hasPointerCapture(e.pointerId) || e.movementX === 0) return;
+          const by = e.movementX * (e.shiftKey ? 10 : 1);
+          set((v) => Math.max(min ?? -Infinity, v + by));
+        }}
+        onPointerUp={sealHistory}
+      >
+        {label}
+      </span>
       <NumberInput
         label={label}
         value={node[key]}
         {...(min !== undefined && { min })}
-        onChange={(v) => updateSelection(key === "x" || key === "y" ? "hMove" : key === "rotation" ? "hRotate" : "hResize", (n) => ({ ...n, [key]: key === "rotation" ? normalizeDegrees(v) : v }), key)}
+        onChange={(v) => set(() => v)}
       />
     </label>
-  );
+    );
+  };
   return (
     <>
       {single && (

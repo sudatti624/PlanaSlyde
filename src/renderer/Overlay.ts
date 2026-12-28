@@ -52,7 +52,7 @@ export class Overlay {
         const rotate = rotateHandlePosition(state.box, viewport);
         g.moveTo(top.x, top.y).lineTo(rotate.x, rotate.y).stroke({ color: SELECTION, width: 1, alpha: 0.6 });
         for (const p of [rotate, ...state.handles.map((h) => handlePosition(state.box as Frame, h)).map((p) => toScreen(p, viewport))])
-          g.circle(p.x, p.y, 4.5).fill(0xffffff).stroke({ color: SELECTION, width: 1.5 });
+          g.circle(p.x, p.y, 5.5).fill(0xffffff).stroke({ color: SELECTION, width: 1.5 });
       }
     }
     if (state.marquee) {

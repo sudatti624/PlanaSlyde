@@ -4,8 +4,8 @@ import { flowBounds } from "@/engine/flowGeometry";
 import { toDegrees, unionBounds, type Point } from "@/engine/geometry";
 import { hitTest } from "@/engine/hitTest";
 import type { Flow, PlanaDocument } from "@/engine/model";
-import { HANDLES, handleDirection, handlePosition, selectionFrame, type Handle } from "@/engine/transform";
-import { fitRect, toScreen, toWorld, zoomAt, type Insets, type Viewport } from "@/engine/viewport";
+import { HANDLES, handleAtPoint, handleDirection, selectionFrame, type Handle } from "@/engine/transform";
+import { fitRect, toWorld, zoomAt, type Insets, type Viewport } from "@/engine/viewport";
 import { EMPTY_OVERLAY, rotateHandlePosition, type OverlayState } from "@/renderer/Overlay";
 import type { SceneRenderer } from "@/renderer/SceneRenderer";
 import { FONT_FAMILIES, loadFonts } from "@/renderer/text";
@@ -19,7 +19,7 @@ import { beginFlowGesture, flowHitAt } from "./flowGestures";
 import { createGesture, marqueeGesture, moveGesture, resizeGesture, rotateGesture, type Feedback, type Gesture, type PointerInput } from "./gestures";
 
 const DRAG_THRESHOLD = 3;
-const HANDLE_RADIUS = 9;
+const HANDLE_RADIUS = 14;
 const HIT_TOLERANCE = 4;
 /** Keeps a flow of few slides from filling the whole canvas. */
 const MAX_FLOW_FIT = 0.3;
@@ -265,9 +265,9 @@ export class CanvasController {
     const nodes = selectedNodes();
     const box = selectionFrame(nodes);
     if (!box || nodes.every((n) => n.locked) || editorStore.getState().editing) return null;
-    const near = (p: Point) => Math.hypot(p.x - screen.x, p.y - screen.y) <= HANDLE_RADIUS;
-    if (near(rotateHandlePosition(box, this.viewport))) return "rotate";
-    return this.activeHandles().find((h) => near(toScreen(handlePosition(box, h), this.viewport))) ?? null;
+    const rotate = rotateHandlePosition(box, this.viewport);
+    if (Math.hypot(rotate.x - screen.x, rotate.y - screen.y) <= HANDLE_RADIUS) return "rotate";
+    return handleAtPoint(box, toWorld(screen, this.viewport), this.activeHandles(), this.viewport.zoom);
   }
 
   private readonly onPointerDown = (e: PointerEvent): void => {
@@ -301,7 +301,7 @@ export class CanvasController {
 
     const handle = this.handleAt(screen);
     if (handle === "rotate") return rotateGesture(input);
-    if (handle) return resizeGesture(input, handle);
+    if (handle) return resizeGesture(input, handle, slide, doc.slideSize, this.viewport.zoom);
 
     const hit = hitTest(slide, input.world, HIT_TOLERANCE / this.viewport.zoom);
     if (!hit) return marqueeGesture(input);
@@ -386,12 +386,11 @@ export class CanvasController {
   private readonly onWheel = (e: WheelEvent): void => {
     e.preventDefault();
     const unit = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
-    if (e.ctrlKey || (inFlow() && !e.shiftKey)) {
+    if (!e.shiftKey) {
       this.zoomBy(Math.exp(-e.deltaY * unit * 0.0022), this.screenAt(e.clientX, e.clientY));
       return;
     }
-    const [dx, dy] = e.shiftKey && e.deltaX === 0 ? [e.deltaY, 0] : [e.deltaX, e.deltaY];
-    this.setViewport({ ...this.viewport, x: this.viewport.x - dx * unit, y: this.viewport.y - dy * unit });
+    this.setViewport({ ...this.viewport, x: this.viewport.x - (e.deltaX || e.deltaY) * unit });
   };
 
   private readonly onKey = (e: KeyboardEvent): void => {

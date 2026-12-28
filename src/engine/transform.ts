@@ -1,4 +1,4 @@
-import { boundsOf, centerOf, normalizeDegrees, rotatePoint, unionBounds, type Frame, type Point } from "./geometry";
+import { boundsOf, centerOf, normalizeDegrees, rotatePoint, toLocal, unionBounds, type Frame, type Point } from "./geometry";
 
 export const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const;
 export type Handle = (typeof HANDLES)[number];
@@ -17,6 +17,37 @@ export function handlePosition(f: Frame, handle: Handle): Point {
   const d = handleDirection(handle);
   const c = centerOf(f);
   return rotatePoint({ x: c.x + (d.x * f.width) / 2, y: c.y + (d.y * f.height) / 2 }, f.rotation, c);
+}
+
+const CORNER_REACH = 14;
+const EDGE_REACH = 7;
+
+/**
+ * Handle at a point, with `zoom` screen pixels per unit. The reach is larger than
+ * what is drawn, and edges can be grabbed anywhere. Inside of small frames it
+ * shrinks, so that there is always room left to move them.
+ */
+export function handleAtPoint(f: Frame, point: Point, handles: readonly Handle[], zoom: number): Handle | null {
+  const local = toLocal(point, f);
+  const x = (local.x - f.x) * zoom;
+  const y = (local.y - f.y) * zoom;
+  const w = f.width * zoom;
+  const h = f.height * zoom;
+  const inside = x > 0 && y > 0 && x < w && y < h;
+  const room = inside ? Math.min(w, h) / 4 : Infinity;
+  const near = (handle: Handle) => {
+    const d = handleDirection(handle);
+    return Math.hypot(x - ((d.x + 1) / 2) * w, y - ((d.y + 1) / 2) * h);
+  };
+  const [nearest] = handles.filter((c) => near(c) <= Math.min(CORNER_REACH, room)).sort((a, b) => near(a) - near(b) || b.length - a.length);
+  if (nearest) return nearest;
+  const reach = Math.min(EDGE_REACH, room);
+  return handles.find((e) => {
+    if (e.length === 2) return false;
+    const vertical = e === "e" || e === "w";
+    const across = vertical ? Math.abs(x - (e === "e" ? w : 0)) : Math.abs(y - (e === "s" ? h : 0));
+    return across <= reach && (vertical ? y >= 0 && y <= h : x >= 0 && x <= w);
+  }) ?? null;
 }
 
 export interface ResizeOptions {

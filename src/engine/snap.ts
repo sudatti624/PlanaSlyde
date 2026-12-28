@@ -13,13 +13,13 @@ export interface SnapResult { dx: number; dy: number; guides: Guide[] }
 
 const lines = (start: number, length: number) => [start, start + length / 2, start + length];
 
-function snapAxis(moving: Rect, targets: readonly Rect[], threshold: number, axis: "x" | "y") {
+function snapAxis(moving: Rect, targets: readonly Rect[], threshold: number, axis: "x" | "y", linesOf = lines) {
   const horizontal = axis === "x";
   const startOf = (r: Rect) => (horizontal ? r.x : r.y);
   const lengthOf = (r: Rect) => (horizontal ? r.width : r.height);
   const crossStart = (r: Rect) => (horizontal ? r.y : r.x);
   const crossEnd = (r: Rect) => (horizontal ? r.y + r.height : r.x + r.width);
-  const own = lines(startOf(moving), lengthOf(moving));
+  const own = linesOf(startOf(moving), lengthOf(moving));
 
   let best = Infinity;
   for (const target of targets)
@@ -44,5 +44,14 @@ function snapAxis(moving: Rect, targets: readonly Rect[], threshold: number, axi
 export function snapRect(moving: Rect, targets: readonly Rect[], threshold: number): SnapResult {
   const x = snapAxis(moving, targets, threshold, "x");
   const y = snapAxis(moving, targets, threshold, "y");
+  return { dx: x.delta, dy: y.delta, guides: [...x.guides, ...y.guides] };
+}
+
+/** Aligns only the sides that are being dragged. The direction is -1, 0 or 1 per axis. */
+export function snapSides(moving: Rect, direction: { x: number; y: number }, targets: readonly Rect[], threshold: number): SnapResult {
+  const side = (d: number) => (start: number, length: number) => [d < 0 ? start : start + length];
+  const none = { delta: 0, guides: [] as Guide[] };
+  const x = direction.x === 0 ? none : snapAxis(moving, targets, threshold, "x", side(direction.x));
+  const y = direction.y === 0 ? none : snapAxis(moving, targets, threshold, "y", side(direction.y));
   return { dx: x.delta, dy: y.delta, guides: [...x.guides, ...y.guides] };
 }

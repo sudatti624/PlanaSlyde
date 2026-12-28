@@ -1,12 +1,13 @@
 import { Eye, EyeOff, Image, Lock, LockOpen, Type } from "lucide-react";
 import { useState } from "react";
-import { updateNodes } from "@/editor/actions";
+import { moveLayer, updateNodes } from "@/editor/actions";
 import { editorStore, select } from "@/editor/editorStore";
 import type { SceneNode } from "@/engine/model";
 import { SHAPE_TOOLS } from "../editor/tools";
 import { useEditor, useSlide, useT } from "../hooks";
 import { IconButton } from "../primitives/Button";
 import { cn } from "../primitives/cn";
+import { DropLine, useReorder, type Reorder } from "../primitives/reorder";
 
 function NodeIcon({ node }: { node: SceneNode }) {
   const style = "size-4 shrink-0 stroke-[1.75] text-ink-soft";
@@ -18,7 +19,7 @@ function NodeIcon({ node }: { node: SceneNode }) {
 /** Text layers are easier to recognize by what they say. */
 const labelOf = (n: SceneNode) => (n.type === "text" && n.text.trim() ? n.text.trim().split("\n")[0] : n.name);
 
-function LayerRow({ node, selected }: { node: SceneNode; selected: boolean }) {
+function LayerRow({ node, selected, index, reorder }: { index: number; reorder: Reorder; node: SceneNode; selected: boolean }) {
   const t = useT();
   const [renaming, setRenaming] = useState(false);
   const rename = (name: string) => {
@@ -27,7 +28,8 @@ function LayerRow({ node, selected }: { node: SceneNode; selected: boolean }) {
   };
   const toggle = (key: "visible" | "locked") => updateNodes([node.id], "hVisibility", (n) => ({ ...n, [key]: !n[key] }));
   return (
-    <li className={cn("group flex h-9 items-center rounded-control pr-1 transition-colors hover:bg-hover", selected && "bg-active hover:bg-active", !node.visible && "text-ink-soft")}>
+    <li {...reorder.row(index)} className={cn("group relative flex h-9 items-center rounded-control pr-1 transition-colors hover:bg-hover", selected && "bg-active hover:bg-active", !node.visible && "text-ink-soft")}>
+      <DropLine reorder={reorder} index={index} className="-top-0.5" />
       {renaming ? (
         <input
           autoFocus
@@ -47,6 +49,7 @@ function LayerRow({ node, selected }: { node: SceneNode; selected: boolean }) {
         <button
           type="button"
           aria-pressed={selected}
+          {...reorder.source(index)}
           className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-control pl-2.5 text-left"
           onClick={(e) => {
             const { selection } = editorStore.getState();
@@ -75,10 +78,16 @@ export function LayersPanel() {
   const t = useT();
   const slide = useSlide();
   const selection = useEditor((s) => s.selection);
+  const reorder = useReorder((from, to) => {
+    // The list shows the topmost object first.
+    const last = (slide?.nodes.length ?? 0) - 1;
+    const node = slide?.nodes[last - from];
+    if (node) moveLayer(node.id, last - to);
+  });
   if (!slide || slide.nodes.length === 0) return <p className="px-4 py-2 leading-relaxed text-ink-soft">{t("layersEmpty")}</p>;
   return (
     <ul className="grid gap-0.5 px-2 pb-3">
-      {slide.nodes.toReversed().map((n) => <LayerRow key={n.id} node={n} selected={selection.includes(n.id)} />)}
+      {slide.nodes.toReversed().map((n, i) => <LayerRow key={n.id} index={i} reorder={reorder} node={n} selected={selection.includes(n.id)} />)}
     </ul>
   );
 }

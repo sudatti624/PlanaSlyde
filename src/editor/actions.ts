@@ -63,6 +63,7 @@ export const deleteSelection = () => {
 export const duplicateSelection = () => addNodes(commands.cloneNodes(selectedNodes(), 32), "duplicate");
 export const restackSelection = (move: commands.StackMove) =>
   applyChange("hOrder", (doc) => commands.restack(doc, slideId(), editorStore.getState().selection, move));
+export const moveLayer = (id: string, toIndex: number) => applyChange("hOrder", (doc) => commands.moveNode(doc, slideId(), id, toIndex));
 export const alignSelection = (alignment: commands.Alignment) =>
   applyChange("hAlign", (doc) => commands.alignNodes(doc, slideId(), unlockedSelection(), alignment));
 export const distributeSelection = (axis: "x" | "y") =>

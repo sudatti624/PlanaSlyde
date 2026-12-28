@@ -364,6 +364,13 @@ const ja = {
   timelineRuler: "再生位置",
   timelineStep: "クリック {n}",
   "tool.set_animations": "動きの設定",
+  selectionBar: "選択したものの操作",
+  fontSmaller: "文字を小さく",
+  fontLarger: "文字を大きく",
+  toggleBold: "太字",
+  customColor: "ほかの色",
+  animateSelection: "動きを付ける",
+  dragToChange: "左右にドラッグして変更",
 };
 
 export type MessageKey = keyof typeof ja;
@@ -734,6 +741,13 @@ const en: Record<MessageKey, string> = {
   timelineRuler: "Playhead",
   timelineStep: "Click {n}",
   "tool.set_animations": "Set motion",
+  selectionBar: "Selection tools",
+  fontSmaller: "Smaller text",
+  fontLarger: "Larger text",
+  toggleBold: "Bold",
+  customColor: "Other colour",
+  animateSelection: "Animate",
+  dragToChange: "Drag sideways to change",
 };
 
 export const MESSAGES = { ja, en };

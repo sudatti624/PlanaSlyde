@@ -5,8 +5,8 @@ import type { Curve } from "@/engine/flowGeometry";
 import { boundsOf, centerOf, rectFromPoints, unionBounds, type Frame, type Point, type Rect } from "@/engine/geometry";
 import { nodesInRect } from "@/engine/hitTest";
 import type { SceneNode, Slide } from "@/engine/model";
-import { snapRect, type Guide } from "@/engine/snap";
-import { resizeFrame, rotateFrame, scaleFrameWithin, selectionFrame, type Handle } from "@/engine/transform";
+import { snapRect, snapSides, type Guide } from "@/engine/snap";
+import { handleDirection, resizeFrame, rotateFrame, scaleFrameWithin, selectionFrame, type Handle } from "@/engine/transform";
 import { fitText, startTextEditing } from "./actions";
 import { commitPreview, discardPreview, previewChange } from "./documentStore";
 import { currentSlide, editorStore, select, selectedNodes, type Tool } from "./editorStore";
@@ -67,7 +67,7 @@ export function moveGesture(start: PointerInput, slide: Slide, size: { width: nu
   };
 }
 
-export function resizeGesture(start: PointerInput, handle: Handle): Gesture {
+export function resizeGesture(start: PointerInput, handle: Handle, slide: Slide, size: { width: number; height: number }, zoom: number): Gesture {
   const nodes = selectedNodes().filter((n) => !n.locked);
   const box = selectionFrame(nodes);
   const ids = nodes.map((n) => n.id);
@@ -77,15 +77,24 @@ export function resizeGesture(start: PointerInput, handle: Handle): Gesture {
   const proportional = single?.type === "image" && corner;
   // Scaling rotated members on one axis only would shear them.
   const uniform = !single && nodes.some((n) => n.rotation % 90 !== 0);
+  const targets = [{ x: 0, y: 0, ...size }, ...slide.nodes.filter((n) => n.visible && !ids.includes(n.id)).map(boundsOf)];
   return {
     move(input) {
       if (!box) return {};
       const delta = { x: input.world.x - start.world.x, y: input.world.y - start.world.y };
-      const next = resizeFrame(box, handle, delta, { keepAspect: uniform || input.shift !== proportional, fromCenter: input.alt });
+      const options = { keepAspect: uniform || input.shift !== proportional, fromCenter: input.alt };
+      let next = resizeFrame(box, handle, delta, options);
+      let guides: readonly Guide[] = [];
+      // Sides of rotated frames have nothing to line up with.
+      if (!input.ctrl && box.rotation === 0 && !options.keepAspect) {
+        const snap = snapSides(next, handleDirection(handle), targets, SNAP_PIXELS / zoom);
+        next = resizeFrame(box, handle, { x: delta.x + snap.dx, y: delta.y + snap.dy }, options);
+        guides = snap.guides;
+      }
       previewChange((doc) =>
         updateNodes(doc, slideId(), ids, (n) => fitText({ ...n, ...pick(single ? next : scaleFrameWithin(n, box, next)) })),
       );
-      return {};
+      return { guides };
     },
     end: (moved) => moved && commitPreview("hResize"),
     cancel,

@@ -8,6 +8,7 @@ import { SceneRenderer } from "@/renderer/SceneRenderer";
 import { useEditor, useT } from "../hooks";
 import { CanvasMenu } from "./CanvasMenu";
 import { FlowMenu } from "./FlowMenu";
+import { SelectionBar } from "./SelectionBar";
 import { TextEditor } from "./TextEditor";
 
 interface CanvasViewProps {
@@ -95,6 +96,7 @@ export function CanvasView({ dark, controller, onReady, insetLeft, insetRight, i
         {view === "flow" ? <FlowMenu controller={controller} /> : <CanvasMenu onFit={() => controller?.fit()} />}
       </ContextMenu.Root>
       {controller && <TextEditor controller={controller} />}
+      {controller && view === "slide" && <SelectionBar controller={controller} insets={{ left: insetLeft, right: insetRight, bottom: insetBottom + 76 }} />}
     </>
   );
 }

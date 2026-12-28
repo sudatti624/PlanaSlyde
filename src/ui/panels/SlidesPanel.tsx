@@ -8,6 +8,7 @@ import type { PlanaDocument, Slide } from "@/engine/model";
 import { useDocument, useEditor, useT } from "../hooks";
 import { Button } from "../primitives/Button";
 import { cn } from "../primitives/cn";
+import { DropLine, useReorder, type Reorder } from "../primitives/reorder";
 import { menuContent, menuItem, menuSeparator } from "../primitives/menu";
 
 interface ThumbnailProps { slide: Slide; size: PlanaDocument["slideSize"]; assets: PlanaDocument["assets"] }
@@ -40,14 +41,15 @@ const Thumbnail = memo(function Thumbnail({ slide, size, assets }: ThumbnailProp
   return <span ref={holder} className="block w-full overflow-hidden rounded-[10px] bg-white outline outline-line" style={{ aspectRatio: size.width / size.height }} />;
 });
 
-function SlideItem({ slide, index, count, current, connected, document: doc }: { slide: Slide; index: number; count: number; current: boolean; connected: boolean; document: PlanaDocument }) {
+function SlideItem({ slide, index, count, current, connected, document: doc, reorder }: { reorder: Reorder; slide: Slide; index: number; count: number; current: boolean; connected: boolean; document: PlanaDocument }) {
   const t = useT();
   const item = useRef<HTMLLIElement>(null);
   useEffect(() => {
     if (current) item.current?.scrollIntoView({ block: "nearest" });
   }, [current]);
   return (
-    <li ref={item} className="relative pb-5 last:pb-2">
+    <li ref={item} className="relative pb-5 last:pb-2" {...reorder.row(index)}>
+      <DropLine reorder={reorder} index={index} className="-top-1" />
       <ContextMenu.Root>
         <ContextMenu.Trigger asChild>
           <button
@@ -55,6 +57,7 @@ function SlideItem({ slide, index, count, current, connected, document: doc }: {
             aria-label={`${slide.name} (${index + 1}/${count})`}
             aria-current={current}
             onClick={() => showSlide(slide.id)}
+            {...reorder.source(index)}
             className={cn("block w-full rounded-[13px] border-2 border-transparent p-0.5 transition-[border-color,box-shadow] hover:border-active", current && "border-selection shadow-float hover:border-selection")}
           >
             <Thumbnail slide={slide} size={doc.slideSize} assets={doc.assets} />
@@ -89,13 +92,17 @@ export function SlidesPanel({ ready }: { ready: boolean }) {
   const t = useT();
   const doc = useDocument();
   const slideId = useEditor((s) => s.slideId);
+  const reorder = useReorder((from, to) => {
+    const id = doc?.slideOrder[from];
+    if (id) moveSlide(id, to);
+  });
   if (!doc) return null;
   return (
     <div className="flex h-full flex-col">
       <ol className="min-h-0 flex-1 overflow-y-auto px-3 pt-1">
         {ready && doc.slideOrder.map((id, index) => {
           const slide = doc.slides[id];
-          return slide && <SlideItem key={id} slide={slide} index={index} count={doc.slideOrder.length} current={id === slideId} connected={doc.flow.edges.some((e) => e.from === id && e.to === doc.slideOrder[index + 1])} document={doc} />;
+          return slide && <SlideItem key={id} reorder={reorder} slide={slide} index={index} count={doc.slideOrder.length} current={id === slideId} connected={doc.flow.edges.some((e) => e.from === id && e.to === doc.slideOrder[index + 1])} document={doc} />;
         })}
       </ol>
       <div className="p-3 pt-2">

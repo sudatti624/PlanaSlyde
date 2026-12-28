@@ -14,7 +14,7 @@ const styles = cva(
         primary: "bg-ink text-canvas hover:shadow-float",
         danger: "text-danger hover:bg-danger/10",
       },
-      size: { md: "h-9 px-3.5", icon: "size-9", small: "size-7 rounded-lg [&_svg]:size-[15px]" },
+      size: { md: "h-9 px-3.5", icon: "size-9", small: "size-8 rounded-lg [&_svg]:size-4" },
     },
     defaultVariants: { variant: "ghost", size: "md" },
   },
