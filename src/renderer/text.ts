@@ -1,3 +1,4 @@
+import { CanvasTextMetrics } from "pixi.js";
 import { APP_FONT } from "@/engine/fonts";
 import type { Rect } from "@/engine/geometry";
 import type { TextNode, TextStyle } from "@/engine/model";
@@ -32,6 +33,22 @@ export function measureLines(node: TextNode): { text: string; x: number; width: 
   return lines.map((text) => {
     const width = text && context ? context.measureText(text).width - letterSpacing : 0;
     return { text, width, x: align === "left" ? 0 : (node.width - width) * (align === "center" ? 0.5 : 1) };
+  });
+}
+
+/** Draws the letters in one color, exactly where PixiJS puts them. */
+export function paintLetters(ctx: CanvasRenderingContext2D, node: TextNode, lineWidth: number): void {
+  const { style } = node;
+  ctx.font = cssFont(style);
+  ctx.letterSpacing = `${style.letterSpacing}px`;
+  ctx.lineWidth = lineWidth;
+  ctx.lineJoin = "round";
+  const height = style.fontSize * style.lineHeight;
+  const { ascent, fontSize } = CanvasTextMetrics.measureFont(ctx.font);
+  measureLines(node).forEach(({ text, x }, i) => {
+    const y = i * height + Math.max(0, (height - fontSize) / 2) + ascent;
+    if (lineWidth > 0) ctx.strokeText(text, x, y);
+    ctx.fillText(text, x, y);
   });
 }
 

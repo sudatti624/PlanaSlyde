@@ -119,7 +119,8 @@ test("shows notes, the next slide and the time in the presenter window", async (
   await page.getByRole("button", { name: "発表者ツールを開く" }).click();
   const second = await again;
   await expect(second.getByTestId("notes")).toHaveText("最初のメモ\n2 行目");
-  await second.keyboard.press("Escape");
+  // The window can be gone before the key is released. What counts is checked below.
+  await second.keyboard.press("Escape").catch((e: unknown) => { if (!second.isClosed()) throw e; });
   await expect(stage).toHaveCount(0);
   await expect.poll(() => second.isClosed()).toBe(true);
 });

@@ -91,7 +91,8 @@ const objectInput = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("text"), text, x: coordinate, y: coordinate, width: length, style: style.optional(), ...placement }),
   z.strictObject({
     type: z.literal("shape"), shape: z.enum(SHAPE_KINDS), x: coordinate, y: coordinate, width: length, height: length,
-    fill: paint.nullable().optional(), stroke: strokeSchema.nullable().optional(), cornerRadius: radius.optional(), ...placement,
+    fill: paint.nullable().optional(), stroke: strokeSchema.nullable().optional(),
+    cornerRadius: radius.optional().describe("Rectangles only. Default 24, use 0 for sharp corners"), ...placement,
   }),
 ]);
 type ObjectInput = z.infer<typeof objectInput>;

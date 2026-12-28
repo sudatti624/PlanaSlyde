@@ -3,7 +3,7 @@ import { removeAnimation } from "./animationActions";
 import { animationPreview, stopAnimationPreview } from "./animationPreview";
 import { handleCopy, handlePaste } from "./clipboard";
 import { redoChange, sealHistory, undoChange } from "./documentStore";
-import { editorStore, present, selectSlides, setView, type Tool } from "./editorStore";
+import { editorStore, present, selectedNodes, selectSlides, setView, type Tool } from "./editorStore";
 import { deleteFlowSelection, nudgeSlides, selectAllSlides } from "./flowActions";
 import { openWithDialog, saveProject } from "./project";
 
@@ -68,6 +68,14 @@ function plain(key: string, e: KeyboardEvent, canvas: CanvasCommands): boolean {
       const { animationId } = editorStore.getState();
       if (animationId && e.target instanceof HTMLElement && e.target.closest("[data-motion]")) removeAnimation(animationId);
       else (flow ? deleteFlowSelection : actions.deleteSelection)();
+      return true;
+    }
+    case "enter": {
+      // On a focused control, Enter belongs to the control.
+      if (flow || (e.target instanceof HTMLElement && e.target.closest("button, a, summary, [role=button]"))) return false;
+      const [node, ...others] = selectedNodes();
+      if (node?.type !== "text" || node.locked || others.length > 0) return false;
+      actions.startTextEditing(node);
       return true;
     }
     case "escape":

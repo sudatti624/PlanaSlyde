@@ -4,7 +4,7 @@ import { REST, type Pose } from "@/engine/animation";
 import type { ImageNode, SceneNode, Shadow, ShapeNode, TextNode } from "@/engine/model";
 import { applyFill, roundedRect, shapePath } from "./paint";
 import { CanvasPath, castShadow, softEdge } from "./shadow";
-import { fontFamilies, layoutText, textBackdrop } from "./text";
+import { fontFamilies, layoutText, paintLetters, textBackdrop } from "./text";
 import type { TextureStore } from "./TextureStore";
 
 const MAX_TEXT_TEXTURE = 4096;
@@ -154,14 +154,13 @@ export class NodeView {
         this.container.addChild(g);
       }
     }
-    // A box behind the text casts the shadow. Without one, the letters do.
-    const shadow = background ? null : node.shadow;
-    const offset = shadow && shadowOffset(node, shadow);
-    const distance = offset ? Math.hypot(offset.x, offset.y) : 0;
     const line = outline ? outline.width * 2 : 0;
+    // A box behind the text casts the shadow. Without one, the letters do. Their shadow is a picture
+    // of its own, because it needs far fewer pixels than sharp letters.
+    if (!background) this.drawShadow(node, (ctx) => paintLetters(ctx, node, line));
     // Room for glyphs that reach outside of their line box.
-    const padding = Math.ceil(Math.max(style.fontSize * 0.25, line / 2) + distance + (shadow ? softEdge(shadow) : 0));
-    const limit = MAX_TEXT_TEXTURE / (Math.max(node.width, height, 1) + (shadow || outline ? padding * 2 : 0));
+    const padding = Math.ceil(Math.max(style.fontSize * 0.25, line / 2));
+    const limit = MAX_TEXT_TEXTURE / (Math.max(node.width, height, 1) + (outline ? padding * 2 : 0));
     const text = new Text({
       text: lines.join("\n"),
       resolution: Math.min(this.resolution, limit),
@@ -176,11 +175,10 @@ export class NodeView {
         letterSpacing: style.letterSpacing,
         padding,
         ...(outline && line > 0 && { stroke: { color: outline.color, width: line, join: "round" as const } }),
-        ...(shadow && offset && { dropShadow: { color: shadow.color, alpha: shadow.opacity, blur: shadow.blur, distance, angle: Math.atan2(offset.y, offset.x) } }),
       },
     });
-    // The library counts the outline and the shadow as part of the text. The letters have to stay in place.
-    text.position.set(node.width * anchor + (line + distance) * anchor - line / 2, -line / 2);
+    // The library counts the outline as part of the text. The letters have to stay in place.
+    text.position.set(node.width * anchor + line * anchor - line / 2, -line / 2);
     this.container.addChild(text);
   }
 

@@ -168,10 +168,10 @@ test("presents in full screen and measures the camera flight", async () => {
   }
 });
 
-test("measures performance", async () => {
-  const file = join(folder, "large.plana");
-  writeFileSync(file, createPlanaFile({ slides: 100, nodesPerSlide: 200 }));
-  const app = await launch(file, 9344);
+for (const shadows of [false, true]) test(`measures performance${shadows ? " with shadows" : ""}`, async () => {
+  const file = join(folder, `large-${shadows}.plana`);
+  writeFileSync(file, createPlanaFile({ slides: 100, nodesPerSlide: 200, shadows }));
+  const app = await launch(file, shadows ? 9358 : 9344);
   try {
     const { page } = app;
     const thumbnail = page.getByRole("button", { name: /\(1\/100\)$/ }).locator("canvas");
@@ -180,20 +180,23 @@ test("measures performance", async () => {
     await page.getByRole("tab", { name: "レイヤー" }).click();
     await page.getByRole("tabpanel", { name: "レイヤー" }).getByRole("button", { name: "Object 199", exact: true }).click();
 
-    // Moves the view with the wheel for two seconds and records the time between drawn frames.
+    // Moves the view back and forth around the middle of the slide for two seconds and records the time between drawn frames.
     const measure = (zoom: boolean) => page.evaluate(async (zoom) => {
       const host = document.querySelector("[data-testid=canvas]") as HTMLElement;
       const renderer = (window as unknown as { __planaRenderer: { frames: number; rendererName: string } }).__planaRenderer;
       const deltas: number[] = [];
       const before = renderer.frames;
-      let last = performance.now();
-      const end = last + 2000;
+      const box = host.getBoundingClientRect();
+      const middle = { clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 };
+      const start = performance.now();
+      let last = start;
+      const end = start + 2000;
       await new Promise<void>((done) => {
         const step = (now: number) => {
           deltas.push(now - last);
           last = now;
-          const phase = Math.sin(now / 200) * 12;
-          host.dispatchEvent(new WheelEvent("wheel", { deltaY: phase, shiftKey: !zoom, bubbles: true, cancelable: true }));
+          const phase = Math.cos(((now - start) / 1000) * 2 * Math.PI) * 12;
+          host.dispatchEvent(new WheelEvent("wheel", { ...middle, deltaY: phase, shiftKey: !zoom, bubbles: true, cancelable: true }));
           if (now < end) requestAnimationFrame(step);
           else done();
         };
@@ -210,14 +213,20 @@ test("measures performance", async () => {
         p95: sorted[Math.floor(sorted.length * 0.95)], max: sorted.at(-1), idleFrames: renderer.frames - idleStart,
       };
     }, zoom);
+    const zoomLevel = async () => Number.parseInt((await page.getByText(/^\d+%$/).textContent()) ?? "");
+    const zoomBefore = await zoomLevel();
     for (const action of ["pan", "zoom", "zoom again"]) {
       const result = await measure(action !== "pan");
       const memoryMB = memory(app.process.pid);
-      console.log(JSON.stringify({ project: "100 slides, 20000 objects", action, startupMs: Math.round(app.startup), memoryMB, ...result }));
+      console.log(JSON.stringify({ project: "100 slides, 20000 objects", shadows, action, startupMs: Math.round(app.startup), memoryMB, ...result }));
       // Sharp text for everything on the slide once took two gigabytes.
       expect(memoryMB).toBeLessThan(1000);
       expect(result.idleFrames).toBe(0);
     }
+    // The slide has to be in view, or the numbers mean nothing.
+    expect(await zoomLevel()).toBeGreaterThan(zoomBefore / 2);
+    expect(await zoomLevel()).toBeLessThan(zoomBefore * 2);
+    if (shadows) await page.screenshot({ path: "test-results/shadows-desktop.png" });
     expect(app.errors).toEqual([]);
   } finally {
     await app.close();

@@ -22,6 +22,7 @@ import { Tip } from "../primitives/Tip";
 import { Corners, hasCorners, type CornerNode } from "../panels/Corners";
 import { MARKERS, setTextBackground, ShadowPresets } from "../panels/Effects";
 import { FontPicker } from "./FontPicker";
+import { LayoutMenu } from "./LayoutMenu";
 import { SHAPE_TOOLS } from "./tools";
 
 const SIZES = [12, 16, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 80, 96, 112, 128, 144, 160, 192, 224, 256, 320, 400, 500, 640, 800, 1000, 1400, 2000];
@@ -296,7 +297,8 @@ export function ToolBar() {
   const describe = (action: string, label: string | undefined) => (label ? `${action}: ${t(label as MessageKey)}` : action);
   return (
     <div role="toolbar" aria-label={t("tools")} className="flex h-12 shrink-0 items-center gap-0.5 rounded-[16px] border border-line bg-panel px-1.5">
-      <Tip label={t("addSlide")}><Button className="px-2.5" aria-label={t("addSlide")} onClick={addSlide}><Plus aria-hidden /><span className="max-[1040px]:hidden">{t("slide")}</span></Button></Tip>
+      <Tip label={t("addSlide")}><Button className="px-2.5" aria-label={t("addSlide")} onClick={() => addSlide()}><Plus aria-hidden /><span className="max-[1040px]:hidden">{t("slide")}</span></Button></Tip>
+      <LayoutMenu />
       <Divider />
       <IconButton icon={Undo2} label={describe(t("undo"), undoLabel)} shortcut="Ctrl+Z" disabled={!undoLabel} onClick={undoChange} />
       <IconButton icon={Redo2} label={describe(t("redo"), redoLabel)} shortcut="Ctrl+Shift+Z" disabled={!redoLabel} onClick={redoChange} />

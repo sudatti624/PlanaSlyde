@@ -21,7 +21,7 @@ export class CanvasPath implements PathTarget {
 /** How far a shadow can be seen from the edge of the object, without its offset. */
 export const softEdge = (shadow: Shadow) => shadow.blur * 1.5;
 
-const MAX_SIZE = 2048;
+const MAX_SIZE = 4096;
 
 /**
  * Draws the shadow of a silhouette once, so that moving the object costs nothing more.
@@ -43,5 +43,7 @@ export function castShadow(shadow: Shadow, width: number, height: number, bleed:
   to.shadowBlur = shadow.blur * scale;
   to.shadowOffsetX = result.width;
   to.drawImage(shape, -result.width, 0);
+  // Gives the memory back at once instead of at the next garbage collection.
+  shape.width = shape.height = 0;
   return { texture: Texture.from(result, true), x: -margin, y: -margin, width: result.width / scale, height: result.height / scale };
 }

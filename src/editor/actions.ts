@@ -1,6 +1,7 @@
 /** User actions. Everything the UI, the shortcuts and the canvas trigger goes through here. */
 import * as commands from "@/engine/commands";
 import { createImage, createSlide } from "@/engine/factory";
+import { layoutNodes, type SlideLayout } from "@/engine/layouts";
 import { groupNodes, pickUnit, ungroupNodes } from "@/engine/groups";
 import { LIMITS, type AssetInfo, type PlanaDocument, type SceneNode, type Slide, type SlidePattern } from "@/engine/model";
 import { resizeAnchored } from "@/engine/transform";
@@ -99,15 +100,20 @@ export const selectAll = () => select(currentSlide()?.nodes.filter((n) => n.visi
 
 const slideName = (doc: PlanaDocument) => `${t("slide")} ${doc.slideOrder.length + 1}`;
 
-export function addSlide(): void {
+export function addSlide(layout: SlideLayout = "blank"): void {
   let id = "";
+  let nodes: SceneNode[] = [];
   applyChange("addSlide", (doc) => {
     const current = doc.slides[slideId()];
-    const slide = { ...createSlide(slideName(doc)), ...(current && { background: current.background, pattern: current.pattern }) };
+    const empty = { ...createSlide(slideName(doc)), ...(current && { background: current.background, pattern: current.pattern }) };
+    nodes = layoutNodes(layout, doc.slideSize, empty.background, { title: t("sampleTitle"), subtitle: t("sampleSubtitle"), body: t("sampleBody") }).map(fitText);
+    const slide = { ...empty, nodes };
     id = slide.id;
     return commands.insertSlide(doc, slide, current?.id ?? doc.slideOrder.at(-1) ?? null);
   });
   if (id) showSlide(id);
+  if (nodes[0]) select([nodes[0].id]);
+  void refitWhenFontsReady(nodes);
 }
 
 export function duplicateSlide(source: string): void {

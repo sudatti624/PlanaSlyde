@@ -4,7 +4,7 @@
 
 PlanaSlyde(プラナスライド)は、Windows 向けのオープンソースのプレゼンテーション作成アプリです。無料で、アカウントは不要です。作ったものはすべて手元のファイル(`.plana`)に保存されます。
 
-> **開発初期段階(0.8.0)です。** スライドの編集、保存、発表、PDF / PNG の書き出しはできますが、PPTX の入出力はまだありません。できることの一覧は [docs/development-status.md](docs/development-status.md) にあります。
+> **開発初期段階(0.8.1)です。** スライドの編集、保存、発表、PDF / PNG の書き出しはできますが、PPTX の入出力はまだありません。できることの一覧は [docs/development-status.md](docs/development-status.md) にあります。
 
 ## いまできること
 

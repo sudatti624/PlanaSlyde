@@ -6,8 +6,8 @@ import { addPicture } from "./pictures";
 const SAME = 0.001;
 
 /** Share of the pixels that differ clearly. */
-const difference = (page: Page, a: Buffer, b: Buffer) =>
-  page.evaluate(async (images) => {
+const difference = (page: Page, a: Buffer, b: Buffer, level = 60) =>
+  page.evaluate(async ({ images, level }) => {
     const [x, y] = await Promise.all(images.map(async (data) => {
       const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
       const g = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
@@ -17,9 +17,9 @@ const difference = (page: Page, a: Buffer, b: Buffer) =>
     }));
     if (!x || !y) throw new Error("no image");
     let changed = 0;
-    for (let i = 0; i < x.length; i += 4) if (Math.abs((x[i] ?? 0) - (y[i] ?? 0)) > 60) changed++;
+    for (let i = 0; i < x.length; i += 4) if (Math.abs((x[i] ?? 0) - (y[i] ?? 0)) > level) changed++;
     return changed / (x.length / 4);
-  }, [a.toString("base64"), b.toString("base64")]);
+  }, { images: [a.toString("base64"), b.toString("base64")], level });
 
 async function start(page: Page) {
   await page.goto("/");
@@ -72,6 +72,7 @@ test("keeps the letters in place when they get an outline or a shadow", async ({
   await page.getByRole("button", { name: "書式", exact: true }).click();
   const panel = page.getByRole("complementary", { name: "書式" });
   const shadow = panel.getByRole("group", { name: "影" });
+  await panel.getByRole("button", { name: "詳細設定" }).first().click();
   const picture = async () => {
     await page.waitForTimeout(250);
     return page.getByTestId("canvas").screenshot();
@@ -90,10 +91,22 @@ test("keeps the letters in place when they get an outline or a shadow", async ({
     expect(await difference(page, plain, await picture()), `outline, ${align}`).toBeLessThan(SAME);
     await shadow.getByRole("button", { name: "浮かせる" }).click();
     const visible = await picture();
-    expect(await difference(page, plain, visible), `visible shadow, ${align}`).toBeGreaterThan(SAME / 2);
+    expect(await difference(page, plain, visible, 20), `visible shadow, ${align}`).toBeGreaterThan(SAME);
     await panel.getByRole("region", { name: "影" }).locator("input[maxlength]").fill("#FFFFFF");
     await page.keyboard.press("Enter");
     expect(await difference(page, plain, await picture()), `shadow, ${align}`).toBeLessThan(SAME);
+    // Without blur and offset, a shadow hides behind the letters that cast it.
+    const exact = async (name: string, value: string) => {
+      await panel.getByRole("region", { name: "影" }).getByRole("textbox", { name }).fill(value);
+      await page.keyboard.press("Enter");
+    };
+    await exact("ぼかし", "0");
+    await exact("横のずれ", "0");
+    await exact("縦のずれ", "0");
+    await panel.getByRole("region", { name: "影" }).locator("input[maxlength]").fill("#202020");
+    await panel.getByRole("region", { name: "文字の縁取り" }).getByRole("textbox", { name: "太さ" }).fill("0");
+    await page.keyboard.press("Enter");
+    expect(await difference(page, plain, await picture()), `shadow behind the letters, ${align}`).toBeLessThan(SAME * 1.5);
     await shadow.getByRole("button", { name: "なし" }).click();
     await panel.getByRole("region", { name: "文字の縁取り" }).getByRole("textbox", { name: "太さ" }).fill("0");
     await page.keyboard.press("Enter");
