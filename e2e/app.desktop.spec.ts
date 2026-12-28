@@ -223,3 +223,19 @@ test("measures performance", async () => {
     await app.close();
   }
 });
+
+test("may read the clipboard for the paste command of the menu", async () => {
+  const file = join(folder, "clipboard.plana");
+  writeFileSync(file, createPlanaFile({ slides: 1, nodesPerSlide: 1 }));
+  const app = await launch(file, 9352);
+  try {
+    // Only whether it is allowed. The content belongs to whoever runs the test.
+    const allowed = await app.page.evaluate(() => {
+      window.focus();
+      return navigator.clipboard.read().then(() => "yes", (e: unknown) => String(e));
+    });
+    expect(allowed).toBe("yes");
+  } finally {
+    await app.close();
+  }
+});

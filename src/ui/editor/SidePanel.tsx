@@ -47,7 +47,7 @@ export function SidePanel<T extends string>({ side, width, onWidthChange, tab, o
         aria-valuemin={PANEL_WIDTH.min}
         aria-valuemax={PANEL_WIDTH.max}
         tabIndex={0}
-        className={cn("absolute inset-y-5 w-2 cursor-ew-resize rounded-full transition-colors hover:bg-active", side === "left" ? "-right-1" : "-left-1")}
+        className={cn("group absolute inset-y-5 grid w-3.5 cursor-ew-resize touch-none place-items-center", side === "left" ? "-right-3" : "-left-3")}
         onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
         onPointerMove={(e) => {
           if (e.currentTarget.hasPointerCapture(e.pointerId) && e.movementX !== 0) {
@@ -59,7 +59,9 @@ export function SidePanel<T extends string>({ side, width, onWidthChange, tab, o
           if (e.key === "ArrowLeft") resize(width - 16 * direction);
           if (e.key === "ArrowRight") resize(width + 16 * direction);
         }}
-      />
+      >
+        <span aria-hidden className="h-full w-1 rounded-full transition-colors group-hover:bg-selection/40 group-active:bg-selection/70" />
+      </div>
     </aside>
   );
 }

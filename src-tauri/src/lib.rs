@@ -7,7 +7,7 @@ mod recovery;
 
 use std::path::PathBuf;
 
-use tauri::Manager;
+use tauri::{Manager, WebviewWindowBuilder};
 
 use access::{Access, is_project};
 use commands::{LaunchFile, RecoveryState};
@@ -36,6 +36,11 @@ pub fn run() {
                 app.handle().clone(),
             ));
             app.manage(LaunchFile(launch.map(|p| p.to_string_lossy().into_owned())));
+            // Built here because the configuration cannot allow the paste command of the menu.
+            let window = app.config().app.windows.first().ok_or("no window configured")?.clone();
+            WebviewWindowBuilder::from_config(app.handle(), &window)?
+                .enable_clipboard_access()
+                .build()?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

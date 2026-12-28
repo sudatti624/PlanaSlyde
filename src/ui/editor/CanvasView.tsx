@@ -93,7 +93,7 @@ export function CanvasView({ dark, controller, onReady, insetLeft, insetRight, i
             onDrop={onDrop}
           />
         </ContextMenu.Trigger>
-        {view === "flow" ? <FlowMenu controller={controller} /> : <CanvasMenu onFit={() => controller?.fit()} />}
+        {view === "flow" ? <FlowMenu controller={controller} /> : <CanvasMenu controller={controller} />}
       </ContextMenu.Root>
       {controller && <TextEditor controller={controller} />}
       {controller && view === "slide" && <SelectionBar controller={controller} insets={{ left: insetLeft, right: insetRight, bottom: insetBottom + 76 }} />}

@@ -1,4 +1,5 @@
 /** Connects pointer input, the stores and the renderer. Runs outside of React. */
+import { createText } from "@/engine/factory";
 import { defaultRoute } from "@/engine/flow";
 import { flowBounds } from "@/engine/flowGeometry";
 import { toDegrees, unionBounds, type Point } from "@/engine/geometry";
@@ -14,6 +15,7 @@ import { assetBytes, onAssetRegistered } from "./assets";
 import { currentDocument, documentStore } from "./documentStore";
 import { currentSlide, editorStore, select, selectedNodes, selectEdge, selectSlides, setView, type View } from "./editorStore";
 import { animationPreview, stopAnimationPreview } from "./animationPreview";
+import { t } from "./settings";
 import { addSlideToFlow } from "./flowActions";
 import { beginFlowGesture, flowHitAt } from "./flowGestures";
 import { createGesture, marqueeGesture, moveGesture, resizeGesture, rotateGesture, type Feedback, type Gesture, type PointerInput } from "./gestures";
@@ -39,6 +41,8 @@ export class CanvasController {
   private feedback: Feedback = {};
   private hoverId: string | null = null;
   private spaceHeld = false;
+  /** The focus was last moved with the keyboard, so the space bar belongs to the focused control. */
+  private byKeyboard = false;
   private shownView: View = "slide";
   private flowColors = FLOW_TEXT.light;
   private route: { flow: Flow; ids: ReadonlySet<string> } | null = null;
@@ -57,8 +61,10 @@ export class CanvasController {
     host.addEventListener("pointerleave", () => this.setHover(null), { signal });
     host.addEventListener("dblclick", this.onDoubleClick, { signal });
     host.addEventListener("wheel", this.onWheel, { signal, passive: false });
-    window.addEventListener("keydown", this.onKey, { signal });
-    window.addEventListener("keyup", this.onKey, { signal });
+    // Before the panels, whose buttons and tabs would take the space bar for themselves.
+    window.addEventListener("keydown", this.onKey, { signal, capture: true });
+    window.addEventListener("keyup", this.onKey, { signal, capture: true });
+    window.addEventListener("pointerdown", () => (this.byKeyboard = false), { signal, capture: true });
     window.addEventListener("blur", () => this.setSpace(false), { signal });
     this.unsubscribe = [
       documentStore.subscribe(this.sync),
@@ -142,11 +148,16 @@ export class CanvasController {
     addSlideToFlow({ x: this.menuPoint.x - width / 2, y: this.menuPoint.y }, null);
   }
 
+  /** Where the context menu was opened, in slide coordinates. */
+  get menuPosition(): Point {
+    return this.menuPoint;
+  }
+
   /** Selects what is below the pointer, for the context menu. */
   selectAt(clientX: number, clientY: number): void {
     const doc = currentDocument(documentStore.getState());
+    this.menuPoint = this.worldAt(clientX, clientY);
     if (inFlow() && doc) {
-      this.menuPoint = this.worldAt(clientX, clientY);
       const target = flowHitAt(doc, this.menuPoint, this.viewport.zoom);
       if (!target) selectSlides([]);
       else if (target.kind === "edge") selectEdge(target.edgeId);
@@ -297,7 +308,7 @@ export class CanvasController {
     const { tool, selection } = editorStore.getState();
     if (!doc || !slide) return null;
     if (inFlow()) return beginFlowGesture(doc, input, this.viewport.zoom);
-    if (tool !== "select" && tool !== "hand") return createGesture(input, tool);
+    if (tool !== "select" && tool !== "hand") return createGesture(input, tool, slide, doc.slideSize, this.viewport.zoom);
 
     const handle = this.handleAt(screen);
     if (handle === "rotate") return rotateGesture(input);
@@ -381,6 +392,12 @@ export class CanvasController {
     const slide = currentSlide();
     const hit = slide && hitTest(slide, this.worldAt(e.clientX, e.clientY), HIT_TOLERANCE / this.viewport.zoom);
     if (hit) startTextEditing(hit);
+    else if (slide && !this.handleAt(this.screenAt(e.clientX, e.clientY))) {
+      const { x, y } = this.worldAt(e.clientX, e.clientY);
+      const text = createText(t("text"), "", { x, y, width: 640, height: 0 });
+      const lineHeight = text.style.fontSize * text.style.lineHeight;
+      startTextEditing({ ...text, y: y - lineHeight / 2 }, true);
+    }
   };
 
   private readonly onWheel = (e: WheelEvent): void => {
@@ -394,10 +411,13 @@ export class CanvasController {
   };
 
   private readonly onKey = (e: KeyboardEvent): void => {
-    if (e.code !== "Space") return;
+    if (e.key === "Tab") this.byKeyboard = true;
+    if (e.code !== "Space" || editorStore.getState().presenting) return;
     const target = e.target instanceof HTMLElement ? e.target : null;
-    if (target?.closest("input, textarea, button, [role=dialog], [role=menu], [role=slider], [role=tab]")) return;
+    if (target?.closest("input, textarea, [role=dialog], [role=menu]")) return;
+    if (this.byKeyboard && target?.closest("button, [role=slider], [role=tab]")) return;
     e.preventDefault();
+    e.stopPropagation();
     this.setSpace(e.type === "keydown");
   };
 

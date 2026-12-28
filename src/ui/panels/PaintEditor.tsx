@@ -10,7 +10,7 @@ const linear = (angle: number, ...colors: string[]): LinearPaint => ({
 const flat = (color: string): Paint => ({ type: "solid", color, opacity: 1 });
 
 const PRESETS: Paint[] = [
-  flat("#FFFFFF"), flat("#202020"), flat("#DDD2FA"), flat("#BCEBFA"), flat("#E7BCF7"), flat("#FF5798"), flat("#FFDE45"), flat("#8068F5"),
+  flat("#FFFFFF"), flat("#202020"), flat("#DDD2FA"), flat("#BCEBFA"), flat("#E7BCF7"), flat("#FF5798"), flat("#FFDE45"), flat("#8068F5"), flat("#2BB3A3"), flat("#2F6FED"),
   linear(35, "#DDD2FA", "#BCEBFA"), linear(35, "#E7BCF7", "#DDD2FA"), linear(35, "#BCEBFA", "#E7BCF7"), linear(35, "#8068F5", "#FF5798"),
   linear(90, "#FFFFFF", "#DDD2FA"), linear(35, "#FFDE45", "#FF5798"), linear(35, "#8068F5", "#BCEBFA"), linear(90, "#3B2F66", "#202020"),
 ];
@@ -39,7 +39,7 @@ export function PaintEditor({ paint, onChange, optional = false }: PaintEditorPr
   };
   return (
     <>
-      <div role="group" aria-label={t("quick")} className="grid grid-cols-8 gap-1.5">
+      <div role="group" aria-label={t("quick")} className="grid grid-cols-6 gap-2">
         {PRESETS.map((p) => (
           <button
             key={paintCss(p)}
@@ -47,7 +47,7 @@ export function PaintEditor({ paint, onChange, optional = false }: PaintEditorPr
             aria-label={p.type === "solid" ? p.color : p.stops.map((s) => s.color).join(" – ")}
             aria-pressed={same(paint, p)}
             onClick={() => onChange({ ...p, opacity: paint?.opacity ?? 1 })}
-            className="aspect-square rounded-lg border border-line transition-transform hover:scale-110 aria-pressed:ring-2 aria-pressed:ring-selection aria-pressed:ring-offset-1"
+            className="h-9 rounded-lg border border-line transition-transform hover:scale-105 aria-pressed:ring-2 aria-pressed:ring-selection aria-pressed:ring-offset-1"
             style={{ background: paintCss(p) }}
           />
         ))}

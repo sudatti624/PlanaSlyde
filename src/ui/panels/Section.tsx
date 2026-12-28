@@ -21,7 +21,7 @@ export function Advanced({ children }: { children: ReactNode }) {
         type="button"
         aria-expanded={open}
         onClick={() => updateSettings({ advanced: !open })}
-        className="-mx-1 flex h-7 items-center gap-1 rounded-lg px-1 text-ink-soft transition-colors hover:text-ink"
+        className="-mx-1 flex h-8 items-center gap-1 rounded-lg px-1 text-ink-soft transition-colors hover:text-ink"
       >
         <ChevronRight aria-hidden className={`size-3.5 transition-transform ${open ? "rotate-90" : ""}`} />
         {t("advanced")}

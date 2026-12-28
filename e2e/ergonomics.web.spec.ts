@@ -75,3 +75,56 @@ test("reorders slides and layers by dragging", async ({ page }) => {
   await layers.nth(2).getByRole("button").first().dragTo(layers.nth(0).getByRole("button").first(), { targetPosition: { x: 40, y: 3 } });
   await expect(layers.first()).toContainText("楕円");
 });
+
+test("adds text with a double click and pans with the space bar after using a panel", async ({ page }) => {
+  await page.mouse.dblclick(420, 620);
+  await page.keyboard.type("追加した文字");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "太字" })).toBeVisible();
+  await page.getByRole("tab", { name: "レイヤー" }).click();
+  const layers = page.getByRole("tabpanel", { name: "レイヤー" }).getByRole("listitem");
+  await expect(layers.first()).toContainText("追加した文字");
+
+  await page.getByRole("tab", { name: "レイアウト" }).click();
+  const canvas = page.getByTestId("canvas");
+  await page.keyboard.down("Space");
+  await expect(canvas).toHaveCSS("cursor", "grab");
+  await page.keyboard.up("Space");
+  await expect(canvas).not.toHaveCSS("cursor", "grab");
+  // With the keyboard, the space bar still presses the focused button.
+  await page.keyboard.press("Tab");
+  await page.keyboard.down("Space");
+  await expect(canvas).not.toHaveCSS("cursor", "grab");
+  await page.keyboard.up("Space");
+});
+
+test("copies and pastes from the menu, at the pointer", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByRole("tab", { name: "レイアウト" }).click();
+  await page.mouse.click(1000, 300, { button: "right" });
+  await page.screenshot({ path: "test-results/menu.png" });
+  await page.getByRole("menuitem", { name: "コピー" }).click();
+  await page.mouse.click(420, 620, { button: "right" });
+  await page.getByRole("menuitem", { name: "貼り付け" }).click();
+  await page.getByRole("tab", { name: "レイヤー" }).click();
+  await expect(page.getByRole("tabpanel", { name: "レイヤー" }).getByRole("listitem")).toHaveCount(4);
+  const x = Number(await page.getByRole("textbox", { name: "X", exact: true }).inputValue());
+  const width = Number(await page.getByRole("textbox", { name: "幅", exact: true }).inputValue());
+  expect(Math.abs(x + width / 2 - (420 - 286) / 0.4229)).toBeLessThan(4);
+  // Something newer in the clipboard wins.
+  await page.evaluate(() => navigator.clipboard.writeText("よその文字"));
+  await page.mouse.click(420, 640, { button: "right" });
+  await page.getByRole("menuitem", { name: "貼り付け" }).click();
+  await expect(page.getByRole("tabpanel", { name: "レイヤー" }).getByRole("listitem").first()).toContainText("よその文字");
+});
+
+test("snaps to the edge of the slide while drawing", async ({ page }) => {
+  await page.getByRole("tab", { name: "レイアウト" }).click();
+  await page.keyboard.press("r");
+  await page.mouse.move(289, 215);
+  await page.mouse.down();
+  await page.mouse.move(500, 380, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.getByRole("textbox", { name: "X", exact: true })).toHaveValue("0");
+  await expect(page.getByRole("textbox", { name: "Y", exact: true })).toHaveValue("0");
+});

@@ -140,7 +140,13 @@ export function marqueeGesture(start: PointerInput): Gesture {
 
 const DEFAULT_SHAPE = 320;
 
-export function createGesture(start: PointerInput, tool: Exclude<Tool, "select" | "hand">): Gesture {
+export function createGesture(pressed: PointerInput, tool: Exclude<Tool, "select" | "hand">, slide: Slide, size: { width: number; height: number }, zoom: number): Gesture {
+  const targets = [{ x: 0, y: 0, ...size }, ...slide.nodes.filter((n) => n.visible).map(boundsOf)];
+  const snapPoint = (p: Point) => {
+    const snap = snapRect({ ...p, width: 0, height: 0 }, targets, SNAP_PIXELS / zoom);
+    return { point: { x: p.x + snap.dx, y: p.y + snap.dy }, guides: snap.guides };
+  };
+  const start = { world: pressed.ctrl ? pressed.world : snapPoint(pressed.world).point };
   const make = (rect: Rect): SceneNode => (tool === "text" ? createText(t("text"), "", { ...rect, height: 0 }) : createShape(t(tool), tool, rect));
   let rect: Rect | null = null;
   // One node for the whole gesture, so that its id stays the same between previews.
@@ -149,7 +155,9 @@ export function createGesture(start: PointerInput, tool: Exclude<Tool, "select" 
 
   return {
     move(input) {
-      let { x, y } = input.world;
+      // Squares and fixed angles would be bent by it.
+      const { point, guides } = input.ctrl || input.shift ? { point: input.world, guides: [] } : snapPoint(input.world);
+      let { x, y } = point;
       if (input.shift && tool !== "text") {
         const side = Math.max(Math.abs(x - start.world.x), Math.abs(y - start.world.y));
         x = start.world.x + Math.sign(x - start.world.x || 1) * side;
@@ -157,32 +165,32 @@ export function createGesture(start: PointerInput, tool: Exclude<Tool, "select" 
       }
       if (tool === "line") {
         // A line is a box without height, rotated into the direction of the drag.
-        const dx = input.world.x - start.world.x;
-        const dy = input.world.y - start.world.y;
+        const dx = x - start.world.x;
+        const dy = y - start.world.y;
         const length = Math.hypot(dx, dy);
         let rotation = (Math.atan2(dy, dx) * 180) / Math.PI;
         if (input.shift) rotation = Math.round(rotation / 45) * 45;
         const r = (rotation * Math.PI) / 180;
         const c = { x: start.world.x + (Math.cos(r) * length) / 2, y: start.world.y + (Math.sin(r) * length) / 2 };
         previewChange((doc) => addNodes(doc, slideId(), [{ ...node, x: c.x - length / 2, y: c.y, width: length, height: 0, rotation }]));
-        return {};
+        return { guides };
       }
       rect = rectFromPoints(start.world, { x, y });
-      if (tool === "text") return { marquee: rect };
+      if (tool === "text") return { marquee: rect, guides };
       const next = place(rect);
       previewChange((doc) => addNodes(doc, slideId(), [next]));
-      return {};
+      return { guides };
     },
     end(moved) {
       editorStore.setState({ tool: "select" });
       if (tool === "text") {
         const width = moved && rect ? Math.max(40, rect.width) : 640;
-        startTextEditing(place({ x: rect && moved ? rect.x : start.world.x, y: rect && moved ? rect.y : start.world.y, width, height: 0 }), true);
+        startTextEditing(place({ x: rect && moved ? rect.x : pressed.world.x, y: rect && moved ? rect.y : pressed.world.y, width, height: 0 }), true);
         return;
       }
       if (!moved) {
         const height = tool === "line" ? 0 : DEFAULT_SHAPE;
-        const at = place({ x: start.world.x - DEFAULT_SHAPE / 2, y: start.world.y - height / 2, width: DEFAULT_SHAPE, height });
+        const at = place({ x: pressed.world.x - DEFAULT_SHAPE / 2, y: pressed.world.y - height / 2, width: DEFAULT_SHAPE, height });
         previewChange((doc) => addNodes(doc, slideId(), [at]));
       }
       commitPreview("hAdd");

@@ -371,6 +371,8 @@ const ja = {
   customColor: "ほかの色",
   animateSelection: "動きを付ける",
   dragToChange: "左右にドラッグして変更",
+  cut: "切り取り",
+  errClipboard: "クリップボードを読み取れませんでした。Ctrl+V で貼り付けてください。",
 };
 
 export type MessageKey = keyof typeof ja;
@@ -748,6 +750,8 @@ const en: Record<MessageKey, string> = {
   customColor: "Other colour",
   animateSelection: "Animate",
   dragToChange: "Drag sideways to change",
+  cut: "Cut",
+  errClipboard: "The clipboard could not be read. Paste with Ctrl+V instead.",
 };
 
 export const MESSAGES = { ja, en };

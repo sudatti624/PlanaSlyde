@@ -33,7 +33,7 @@ export function ToolBar() {
         <IconButton side="top" icon={SHAPE_TOOLS[shape].icon} label={t(SHAPE_TOOLS[shape].label)} shortcut={shortcutOf(shape)} active={isShape(tool)} onClick={() => chooseShape(shape)} />
         <DropdownMenu.Root>
           <DropdownMenu.Trigger asChild>
-            <Button size="small" className="-ml-1 w-5" aria-label={t("toolShape")}><ChevronUp className="!size-3.5" aria-hidden /></Button>
+            <Button size="small" className="h-9 w-7" aria-label={t("toolShape")}><ChevronUp className="!size-4" aria-hidden /></Button>
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
             <DropdownMenu.Content side="top" sideOffset={12} className={menuContent} onCloseAutoFocus={(e) => e.preventDefault()}>

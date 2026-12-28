@@ -32,8 +32,8 @@ export function MotionPanel() {
   const animation = slide.animations.find((a) => a.id === animationId);
   return (
     <>
+      <div data-motion className="border-b border-line"><Order slide={slide} animationId={animationId} /></div>
       {animation ? <Settings key={animation.id} animation={animation} /> : <Add count={count} />}
-      <div data-motion><Order slide={slide} animationId={animationId} /></div>
     </>
   );
 }
@@ -206,6 +206,8 @@ function Keyframes({ animation: a }: { animation: Animation }) {
   );
 }
 
+const reveal = (row: HTMLElement | null) => row?.scrollIntoView({ block: "nearest" });
+
 function Order({ slide, animationId }: { slide: Slide; animationId: string | null }) {
   const t = useT();
   const playing = useStore(animationPreview, (s) => s.playing);
@@ -217,12 +219,12 @@ function Order({ slide, animationId }: { slide: Slide; animationId: string | nul
     <Section title={t("motionList")}>
       {animations.length === 0 ? <p className="text-ink-soft">{t("timelineEmpty")}</p> : (
         <>
-          <ol aria-label={t("motionList")} className="-mx-1.5 grid gap-0.5">
+          <ol aria-label={t("motionList")} className="-mx-1.5 grid max-h-52 gap-0.5 overflow-y-auto">
             {animations.map((a, i) => {
               if (a.trigger === "click") click++;
               const active = a.id === animationId;
               return (
-                <li key={a.id} className={cn("flex items-center rounded-control", active ? "bg-active" : "hover:bg-hover")}>
+                <li key={a.id} ref={active ? reveal : null} className={cn("flex items-center rounded-control", active ? "bg-active" : "hover:bg-hover")}>
                   <button type="button" aria-pressed={active} onClick={() => selectAnimation(active ? null : a)} className="flex h-9 min-w-0 flex-1 items-center gap-2 px-2 text-left">
                     <span className={cn("grid size-5 shrink-0 place-items-center rounded-md text-xs tabular-nums", a.trigger === "click" ? "bg-selection text-white" : "text-ink-soft")}>
                       {a.trigger === "click" ? click : a.trigger === "with" ? "+" : "›"}
