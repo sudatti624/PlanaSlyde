@@ -1,5 +1,6 @@
 import { Container, Graphics, type FillGradient } from "pixi.js";
 import type { Poses } from "@/engine/animation";
+import { boundsOf, rectsIntersect, type Rect } from "@/engine/geometry";
 import type { Paint, Slide } from "@/engine/model";
 import { NodeView } from "./NodeView";
 import { applyFill } from "./paint";
@@ -22,7 +23,7 @@ export class SlideView {
     this.container.addChild(this.background, this.layer);
   }
 
-  update(slide: Slide, size: Size, resolution: number, options: { hiddenNodeId?: string | null; force?: boolean } = {}): void {
+  update(slide: Slide, size: Size, resolution: number, options: { hiddenNodeId?: string | null; force?: boolean; visible?: Rect } = {}): void {
     if (slide.background !== this.paint || size.width !== this.size.width || size.height !== this.size.height) {
       this.paint = slide.background;
       this.size = size;
@@ -44,7 +45,9 @@ export class SlideView {
         view = new NodeView(this.textures);
         this.views.set(node.id, view);
       }
-      view.update(node, resolution, options.force);
+      // Text out of sight stays coarse. Sharp pictures of everything would take gigabytes.
+      const seen = node.type !== "text" || !options.visible || rectsIntersect(boundsOf(node), options.visible);
+      view.update(node, seen ? resolution : Math.min(resolution, 1), options.force);
       if (node.id === options.hiddenNodeId) view.container.visible = false;
       else view.container.visible = node.visible;
       if (this.layer.children[index] !== view.container) this.layer.addChildAt(view.container, Math.min(index, this.layer.children.length));

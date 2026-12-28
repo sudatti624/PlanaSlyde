@@ -17,6 +17,7 @@ export interface SceneState {
 }
 
 const GRID_SPACING = 24;
+const ZOOM_SETTLE = 120;
 const GRID_TEXTURE = 64;
 
 /** Text is rasterized in steps, so that zooming does not redraw it on every frame. */
@@ -55,6 +56,9 @@ export class SceneRenderer {
   private overlayState: OverlayState = EMPTY_OVERLAY;
   private frame = 0;
   private forceRedraw = false;
+  /** Resolution of the text. Follows the zoom once it has come to rest. */
+  private resolution = 0;
+  private settle: ReturnType<typeof setTimeout> | undefined;
   private destroyed = false;
   /** Number of frames drawn since the start. Used by the performance tests. */
   frames = 0;
@@ -126,6 +130,13 @@ export class SceneRenderer {
   }
 
   setViewport(viewport: Viewport): void {
+    if (viewport.zoom !== this.view.zoom && this.resolution > 0) {
+      clearTimeout(this.settle);
+      this.settle = setTimeout(() => {
+        this.settle = undefined;
+        this.invalidate();
+      }, ZOOM_SETTLE);
+    }
     this.view = viewport;
     this.invalidate();
   }
@@ -164,7 +175,10 @@ export class SceneRenderer {
     const { view, scene } = this;
     Ticker.system.update(performance.now());
     if (scene && this.slideView) {
-      this.slideView.update(scene.slide, scene.size, textResolution(view.zoom * this.renderer.resolution), {
+      if (this.settle === undefined) this.resolution = textResolution(view.zoom * this.renderer.resolution);
+      const { width, height } = this.renderer.screen;
+      this.slideView.update(scene.slide, scene.size, this.resolution, {
+        visible: { x: -view.x / view.zoom, y: -view.y / view.zoom, width: width / view.zoom, height: height / view.zoom },
         hiddenNodeId: scene.hiddenNodeId,
         force: this.forceRedraw,
       });
@@ -227,6 +241,7 @@ export class SceneRenderer {
 
   destroy(): void {
     this.destroyed = true;
+    clearTimeout(this.settle);
     cancelAnimationFrame(this.frame);
     this.slideView?.destroy();
     this.flowLayer.destroy();

@@ -180,8 +180,8 @@ test("measures performance", async () => {
     await page.getByRole("tab", { name: "レイヤー" }).click();
     await page.getByRole("tabpanel", { name: "レイヤー" }).getByRole("button", { name: "Object 199", exact: true }).click();
 
-    // Pans with the wheel for two seconds and records the time between drawn frames.
-    const result = await page.evaluate(async () => {
+    // Moves the view with the wheel for two seconds and records the time between drawn frames.
+    const measure = (zoom: boolean) => page.evaluate(async (zoom) => {
       const host = document.querySelector("[data-testid=canvas]") as HTMLElement;
       const renderer = (window as unknown as { __planaRenderer: { frames: number; rendererName: string } }).__planaRenderer;
       const deltas: number[] = [];
@@ -193,7 +193,7 @@ test("measures performance", async () => {
           deltas.push(now - last);
           last = now;
           const phase = Math.sin(now / 200) * 12;
-          host.dispatchEvent(new WheelEvent("wheel", { deltaX: phase, deltaY: phase, bubbles: true, cancelable: true }));
+          host.dispatchEvent(new WheelEvent("wheel", { deltaY: phase, shiftKey: !zoom, bubbles: true, cancelable: true }));
           if (now < end) requestAnimationFrame(step);
           else done();
         };
@@ -209,9 +209,15 @@ test("measures performance", async () => {
         fps: (1000 * sorted.length) / sorted.reduce((a, b) => a + b, 0),
         p95: sorted[Math.floor(sorted.length * 0.95)], max: sorted.at(-1), idleFrames: renderer.frames - idleStart,
       };
-    });
-    console.log(JSON.stringify({ project: "100 slides, 20000 objects", startupMs: Math.round(app.startup), memoryMB: memory(app.process.pid), ...result }));
-    expect(result.idleFrames).toBe(0);
+    }, zoom);
+    for (const action of ["pan", "zoom", "zoom again"]) {
+      const result = await measure(action !== "pan");
+      const memoryMB = memory(app.process.pid);
+      console.log(JSON.stringify({ project: "100 slides, 20000 objects", action, startupMs: Math.round(app.startup), memoryMB, ...result }));
+      // Sharp text for everything on the slide once took two gigabytes.
+      expect(memoryMB).toBeLessThan(1000);
+      expect(result.idleFrames).toBe(0);
+    }
     expect(app.errors).toEqual([]);
   } finally {
     await app.close();
