@@ -16,10 +16,11 @@ interface CanvasViewProps {
   onReady: (controller: CanvasController | null) => void;
   insetLeft: number;
   insetRight: number;
+  insetBottom: number;
 }
 
 /** Hosts the GPU canvas. React only creates it; drawing happens outside of React. */
-export function CanvasView({ dark, controller, onReady, insetLeft, insetRight }: CanvasViewProps) {
+export function CanvasView({ dark, controller, onReady, insetLeft, insetRight, insetBottom }: CanvasViewProps) {
   const t = useT();
   const view = useEditor((s) => s.view);
   const host = useRef<HTMLDivElement>(null);
@@ -67,7 +68,7 @@ export function CanvasView({ dark, controller, onReady, insetLeft, insetRight }:
     };
   }, [onReady]);
 
-  useEffect(() => controller?.setInsets({ top: 28, bottom: 88, left: insetLeft + 20, right: insetRight + 20 }), [controller, insetLeft, insetRight]);
+  useEffect(() => controller?.setInsets({ top: 28, bottom: 88 + insetBottom, left: insetLeft + 20, right: insetRight + 20 }), [controller, insetLeft, insetRight, insetBottom]);
   useEffect(() => controller?.setDark(dark), [controller, dark]);
   useEffect(() => renderer?.setGridColor(dark ? "#3A3548" : "#DEDEDE", 1), [renderer, dark]);
 

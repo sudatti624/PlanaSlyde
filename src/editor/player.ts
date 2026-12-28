@@ -1,4 +1,5 @@
 /** Plays a presentation. Runs outside of React and draws only while something moves. */
+import { buildTimeline, evaluate, isMoving, type Poses, type Timeline } from "@/engine/animation";
 import { defaultEdge } from "@/engine/flow";
 import { slideRect } from "@/engine/flowGeometry";
 import type { FlowEdge, PlanaDocument, TextNode, Transition } from "@/engine/model";
@@ -13,6 +14,11 @@ export interface PlayerState {
   /** Connections to choose from, the default first. */
   choices: readonly FlowEdge[];
   moving: boolean;
+  /** Whether animations are still running, apart from endless ones. */
+  animating: boolean;
+  /** Animation steps that have begun, not counting the automatic one. */
+  step: number;
+  steps: number;
   ended: boolean;
   canGoBack: boolean;
 }
@@ -23,6 +29,10 @@ export class Player {
   private running: { edge: FlowEdge; transition: Transition; start: number | null } | null = null;
   private ended = false;
   private frame = 0;
+  /** When the animation steps of the current slide began. */
+  private starts: number[] = [];
+  private settled = true;
+  private readonly timelines = new Map<string, Timeline>();
 
   constructor(
     private readonly renderer: PlayerRenderer,
@@ -34,8 +44,8 @@ export class Player {
     this.current = start;
   }
 
-  /** Loads pictures and fonts before the first frame. */
-  async prepare(): Promise<void> {
+  /** Loads pictures and fonts before the first frame. `finished` shows the first slide after its animations. */
+  async prepare(finished = false): Promise<void> {
     const images = [...usedAssetIds(this.doc)].map((id) => {
       const info = this.doc.assets[id];
       const bytes = assetBytes(id);
@@ -43,7 +53,7 @@ export class Player {
     });
     const texts = Object.values(this.doc.slides).flatMap((s) => s.nodes.filter((n): n is TextNode => n.type === "text"));
     await Promise.all([loadFonts(texts), ...images]);
-    this.show();
+    this.enter(finished);
   }
 
   dispose(): void {
@@ -53,13 +63,26 @@ export class Player {
 
   get state(): PlayerState {
     const choices = this.doc.flow.edges.filter((e) => e.from === this.current).sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
-    return { slideId: this.current, choices, moving: this.running !== null, ended: this.ended, canGoBack: this.visited.length > 0 || this.ended };
+    return {
+      slideId: this.current, choices, moving: this.running !== null, ended: this.ended,
+      canGoBack: this.visited.length > 0 || this.ended || this.starts.length > 1,
+      animating: !this.settled, step: Math.max(0, this.starts.length - 1), steps: this.timeline(this.current).steps.length - 1,
+    };
+  }
+
+  private timeline(slideId: string): Timeline {
+    let timeline = this.timelines.get(slideId);
+    const slide = this.doc.slides[slideId];
+    if (!timeline) this.timelines.set(slideId, (timeline = slide ? buildTimeline(slide, this.doc.slideSize) : { items: [], steps: [{ duration: 0 }] }));
+    return timeline;
   }
 
   /** Returns false when the presentation is over. While something moves, this skips to its end. */
   next(): boolean {
     if (this.ended) return false;
     if (this.running) this.finish();
+    else if (!this.settled) this.skipStep();
+    else if (this.starts.length < this.timeline(this.current).steps.length) this.beginStep();
     else {
       const edge = defaultEdge(this.doc.flow, this.current);
       if (edge) this.follow(edge);
@@ -79,10 +102,21 @@ export class Player {
   back(): void {
     if (this.running) {
       this.running = null;
-      cancelAnimationFrame(this.frame);
-    } else if (this.ended) this.ended = false;
-    else this.current = this.visited.pop() ?? this.current;
-    this.show();
+      return this.enter(true);
+    }
+    if (this.ended) {
+      this.ended = false;
+      return this.play();
+    }
+    // Takes back one step after the other, then returns to the end of the slide before.
+    if (this.starts.length > 1) {
+      this.starts.pop();
+      return this.skipStep();
+    }
+    const previous = this.visited.pop();
+    if (previous === undefined) return;
+    this.current = previous;
+    this.enter(true);
   }
 
   restart(): void {
@@ -93,10 +127,11 @@ export class Player {
     cancelAnimationFrame(this.frame);
     if (this.current !== start) this.visited.push(this.current);
     this.current = start;
-    this.show();
+    this.enter(false);
   }
 
   follow(edge: FlowEdge): void {
+    cancelAnimationFrame(this.frame);
     const transition: Transition = this.reducedMotion && edge.transition.type !== "none" ? { ...edge.transition, type: "fade", duration: 200 } : edge.transition;
     this.running = { edge, transition, start: null };
     if (transition.type === "none" || transition.duration === 0) return this.finish();
@@ -112,9 +147,12 @@ export class Player {
     const time = run.start === null || now === null ? 0 : (now - run.start) / run.transition.duration;
     if (time >= 1) return this.finish();
     const { from, to } = run.edge;
+    const clock = now ?? performance.now();
     this.renderer.draw({
       doc: this.doc,
       current: from,
+      // The next slide waits in its first state until it has arrived.
+      poses: new Map([[to, evaluate(this.timeline(to), [], 0)], [from, evaluate(this.timeline(from), this.starts, clock)]]),
       transition: { from, to, frame: evaluateTransition(run.transition, slideRect(this.doc, from), slideRect(this.doc, to), time) },
     });
     this.frame = requestAnimationFrame(this.step);
@@ -126,11 +164,48 @@ export class Player {
     this.visited.push(this.current);
     this.current = this.running.edge.to;
     this.running = null;
-    this.show();
+    this.enter(false);
   }
 
-  private show(): void {
-    this.renderer.draw({ doc: this.doc, current: this.current, transition: null });
+  /** Shows the current slide, either from its beginning or after all of its steps. */
+  private enter(finished: boolean): void {
+    cancelAnimationFrame(this.frame);
+    const now = performance.now();
+    const { steps } = this.timeline(this.current);
+    this.starts = finished ? steps.map((s) => now - s.duration) : [now];
+    if (this.reducedMotion) return this.skipStep();
+    this.play();
+  }
+
+  private beginStep(): void {
+    this.starts.push(performance.now());
+    if (this.reducedMotion) this.skipStep();
+    else this.play();
+  }
+
+  private skipStep(): void {
+    const index = this.starts.length - 1;
+    this.starts[index] = Math.min(this.starts[index] ?? 0, performance.now() - (this.timeline(this.current).steps[index]?.duration ?? 0));
+    this.play();
+  }
+
+  private play(): void {
+    cancelAnimationFrame(this.frame);
+    this.settled = false;
+    this.tick(performance.now());
     this.onChange(this.state);
   }
+
+  /** Draws the current slide, again and again as long as something changes. */
+  private readonly tick = (now: number): void => {
+    const timeline = this.timeline(this.current);
+    const { starts } = this;
+    const poses: Poses = evaluate(timeline, starts, now);
+    this.renderer.draw({ doc: this.doc, current: this.current, transition: null, poses: new Map([[this.current, poses]]) });
+    const index = starts.length - 1;
+    const wasSettled = this.settled;
+    this.settled = now - (starts[index] ?? 0) >= (timeline.steps[index]?.duration ?? 0);
+    if (this.settled && !wasSettled) this.onChange(this.state);
+    if (this.reducedMotion ? !this.settled : isMoving(timeline, starts, now)) this.frame = requestAnimationFrame(this.tick);
+  };
 }

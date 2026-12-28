@@ -32,7 +32,7 @@ export function removeNodes(doc: PlanaDocument, slideId: string, ids: Iterable<s
   const targets = new Set(ids);
   return updateSlide(doc, slideId, (s) => {
     const nodes = s.nodes.filter((n) => !targets.has(n.id));
-    return nodes.length === s.nodes.length ? s : { ...s, nodes };
+    return nodes.length === s.nodes.length ? s : { ...s, nodes, animations: s.animations.filter((a) => !targets.has(a.nodeId)) };
   });
 }
 
@@ -126,7 +126,12 @@ export function insertSlide(doc: PlanaDocument, slide: Slide, afterId: string | 
   };
 }
 
-export const cloneSlide = (slide: Slide, name: string): Slide => ({ ...slide, id: createId(), name, nodes: cloneNodes(slide.nodes) });
+export function cloneSlide(slide: Slide, name: string): Slide {
+  const nodes = cloneNodes(slide.nodes);
+  const ids = new Map(slide.nodes.map((n, i) => [n.id, nodes[i]?.id ?? n.id]));
+  const animations = slide.animations.map((a) => ({ ...a, id: createId(), nodeId: ids.get(a.nodeId) ?? a.nodeId }));
+  return { ...slide, id: createId(), name, nodes, animations };
+}
 
 /** The last remaining slide cannot be removed. */
 export function removeSlide(doc: PlanaDocument, slideId: string): PlanaDocument {

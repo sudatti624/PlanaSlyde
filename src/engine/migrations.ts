@@ -18,6 +18,10 @@ const STEPS: ((doc: RawDocument) => void)[] = [
     if (Array.isArray(flow.edges))
       flow.edges = flow.edges.map((e: unknown) => (isObject(e) ? { ...e, allowLoop: false, transition: DEFAULT_TRANSITION } : e));
   },
+  // 3: animations.
+  ({ slides }) => {
+    for (const slide of slides.values()) slide.animations = [];
+  },
 ];
 
 export function migrate(doc: RawDocument): RawDocument {

@@ -1,4 +1,6 @@
 import * as actions from "./actions";
+import { removeAnimation } from "./animationActions";
+import { animationPreview, stopAnimationPreview } from "./animationPreview";
 import { handleCopy, handlePaste } from "./clipboard";
 import { redoChange, sealHistory, undoChange } from "./documentStore";
 import { editorStore, present, select, selectSlides, setView, type Tool } from "./editorStore";
@@ -58,11 +60,16 @@ function plain(key: string, e: KeyboardEvent, canvas: CanvasCommands): boolean {
   const nudge = flow ? nudgeSlides : actions.nudgeSelection;
   switch (key) {
     case "delete":
-    case "backspace":
-      (flow ? deleteFlowSelection : actions.deleteSelection)();
+    case "backspace": {
+      // In the lists of animations, only the animation goes, not its object.
+      const { animationId } = editorStore.getState();
+      if (animationId && e.target instanceof HTMLElement && e.target.closest("[data-motion]")) removeAnimation(animationId);
+      else (flow ? deleteFlowSelection : actions.deleteSelection)();
       return true;
+    }
     case "escape":
-      if (!canvas.cancelGesture()) {
+      if (animationPreview.getState().poses) stopAnimationPreview();
+      else if (!canvas.cancelGesture()) {
         if (editorStore.getState().tool !== "select") editorStore.setState({ tool: "select" });
         else if (flow) selectSlides([]);
         else select([]);

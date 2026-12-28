@@ -1,5 +1,6 @@
 import "pixi.js/unsafe-eval";
 import { autoDetectRenderer, Container, Graphics, Sprite, Ticker, type Renderer } from "pixi.js";
+import type { Poses } from "@/engine/animation";
 import { slideRect } from "@/engine/flowGeometry";
 import { rectsIntersect, toRadians, type Rect } from "@/engine/geometry";
 import type { ImageMime, PlanaDocument, Slide } from "@/engine/model";
@@ -13,6 +14,8 @@ export interface PlayerFrame {
   current: string;
   /** Set while a transition is running. */
   transition: { from: string; to: string; frame: TransitionFrame } | null;
+  /** State of the animations by slide id. */
+  poses: ReadonlyMap<string, Poses>;
 }
 
 interface Stage { slide: string; container: Container; view: SlideView; mask: Graphics }
@@ -94,7 +97,9 @@ export class PlayerRenderer {
     const [first, second] = this.assign(transition ? [transition.from, transition.to] : [state.current]);
     for (const stage of [first, second]) {
       const slide: Slide | undefined = stage ? doc.slides[stage.slide] : undefined;
-      if (stage && slide) stage.view.update(slide, doc.slideSize, resolution, { force: this.force });
+      if (!stage || !slide) continue;
+      stage.view.update(slide, doc.slideSize, resolution, { force: this.force });
+      stage.view.pose(state.poses.get(slide.id) ?? null);
     }
     this.force = false;
     for (const s of this.stages) {

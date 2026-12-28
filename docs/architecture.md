@@ -35,6 +35,10 @@ flowchart TB
 
 React は文書の必要な部分だけを購読して、パネルを描画します。フレームごとの処理は React の外にあります。
 
+## アニメーション
+
+`engine/animation.ts` が時刻から表示用の差分を求め、`SlideView.pose` が重ねます。編集画面では `editor/animationPreview.ts`、発表では `editor/player.ts` が時刻を進めます([animation-engine.md](animation-engine.md))。
+
 ## 履歴
 
 文書のスナップショットを最大 200 件保持します。構造を共有するため、1 件ごとの負担は変更箇所の分だけです。スライダーのような連続入力は、同じ `mergeKey` を持つ間は 1 件にまとまります。
@@ -48,5 +52,4 @@ React は文書の必要な部分だけを購読して、パネルを描画し�
 ## 今後の拡張点
 
 - **発表・書き出し**: `SlideView` は編集用の表示(選択枠、グリッド)を含みません。発表画面もこれを使います。
-- **アニメーション**: 時刻を受け取り、文書の値を上書きした表示用の値を返す層を `engine` に加えます([animation-engine.md](animation-engine.md))。
 - **WebGPU**: `SceneRenderer.create` の `preference` を変えるだけで試せます。

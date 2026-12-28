@@ -5,7 +5,7 @@
 | ツール | 権限 | 説明 |
 | --- | --- | --- |
 | `get_project` | 読み取り | Overview of the open presentation: size, slides in list order, what the user has selected. Call this first. |
-| `get_slide` | 読み取り | All objects of one slide with position, text and style. Later objects lie on top. |
+| `get_slide` | 読み取り | All objects of one slide with position, text and style, and its animations in playback order. Later objects lie on top. |
 | `get_slide_preview` | プレビュー | A picture of the slide exactly as it is presented. Use it to judge the design after editing. |
 | `check_slides` | 読み取り | Finds text that leaves the slide, overlapping texts, weak contrast, tiny text, unreachable slides and endless loops. Checks everything when slideIds is missing. |
 | `create_project` | 新規作成と保存 | Closes the open presentation and starts an empty one with a single slide. Refused while there are unsaved changes. |
@@ -19,6 +19,7 @@
 | `update_objects` | オブジェクト | Changes objects of one slide. Only the given properties change; style is merged. |
 | `arrange_objects` | オブジェクト | Aligns objects to each other (a single one to the slide), spaces three or more evenly, or changes the stacking order. |
 | `delete_objects` | オブジェクトの削除 | Deletes objects of one slide. |
+| `set_animations` | オブジェクト | Animates objects of one slide, in playback order. replace removes the existing animations first, append adds to them. kind in: appear fade move fly zoom wipe spin; out: the same; emphasis: pulse shake wiggle flash float turn grow travel. trigger click waits for the presenter, with starts together with the previous one, after follows it. Leave options out to get good defaults. Use few animations, and only where they help to follow the talk. |
 | `get_flow` | 読み取り | Positions of the slides on the flow canvas and the connections between them, with their transitions. Playback follows the default connections from the start slide. |
 | `update_flow` | フロー | Sets the start slide, the background seen while the camera moves, or positions of slides. With arrange, all slides are laid out automatically. Slides far apart make longer camera flights. |
 | `connect_slides` | フロー | Connects slides for playback. Several connections from one slide are branches the presenter can choose from; one of them is the default. Existing connections are updated. allowLoop marks an intended loop. |

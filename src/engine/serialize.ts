@@ -80,6 +80,9 @@ export function deserializeDocument(files: Files): { doc: PlanaDocument; assets:
     const slide = parse(slideSchema, raw.slides.get(id), path);
     if (slide.id !== id) throw new DocumentFormatError(`Slide id mismatch: ${path}`);
     if (new Set(slide.nodes.map((n) => n.id)).size !== slide.nodes.length) throw new DocumentFormatError(`Duplicate object id: ${path}`);
+    const nodeIds = new Set(slide.nodes.map((n) => n.id));
+    if (slide.animations.some((a) => !nodeIds.has(a.nodeId)) || new Set(slide.animations.map((a) => a.id)).size !== slide.animations.length)
+      throw new DocumentFormatError(`Invalid animations: ${path}`);
     slides[id] = slide;
   }
   for (const [key, info] of Object.entries(meta.assets)) {

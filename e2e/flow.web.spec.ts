@@ -126,11 +126,16 @@ test("moves the view by dragging and zooms with the wheel", async ({ page }) => 
   await expect(slides(page)).toHaveCount(1);
 });
 
+/** Two presses at the same moment, so that the second one always meets the movement started by the first. */
+const pressTwice = (page: Page, key: string) =>
+  page.evaluate((k) => [0, 1].forEach(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }))), key);
+
 test("presents with a camera flight, goes back and ends", async ({ page }) => {
   await openFlow(page, 3);
   await page.getByRole("button", { name: "発表", exact: true }).click();
   await expect(stage(page)).toHaveAttribute("data-moving", "false");
   const first = await stage(page).getAttribute("data-slide");
+  const ids = await page.evaluate(() => (window as unknown as { __planaPlayer: { last: { doc: { slideOrder: string[] } } } }).__planaPlayer.last.doc.slideOrder);
   await page.screenshot({ path: "test-results/present.png" });
   const moved = await watchMovement(page);
   await page.keyboard.press("ArrowRight");
@@ -150,8 +155,11 @@ test("presents with a camera flight, goes back and ends", async ({ page }) => {
   await page.keyboard.press("ArrowLeft");
   await expect(stage(page)).toHaveAttribute("data-slide", first ?? "");
   // A second press skips to the end of the running transition.
-  for (let i = 0; i < 4; i++) await page.keyboard.press("Space");
-  await expect(stage(page)).toHaveAttribute("data-moving", "false");
+  for (const index of [1, 2]) {
+    await pressTwice(page, " ");
+    await expect(stage(page)).toHaveAttribute("data-moving", "false");
+    await expect(stage(page)).toHaveAttribute("data-slide", ids[index] ?? "");
+  }
   await page.keyboard.press("Space");
   await expect(page.getByText("発表は終わりです")).toBeVisible();
   await page.keyboard.press("Space");

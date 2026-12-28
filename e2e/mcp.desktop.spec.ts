@@ -90,6 +90,10 @@ test("lets an AI application build, check, preview and undo", async () => {
     expect(issues.slides).toMatchObject([{ slideId: summary, issues: [{ kind: "outside" }] }]);
     await ok("update_objects", { slideId: summary, objects: [{ id: issues.slides[0]?.issues[0]?.objectId, x: 200, y: 200 }] });
     expect(((await ok("check_slides")) as unknown as { slides: { slideId: string }[] }).slides.map((s) => s.slideId)).not.toContain(summary);
+    const { objects } = (await ok("get_slide", { slideId: intro })) as unknown as { objects: { id: string }[] };
+    await ok("set_animations", { slideId: intro, mode: "replace", animations: objects.map((o, i) => ({ objectId: o.id, kind: "in", preset: i === 0 ? "wipe" : "move", trigger: i === 0 ? "after" : "with", delay: i * 150 })) });
+    expect((await ok("get_slide", { slideId: intro })).animations).toMatchObject([{ preset: "wipe", delay: 0 }, { preset: "move", delay: 150 }, { preset: "move", delay: 300 }]);
+    expect((await call("set_animations", { slideId: intro, mode: "append", animations: [{ objectId: objects[0]?.id, kind: "in", preset: "pulse" }] })).isError).toBe(true);
     await ok("set_transitions", { transition: { duration: 900, tilt: 5 } });
     await ok("transaction", { action: "commit" });
 

@@ -13,6 +13,7 @@ import { finishTextEditing, startTextEditing } from "./actions";
 import { assetBytes, onAssetRegistered } from "./assets";
 import { currentDocument, documentStore } from "./documentStore";
 import { currentSlide, editorStore, select, selectedNodes, selectEdge, selectSlides, setView, type View } from "./editorStore";
+import { animationPreview, stopAnimationPreview } from "./animationPreview";
 import { addSlideToFlow } from "./flowActions";
 import { beginFlowGesture, flowHitAt } from "./flowGestures";
 import { createGesture, marqueeGesture, moveGesture, resizeGesture, rotateGesture, type Feedback, type Gesture, type PointerInput } from "./gestures";
@@ -62,6 +63,10 @@ export class CanvasController {
     this.unsubscribe = [
       documentStore.subscribe(this.sync),
       editorStore.subscribe(this.sync),
+      animationPreview.subscribe(({ poses }, before) => {
+        renderer.setPoses(poses);
+        if ((poses === null) !== (before.poses === null)) this.updateOverlay();
+      }),
       onAssetRegistered((info, bytes) => void renderer.loadTexture(info.id, bytes, info.mime)),
     ];
     for (const info of Object.values(currentDocument(documentStore.getState())?.assets ?? {})) {
@@ -219,6 +224,10 @@ export class CanvasController {
       this.renderer.setOverlay({ ...EMPTY_OVERLAY, marquee: this.feedback.marquee ?? null, guides: this.feedback.guides ?? [] });
       return;
     }
+    if (animationPreview.getState().poses) {
+      this.renderer.setOverlay(EMPTY_OVERLAY);
+      return;
+    }
     const { editing, selection } = editorStore.getState();
     const nodes = selectedNodes();
     const hover = this.hoverId && !selection.includes(this.hoverId) ? currentSlide()?.nodes.find((n) => n.id === this.hoverId) : undefined;
@@ -263,6 +272,7 @@ export class CanvasController {
 
   private readonly onPointerDown = (e: PointerEvent): void => {
     if (this.pointer || e.button === 2) return;
+    stopAnimationPreview();
     finishTextEditing();
     this.host.focus({ preventScroll: true });
     this.host.setPointerCapture(e.pointerId);
@@ -315,7 +325,7 @@ export class CanvasController {
         this.updateCursor(screen);
         return;
       }
-      if (editorStore.getState().tool === "select" && !this.spaceHeld) {
+      if (editorStore.getState().tool === "select" && !this.spaceHeld && !animationPreview.getState().poses) {
         const slide = currentSlide();
         const hit = slide && hitTest(slide, toWorld(screen, this.viewport), HIT_TOLERANCE / this.viewport.zoom);
         this.setHover(hit?.id ?? null);

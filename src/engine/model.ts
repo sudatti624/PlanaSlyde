@@ -7,11 +7,12 @@ import { z } from "zod";
 // The JIT mode of zod relies on `new Function`, which our CSP forbids.
 z.config({ jitless: true });
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export const LIMITS = {
   slides: 2_000,
   nodesPerSlide: 5_000,
+  animationsPerSlide: 2_000,
   textLength: 100_000,
   coordinate: 1_000_000,
   slideSize: { min: 64, max: 8192 },
@@ -88,24 +89,75 @@ const imageNode = z.object({
 
 const sceneNode = z.discriminatedUnion("type", [textNode, shapeNode, imageNode]);
 
+const curveValue = z.number().min(-3).max(4);
+/** Control points of a cubic Bezier curve. */
+const bezierSchema = z.tuple([unit, curveValue, unit, curveValue]);
+
+export const easingSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("bezier"), points: bezierSchema }),
+  /** bounce: 0 settles without overshoot, 1 swings for long. */
+  z.object({ type: z.literal("spring"), bounce: unit }),
+  z.object({ type: z.literal("bounce") }),
+  z.object({ type: z.literal("steps"), count: z.number().int().min(1).max(100) }),
+]);
+
+export const ANIMATED_PROPERTIES = ["x", "y", "scale", "rotation", "opacity", "insetLeft", "insetRight", "insetTop", "insetBottom"] as const;
+
+/**
+ * Values are relative to the design: x and y are offsets in pixels, rotation in
+ * degrees, scale and opacity are factors, insets hide a fraction from that side.
+ */
+export const trackSchema = z.object({
+  property: z.enum(ANIMATED_PROPERTIES),
+  /** at: fraction of the duration. The easing of the animation applies between two keys. */
+  keys: z.array(z.object({ at: unit, value: finite })).min(1).max(200),
+});
+
+export const ANIMATION_KINDS = ["in", "emphasis", "out"] as const;
+export const ANIMATION_TRIGGERS = ["click", "with", "after"] as const;
+export const TRANSIT_PRESETS = ["appear", "fade", "move", "fly", "zoom", "wipe", "spin"] as const;
+export const EMPHASIS_PRESETS = ["pulse", "shake", "wiggle", "flash", "float", "turn", "grow", "travel"] as const;
+
+export const animationSchema = z.object({
+  id,
+  nodeId: id,
+  /** "in" hides the object until it starts, "out" hides it once it has ended. */
+  kind: z.enum(ANIMATION_KINDS),
+  /** "keyframes" plays the tracks. All others are generated from their parameters. */
+  preset: z.enum([...TRANSIT_PRESETS, ...EMPHASIS_PRESETS, "keyframes"]),
+  /** Direction of the movement. */
+  direction: z.enum(["left", "right", "up", "down"]),
+  /** Strength of the preset. 1 is the usual one. */
+  amount: z.number().min(0).max(10),
+  tracks: z.array(trackSchema).max(ANIMATED_PROPERTIES.length),
+  /** click: waits for the presenter. with: together with the previous one. after: when everything before has ended. */
+  trigger: z.enum(ANIMATION_TRIGGERS),
+  /** Milliseconds. */
+  delay: z.number().min(0).max(600_000),
+  duration: z.number().min(0).max(600_000),
+  /** Number of runs. 0 repeats until the slide is left. Emphasis only. */
+  repeat: z.number().int().min(0).max(1000),
+  easing: easingSchema,
+});
+
 export const slideSchema = z.object({
   id,
   name,
   background: paintSchema,
   /** Painted in order: the last node is on top. */
   nodes: z.array(sceneNode).max(LIMITS.nodesPerSlide),
+  /** In playback order. */
+  animations: z.array(animationSchema).max(LIMITS.animationsPerSlide),
 });
 
 export const TRANSITION_TYPES = ["none", "fade", "push", "wipe", "zoom", "camera"] as const;
-
-const curveValue = z.number().min(-3).max(4);
 
 export const transitionSchema = z.object({
   type: z.enum(TRANSITION_TYPES),
   /** Milliseconds. */
   duration: z.number().min(0).max(20_000),
   /** Control points of a cubic Bezier curve. */
-  easing: z.tuple([unit, curveValue, unit, curveValue]),
+  easing: bezierSchema,
   direction: z.enum(["left", "right", "up", "down"]),
   /** Camera only: how far it pulls back on the way. */
   lift: z.number().min(0).max(3),
@@ -158,6 +210,11 @@ export type ShapeKind = ShapeNode["shape"];
 export type ImageNode = z.infer<typeof imageNode>;
 export type SceneNode = z.infer<typeof sceneNode>;
 export type Slide = z.infer<typeof slideSchema>;
+export type Easing = z.infer<typeof easingSchema>;
+export type Track = z.infer<typeof trackSchema>;
+export type AnimatedProperty = Track["property"];
+export type Animation = z.infer<typeof animationSchema>;
+export type AnimationPreset = Animation["preset"];
 export type Flow = z.infer<typeof flowSchema>;
 export type Transition = z.infer<typeof transitionSchema>;
 export type FlowEdge = Flow["edges"][number];

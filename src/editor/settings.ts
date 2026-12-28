@@ -4,7 +4,7 @@ import { translate, type Language, type MessageKey } from "@/i18n/messages";
 
 export type Theme = "system" | "light" | "dark";
 export type LeftTab = "slides" | "layers";
-export type RightTab = "design" | "layout";
+export type RightTab = "design" | "layout" | "motion";
 
 export interface Settings {
   theme: Theme;
@@ -16,6 +16,7 @@ export interface Settings {
   rightWidth: number;
   leftTab: LeftTab;
   rightTab: RightTab;
+  timelineOpen: boolean;
   /** Whether the advanced sections are expanded. */
   advanced: boolean;
 }
@@ -34,6 +35,7 @@ export const settingsStore = createStore<Settings>()(
       rightWidth: 272,
       leftTab: "slides",
       rightTab: "design",
+      timelineOpen: false,
       advanced: false,
     }),
     { name: "planaslyde.settings", version: 1 },

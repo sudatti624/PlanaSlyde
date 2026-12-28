@@ -3,11 +3,12 @@
  * operations and the same history as the user interface.
  */
 import { z } from "zod";
+import { createAnimation, presetsOf } from "@/engine/animation";
 import * as commands from "@/engine/commands";
 import { checkSlide } from "@/engine/checks";
 import { createImage, createShape, createSlide, createText, solid } from "@/engine/factory";
 import * as flow from "@/engine/flow";
-import { IMAGE_MIME_TYPES, LIMITS, paintSchema, SHAPE_KINDS, strokeSchema, textStyleSchema, transitionSchema, type PlanaDocument, type SceneNode, type Slide } from "@/engine/model";
+import { animationSchema, IMAGE_MIME_TYPES, LIMITS, paintSchema, SHAPE_KINDS, strokeSchema, textStyleSchema, transitionSchema, type PlanaDocument, type SceneNode, type Slide } from "@/engine/model";
 import type { McpPermission } from "@/platform";
 import { loadFonts } from "@/renderer/text";
 import { fitText } from "../actions";
@@ -139,6 +140,10 @@ function patchNode(node: SceneNode, patch: ObjectPatch): SceneNode {
   return { ...box, ...(fill !== undefined && { fill: toFill(fill) }), ...(stroke !== undefined && { stroke }) };
 }
 
+const { nodeId: _nodeId, id: _id, kind, preset, ...animationOptions } = animationSchema.shape;
+const animationInput = z.strictObject({ objectId: id, kind, preset, ...z.object(animationOptions).partial().shape })
+  .refine((a) => a.preset === "keyframes" || presetsOf(a.kind).includes(a.preset), "This preset does not belong to this kind.");
+
 // Access to the document
 
 function document(): PlanaDocument {
@@ -223,9 +228,9 @@ export const TOOLS: readonly Tool[] = [
   }),
   define({
     name: "get_slide", title: "Get slide", permission: "read", readOnly: true,
-    description: "All objects of one slide with position, text and style. Later objects lie on top.",
+    description: "All objects of one slide with position, text and style, and its animations in playback order. Later objects lie on top.",
     input: z.strictObject({ slideId: id }),
-    output: z.object({ revision, id: z.string(), name: z.string(), background: paintSchema, objects: z.array(z.looseObject({ id: z.string(), type: z.string() })) }),
+    output: z.object({ revision, id: z.string(), name: z.string(), background: paintSchema, objects: z.array(z.looseObject({ id: z.string(), type: z.string() })), animations: z.array(animationSchema) }),
     run: ({ slideId }) => {
       const doc = document();
       const { nodes, ...slide } = slideOf(doc, slideId);
@@ -459,6 +464,25 @@ export const TOOLS: readonly Tool[] = [
         }, ifRevision),
       },
     }),
+  }),
+  define({
+    name: "set_animations", title: "Set animations", permission: "objects",
+    description: "Animates objects of one slide, in playback order. replace removes the existing animations first, append adds to them. kind in: appear fade move fly zoom wipe spin; out: the same; emphasis: pulse shake wiggle flash float turn grow travel. trigger click waits for the presenter, with starts together with the previous one, after follows it. Leave options out to get good defaults. Use few animations, and only where they help to follow the talk.",
+    input: z.strictObject({ slideId: id, mode: z.enum(["replace", "append"]), animations: z.array(animationInput).max(500), ifRevision }),
+    output: changed,
+    run: ({ slideId, mode, animations, ifRevision }, context) => {
+      let ids: string[] = [];
+      const rev = edit(context, (doc) => {
+        const slide = slideOf(doc, slideId);
+        for (const a of animations) if (!slide.nodes.some((n) => n.id === a.objectId)) throw new ToolError(`There is no object ${a.objectId} on this slide. See get_slide.`);
+        const added = animations.map(({ objectId, kind, preset, ...options }) => ({ ...createAnimation(objectId, kind, preset), ...defined(options) }));
+        ids = added.map((a) => a.id);
+        const list = [...(mode === "append" ? slide.animations : []), ...added];
+        if (list.length > LIMITS.animationsPerSlide) throw new ToolError(`A slide can have at most ${LIMITS.animationsPerSlide} animations.`);
+        return commands.updateSlide(doc, slideId, (s) => ({ ...s, animations: list }));
+      }, ifRevision);
+      return { value: { revision: rev, ids } };
+    },
   }),
   define({
     name: "get_flow", title: "Get flow", permission: "read", readOnly: true,

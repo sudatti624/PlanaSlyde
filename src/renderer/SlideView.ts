@@ -1,4 +1,5 @@
 import { Container, Graphics, type FillGradient } from "pixi.js";
+import type { Poses } from "@/engine/animation";
 import type { Paint, Slide } from "@/engine/model";
 import { NodeView } from "./NodeView";
 import { applyFill } from "./paint";
@@ -14,6 +15,7 @@ export class SlideView {
   private readonly views = new Map<string, NodeView>();
   private gradient: FillGradient | null = null;
   private paint: Paint | null = null;
+  private posed = false;
   private size: Size = { width: 0, height: 0 };
 
   constructor(private readonly textures: TextureStore) {
@@ -51,6 +53,13 @@ export class SlideView {
       this.views.get(id)?.destroy();
       this.views.delete(id);
     }
+  }
+
+  /** Shows a moment of the animations. Has to follow every update. Null shows the design. */
+  pose(poses: Poses | null): void {
+    if (!poses && !this.posed) return;
+    this.posed = poses !== null;
+    for (const [id, view] of this.views) view.pose(poses?.get(id) ?? null);
   }
 
   destroy(): void {

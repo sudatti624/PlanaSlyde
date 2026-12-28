@@ -1,5 +1,6 @@
 import { Container, Graphics, Rectangle, Sprite, Text, Texture, type FillGradient } from "pixi.js";
 import { toRadians } from "@/engine/geometry";
+import { REST, type Pose } from "@/engine/animation";
 import type { ImageNode, SceneNode, ShapeNode, TextNode } from "@/engine/model";
 import { applyFill, roundedRect, shapePath } from "./paint";
 import { FONT_FAMILIES, layoutText } from "./text";
@@ -14,6 +15,7 @@ export class NodeView {
   private gradient: FillGradient | null = null;
   private crop: Texture | null = null;
   private resolution = 1;
+  private wipe: Graphics | null = null;
 
   constructor(private readonly textures: TextureStore) {}
 
@@ -39,9 +41,37 @@ export class NodeView {
     else this.drawImage(node);
   }
 
+  /** Moves away from the design, as calculated by an animation. Null returns to it. */
+  pose(pose: Pose | null): void {
+    const { node, container: c } = this;
+    if (!node) return;
+    const { x, y, scale, rotation, opacity } = pose ?? REST;
+    c.position.set(node.x + node.width / 2 + x, node.y + node.height / 2 + y);
+    c.scale.set(scale);
+    c.rotation = toRadians(node.rotation + rotation);
+    c.alpha = node.opacity * Math.min(1, Math.max(0, opacity));
+    if (pose && !pose.visible) c.visible = false;
+    this.wipe?.destroy();
+    this.wipe = null;
+    c.mask = null;
+    if (!pose || pose.insetLeft + pose.insetRight + pose.insetTop + pose.insetBottom <= 0) return;
+    // Outlines and some glyphs reach over the frame.
+    const margin = node.type === "text" ? node.style.fontSize * 0.25 : node.type === "shape" && node.stroke ? node.stroke.width : 0;
+    const [w, h] = [node.width + margin * 2, node.height + margin * 2];
+    const width = Math.max(0, w * (1 - pose.insetLeft - pose.insetRight));
+    const height = Math.max(0, h * (1 - pose.insetTop - pose.insetBottom));
+    if (width === 0 || height === 0) c.visible = false;
+    else {
+      this.wipe = new Graphics().rect(w * pose.insetLeft - margin, h * pose.insetTop - margin, width, height).fill(0xffffff);
+      c.addChild(this.wipe);
+      c.mask = this.wipe;
+    }
+  }
+
   private clear(): void {
     for (const child of this.container.removeChildren()) child.destroy();
     this.container.mask = null;
+    this.wipe = null;
     this.gradient?.destroy();
     this.gradient = null;
     this.crop?.destroy(false);

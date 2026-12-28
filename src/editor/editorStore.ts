@@ -1,5 +1,5 @@
 import { createStore } from "zustand/vanilla";
-import type { FlowEdge, SceneNode, ShapeKind, Slide } from "@/engine/model";
+import type { Animation, FlowEdge, SceneNode, ShapeKind, Slide } from "@/engine/model";
 import type { MessageKey } from "@/i18n/messages";
 import type { RecoverySnapshot } from "@/platform";
 import { currentDocument, documentStore } from "./documentStore";
@@ -21,6 +21,8 @@ export interface EditorState {
   presenting: PresentingState | null;
   slideId: string | null;
   selection: readonly string[];
+  /** Animation shown in the motion panel. */
+  animationId: string | null;
   tool: Tool;
   /** Text node edited in the HTML overlay. */
   editing: { nodeId: string; isNew: boolean } | null;
@@ -40,6 +42,7 @@ export const editorStore = createStore<EditorState>()(() => ({
   presenting: null,
   slideId: null,
   selection: [],
+  animationId: null,
   tool: "select",
   editing: null,
   zoom: 1,
@@ -60,24 +63,31 @@ documentStore.subscribe((s) => {
   if (edgeId && !doc.flow.edges.some((e) => e.id === edgeId)) editorStore.setState({ edgeId: null });
   const slide = slideId ? doc.slides[slideId] : undefined;
   if (!slide) {
-    editorStore.setState({ slideId: doc.slideOrder[0] ?? null, selection: NONE, editing: null });
+    editorStore.setState({ slideId: doc.slideOrder[0] ?? null, selection: NONE, animationId: null, editing: null });
     return;
   }
+  const { animationId } = editorStore.getState();
+  if (animationId && !slide.animations.some((a) => a.id === animationId)) editorStore.setState({ animationId: null });
   const ids = new Set(slide.nodes.map((n) => n.id));
   if (selection.some((id) => !ids.has(id))) editorStore.setState({ selection: selection.filter((id) => ids.has(id)) });
 });
 
-export const select = (ids: readonly string[]) => editorStore.setState({ selection: ids });
+export const select = (ids: readonly string[]) =>
+  editorStore.setState((s) => {
+    const nodeId = currentSlide()?.animations.find((a) => a.id === s.animationId)?.nodeId;
+    return { selection: ids, animationId: nodeId && ids.length === 1 && ids[0] === nodeId ? s.animationId : null };
+  });
+export const selectAnimation = (animation: Animation | null) => editorStore.setState(animation ? { animationId: animation.id, selection: [animation.nodeId] } : { animationId: null });
 export const showSlide = (slideId: string) =>
-  editorStore.setState((s) => ({ flowSelection: [slideId], edgeId: null, ...(s.slideId !== slideId && { slideId, selection: NONE, editing: null }) }));
+  editorStore.setState((s) => ({ flowSelection: [slideId], edgeId: null, ...(s.slideId !== slideId && { slideId, selection: NONE, animationId: null, editing: null }) }));
 
 /** The last slide of the selection becomes the current one. */
 export const selectSlides = (ids: readonly string[]) =>
-  editorStore.setState((s) => ({ flowSelection: ids, edgeId: null, slideId: ids.at(-1) ?? s.slideId, selection: NONE, editing: null }));
+  editorStore.setState((s) => ({ flowSelection: ids, edgeId: null, slideId: ids.at(-1) ?? s.slideId, selection: NONE, animationId: null, editing: null }));
 export const selectEdge = (edgeId: string) => editorStore.setState({ edgeId, flowSelection: NONE });
 
 export const setView = (view: View) =>
-  editorStore.setState((s) => (s.view === view ? s : { view, selection: NONE, editing: null, tool: "select", edgeId: null, flowSelection: s.slideId ? [s.slideId] : NONE }));
+  editorStore.setState((s) => (s.view === view ? s : { view, selection: NONE, animationId: null, editing: null, tool: "select", edgeId: null, flowSelection: s.slideId ? [s.slideId] : NONE }));
 
 /** Starts at a slide, or at the beginning. */
 export function present(slideId?: string | null): void {

@@ -40,7 +40,7 @@ export const createImage = (asset: AssetInfo, rect: Rect): ImageNode => ({
   ...base(asset.name, rect), type: "image", assetId: asset.id, fit: "cover", cornerRadii: [0, 0, 0, 0],
 });
 
-export const createSlide = (name: string): Slide => ({ id: createId(), name, background: solid("#FFFFFF"), nodes: [] });
+export const createSlide = (name: string): Slide => ({ id: createId(), name, background: solid("#FFFFFF"), nodes: [], animations: [] });
 
 export function createDocument(title: string, slideName: string, slideSize: { width: number; height: number } = SLIDE_SIZES["16:9"]): PlanaDocument {
   const slide = createSlide(slideName);

@@ -1,6 +1,7 @@
 // Avoids `new Function` in PixiJS, which the content security policy forbids.
 import "pixi.js/unsafe-eval";
 import { autoDetectRenderer, Container, Graphics, Rectangle, Texture, Ticker, TilingSprite, type Renderer } from "pixi.js";
+import type { Poses } from "@/engine/animation";
 import type { ImageMime, Slide } from "@/engine/model";
 import type { Viewport } from "@/engine/viewport";
 import { FlowLayer, type FlowScene } from "./FlowLayer";
@@ -50,6 +51,7 @@ export class SceneRenderer {
   private slideView: SlideView | null = null;
   private scene: SceneState | null = null;
   private view: Viewport = { x: 0, y: 0, zoom: 1 };
+  private poses: Poses | null = null;
   private overlayState: OverlayState = EMPTY_OVERLAY;
   private frame = 0;
   private forceRedraw = false;
@@ -116,6 +118,13 @@ export class SceneRenderer {
     this.invalidate();
   }
 
+  /** Shows a moment of the animations instead of the design. */
+  setPoses(poses: Poses | null): void {
+    if (poses === this.poses) return;
+    this.poses = poses;
+    this.invalidate();
+  }
+
   setViewport(viewport: Viewport): void {
     this.view = viewport;
     this.invalidate();
@@ -159,6 +168,7 @@ export class SceneRenderer {
         hiddenNodeId: scene.hiddenNodeId,
         force: this.forceRedraw,
       });
+      this.slideView.pose(this.poses);
       this.forceRedraw = false;
     }
     this.world.position.set(view.x, view.y);

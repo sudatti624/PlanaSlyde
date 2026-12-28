@@ -42,7 +42,7 @@ export function NumberInput({ id, label, value, onChange, min = -100_000, max = 
         id={id}
         aria-label={label}
         inputMode="decimal"
-        className={cn(inputStyle, suffix && "pr-7")}
+        className={cn(inputStyle, suffix && "pr-6 pl-2")}
         value={draft ?? format(value)}
         onChange={(e) => setDraft(e.target.value)}
         onFocus={(e) => e.target.select()}
@@ -61,7 +61,7 @@ export function NumberInput({ id, label, value, onChange, min = -100_000, max = 
           }
         }}
       />
-      {suffix && <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-xs text-ink-soft">{suffix}</span>}
+      {suffix && <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-xs text-ink-soft">{suffix}</span>}
     </div>
   );
 }
@@ -84,7 +84,7 @@ export function SliderRow({ label, value, onChange, min = 0, max = 100, step = 1
         </Slider.Track>
         <Slider.Thumb aria-label={label} className="block size-3.5 rounded-full border-2 border-selection bg-white shadow-sm transition-transform hover:scale-115" />
       </Slider.Root>
-      <NumberInput id={id} label={label} value={value} onChange={onChange} min={min} step={step} {...(suffix && { suffix })} className="max-w-[62px]" />
+      <NumberInput id={id} label={label} value={value} onChange={onChange} min={min} step={step} {...(suffix && { suffix })} className="max-w-[68px]" />
     </Row>
   );
 }

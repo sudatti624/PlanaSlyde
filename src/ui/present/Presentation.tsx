@@ -50,7 +50,7 @@ function Stage({ presenting, doc }: { presenting: PresentingState; doc: PlanaDoc
         const onChange = (next: PlayerState) => {
           setState(next);
           // A preview closes by itself after its only transition.
-          if (edge && !next.moving && next.slideId === edge.to) timer = setTimeout(exit, PREVIEW_HOLD_MS);
+          if (edge && !next.moving && !next.animating && next.slideId === edge.to) timer = setTimeout(exit, PREVIEW_HOLD_MS);
         };
         const p = new Player(renderer, doc, slideId, onChange, window.matchMedia("(prefers-reduced-motion: reduce)").matches);
         const observer = new ResizeObserver(([entry]) => entry && renderer.resize(entry.contentRect.width, entry.contentRect.height));
@@ -61,7 +61,7 @@ function Stage({ presenting, doc }: { presenting: PresentingState; doc: PlanaDoc
           p.dispose();
           renderer.destroy();
         };
-        await p.prepare();
+        await p.prepare(edge !== undefined);
         if (signal.aborted) return;
         player.current = p;
         if (import.meta.env.DEV || "__TAURI_INTERNALS__" in window) Object.assign(window, { __planaPlayer: renderer });
@@ -131,6 +131,8 @@ function Stage({ presenting, doc }: { presenting: PresentingState; doc: PlanaDoc
       tabIndex={-1}
       data-slide={state?.slideId}
       data-moving={state?.moving}
+      data-animating={state?.animating}
+      data-step={state?.step}
       className={cn("fixed inset-0 z-50 overflow-hidden bg-black outline-none", !active && "cursor-none")}
       onPointerMove={(e) => (e.movementX !== 0 || e.movementY !== 0) && wake()}
       onClick={next}
