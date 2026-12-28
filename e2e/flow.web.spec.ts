@@ -11,6 +11,20 @@ test.afterEach(() => expect(errors).toEqual([]));
 const slides = (page: Page) => page.getByRole("tabpanel", { name: "スライド" }).getByRole("listitem");
 const stage = (page: Page) => page.getByRole("dialog", { name: "発表中の画面" });
 
+/** Records that something moved. Slow machines can finish a transition before a test looks. */
+async function watchMovement(page: Page): Promise<() => Promise<boolean>> {
+  await page.evaluate(() => {
+    const w = window as unknown as { moved: boolean };
+    w.moved = false;
+    new MutationObserver((_, observer) => {
+      if (!document.querySelector("[data-moving=true]")) return;
+      w.moved = true;
+      observer.disconnect();
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-moving"] });
+  });
+  return () => page.evaluate(() => (window as unknown as { moved: boolean }).moved);
+}
+
 async function openFlow(page: Page, count: number) {
   await page.goto("/");
   await page.getByRole("button", { name: "パステル" }).click();
@@ -89,8 +103,9 @@ test("presents with a camera flight, goes back and ends", async ({ page }) => {
   await expect(stage(page)).toHaveAttribute("data-moving", "false");
   const first = await stage(page).getAttribute("data-slide");
   await page.screenshot({ path: "test-results/present.png" });
+  const moved = await watchMovement(page);
   await page.keyboard.press("ArrowRight");
-  await expect(stage(page)).toHaveAttribute("data-moving", "true");
+  await expect.poll(moved).toBe(true);
   await page.waitForTimeout(600);
   await page.screenshot({ path: "test-results/camera.png" });
   await expect(stage(page)).toHaveAttribute("data-moving", "false");
@@ -124,8 +139,9 @@ for (const name of ["フェード", "スライド", "ワイプ", "ズーム", "�
     await page.getByRole("button", { name: "詳細設定" }).click();
     await page.waitForTimeout(200);
     if (name === "カメラ移動") await page.screenshot({ path: "test-results/easing.png" });
+    const moved = await watchMovement(page);
     await page.getByRole("button", { name: "プレビュー" }).click();
-    await expect(stage(page)).toHaveAttribute("data-moving", "true");
+    await expect.poll(moved).toBe(true);
     await expect(stage(page)).toHaveCount(0);
     await expect(page.getByRole("tab", { name: "フロー" })).toBeVisible();
   });
