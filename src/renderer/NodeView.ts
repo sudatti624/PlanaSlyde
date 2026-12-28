@@ -3,7 +3,7 @@ import { toRadians } from "@/engine/geometry";
 import { REST, type Pose } from "@/engine/animation";
 import type { ImageNode, SceneNode, ShapeNode, TextNode } from "@/engine/model";
 import { applyFill, roundedRect, shapePath } from "./paint";
-import { FONT_FAMILIES, layoutText } from "./text";
+import { fontFamilies, layoutText } from "./text";
 import type { TextureStore } from "./TextureStore";
 
 const MAX_TEXT_TEXTURE = 4096;
@@ -107,7 +107,7 @@ export class NodeView {
       resolution: Math.min(this.resolution, limit),
       anchor: { x: anchor, y: 0 },
       style: {
-        fontFamily: FONT_FAMILIES[style.fontFamily],
+        fontFamily: fontFamilies(style.fontFamily),
         fontSize: style.fontSize,
         fontWeight: `${style.fontWeight}` as "400",
         fill: style.color,

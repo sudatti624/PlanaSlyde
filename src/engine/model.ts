@@ -7,7 +7,7 @@ import { z } from "zod";
 // The JIT mode of zod relies on `new Function`, which our CSP forbids.
 z.config({ jitless: true });
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export const LIMITS = {
   slides: 2_000,
@@ -52,7 +52,8 @@ const nodeBase = {
 };
 
 export const textStyleSchema = z.object({
-  fontFamily: z.enum(["sans"]),
+  /** "sans" is the font that comes with the app. Everything else is the name of an installed one. */
+  fontFamily: z.string().trim().min(1).max(100).regex(/^[^"\\\r\n\f]+$/),
   fontSize: z.number().min(1).max(2000),
   fontWeight: z.number().int().min(100).max(900),
   color,

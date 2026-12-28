@@ -47,6 +47,8 @@ export const webPlatform: Platform = {
       return Promise.resolve();
     },
   },
+  // A browser does not tell. These come with Windows, which is enough for the tests.
+  listFonts: () => Promise.resolve(["Arial", "Georgia", "Times New Roman", "Wingdings"]),
   launchFile: () => Promise.resolve(null),
   pickProject: () => Promise.resolve(null),
   pickSavePath: () => Promise.resolve(null),

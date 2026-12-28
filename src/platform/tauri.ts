@@ -42,6 +42,7 @@ export const tauriPlatform: Platform = {
     swap: () => call("swap_displays"),
     close: () => call("close_presenter"),
   },
+  listFonts: () => call<string[]>("list_fonts"),
   launchFile: () => call("launch_file"),
   pickProject: () => call("pick_project"),
   pickSavePath: (suggested) => call("pick_save_path", { suggested }),

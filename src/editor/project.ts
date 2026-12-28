@@ -9,6 +9,7 @@ import { finishTextEditing, fitText } from "./actions";
 import { assetBytes, registerAsset } from "./assets";
 import { closeDocument, documentStore, hasUnsavedChanges, loadDocument } from "./documentStore";
 import { editorStore, notify } from "./editorStore";
+import { warnAboutMissingFonts } from "./fonts";
 import { dropRecoveryCopy, storeRecoveryCopy } from "./recovery";
 import { t } from "./settings";
 import { applyTemplate, type TemplateId } from "./templates";
@@ -45,6 +46,7 @@ async function openFiles(read: () => Promise<Files>, path: string | null): Promi
     }
     await loadFonts(textNodes(doc));
     show(doc, path);
+    void warnAboutMissingFonts(doc);
     return true;
   } catch (e) {
     notify("errOpen", errorKey(e));

@@ -5,6 +5,16 @@ export const findOverflow = (page: Page) =>
   page.evaluate(() => {
     const found = new Set<string>();
     const nameOf = (e: Element) => `${e.tagName.toLowerCase()} "${(e instanceof HTMLInputElement ? e.value : (e.textContent ?? "")).trim().slice(0, 40)}"`;
+    const lines = (e: Element) => {
+      const tops = new Set<number>();
+      for (const n of e.childNodes) {
+        if (n.nodeType !== Node.TEXT_NODE) continue;
+        const words = document.createRange();
+        words.selectNodeContents(n);
+        for (const r of words.getClientRects()) tops.add(Math.round(r.top));
+      }
+      return tops.size;
+    };
     for (const e of document.querySelectorAll<HTMLElement>("body *")) {
       if (!e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || e.closest(".sr-only, [aria-hidden=true]")) continue;
       const box = e.getBoundingClientRect();
@@ -18,7 +28,7 @@ export const findOverflow = (page: Page) =>
       range.selectNodeContents(e);
       const text = input ? box : range.getBoundingClientRect();
       if (text.left < -1 || text.right > innerWidth + 1) found.add(`outside of the window: ${nameOf(e)}`);
-      if (e.closest("button, [role=tab], [role=menuitem]") && !e.querySelector("svg") && text.height > Number.parseFloat(getComputedStyle(e).fontSize) * 2.4) found.add(`broken into lines: ${nameOf(e)}`);
+      if (e.closest("button, [role=tab], [role=menuitem]") && lines(e) > 1) found.add(`broken into lines: ${nameOf(e)}`);
       for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) {
         const style = getComputedStyle(p);
         if (style.textOverflow === "ellipsis") break;

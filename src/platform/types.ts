@@ -79,6 +79,8 @@ export interface Platform {
   readonly mcp: McpBridge | null;
   readonly exports: Exports;
   readonly presenter: PresenterWindow;
+  /** Names of the installed font families. */
+  listFonts(): Promise<string[]>;
   launchFile(): Promise<string | null>;
   pickProject(): Promise<string | null>;
   pickSavePath(suggested: string): Promise<string | null>;

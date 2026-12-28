@@ -6,7 +6,7 @@ import { currentDocument, documentStore } from "./documentStore";
 
 export type Tool = "select" | "hand" | "text" | ShapeKind;
 
-export interface Notice { id: number; title: MessageKey; detail: MessageKey }
+export interface Notice { id: number; title: MessageKey; detail: MessageKey; values?: Record<string, string> }
 
 export type View = "slide" | "flow";
 /** With `edgeId`, only that transition is played. */
@@ -115,7 +115,7 @@ export function selectedNodes(): SceneNode[] {
 
 let noticeId = 0;
 export const dismissNotice = (id: number) => editorStore.setState((s) => ({ notices: s.notices.filter((n) => n.id !== id) }));
-export function notify(title: MessageKey, detail: MessageKey): void {
+export function notify(title: MessageKey, detail: MessageKey, values?: Record<string, string>): void {
   const id = ++noticeId;
-  editorStore.setState((s) => ({ notices: [...s.notices.slice(-2), { id, title, detail }] }));
+  editorStore.setState((s) => ({ notices: [...s.notices.slice(-2), { id, title, detail, ...(values && { values }) }] }));
 }

@@ -1,13 +1,14 @@
+import { APP_FONT } from "@/engine/fonts";
 import type { TextNode, TextStyle } from "@/engine/model";
 import { breakLines } from "@/engine/textLayout";
 
 /** Latin glyphs come from Inter, everything it lacks falls back to Noto Sans JP. */
-export const FONT_FAMILIES: Record<TextStyle["fontFamily"], string[]> = {
-  sans: ["Inter Variable", "Noto Sans JP Variable", "sans-serif"],
-};
+const APP_FONTS = ["Inter Variable", "Noto Sans JP Variable", "sans-serif"];
+/** The fonts of the app also stand in for characters and whole fonts that are missing. */
+export const fontFamilies = (name: string) => (name === APP_FONT ? APP_FONTS : [name, ...APP_FONTS]);
 
 const quote = (family: string) => (family === "sans-serif" ? family : `"${family}"`);
-export const cssFontFamily = (style: TextStyle) => FONT_FAMILIES[style.fontFamily].map(quote).join(", ");
+export const cssFontFamily = ({ fontFamily }: Pick<TextStyle, "fontFamily">) => fontFamilies(fontFamily).map(quote).join(", ");
 const cssFont = (style: TextStyle, size = style.fontSize) => `${style.fontWeight} ${size}px ${cssFontFamily(style)}`;
 
 type FontText = Pick<TextNode, "text" | "style">;

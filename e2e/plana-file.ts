@@ -35,15 +35,15 @@ function zip(entries: Entry[]): Buffer {
   return Buffer.concat([...parts, central, end]);
 }
 
-interface Options { slides: number; nodesPerSlide: number }
+interface Options { slides: number; nodesPerSlide: number; fontFamily?: string }
 
-export function createPlanaFile({ slides, nodesPerSlide }: Options): Buffer {
+export function createPlanaFile({ slides, nodesPerSlide, fontFamily = "sans" }: Options): Buffer {
   const ids = Array.from({ length: slides }, (_, i) => `slide-${i}`);
   const json = (value: unknown) => Buffer.from(JSON.stringify(value));
   const node = (s: number, i: number) => {
     const base = { id: `n-${s}-${i}`, name: `Object ${i}`, x: (i * 137) % 1700, y: (i * 89) % 900, width: 200, height: 120, rotation: (i * 7) % 45, opacity: 1, visible: true, locked: false };
     return i % 4 === 0
-      ? { ...base, type: "text", height: 60, text: `テキスト ${i}`, style: { fontFamily: "sans", fontSize: 40, fontWeight: 400, color: "#202020", align: "left", lineHeight: 1.5, letterSpacing: 0 } }
+      ? { ...base, type: "text", height: 60, text: `テキスト ${i}`, style: { fontFamily, fontSize: 40, fontWeight: 400, color: "#202020", align: "left", lineHeight: 1.5, letterSpacing: 0 } }
       : { ...base, type: "shape", shape: ["rectangle", "ellipse", "star"][i % 3], fill: { type: "solid", color: "#DDD2FA", opacity: 0.9 }, stroke: { color: "#8068F5", opacity: 1, width: 2 }, cornerRadii: [12, 12, 12, 12] };
   };
   const files: Entry[] = [

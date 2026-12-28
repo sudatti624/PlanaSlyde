@@ -1,7 +1,7 @@
 import {
   AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround, AlignLeft, AlignRight,
   AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Baseline, Bold, ChevronDown,
-  Group, Image, Layers2, Minus, MousePointer2, PaintBucket, Plus, Redo2, SlidersHorizontal, Sparkles, Type, Undo2, Ungroup, Waypoints, type LucideIcon,
+  Group, Image, Layers2, Minus, MousePointer2, PaintBucket, Plus, Redo2, SlidersHorizontal, Sparkles, SquareRoundCorner, Type, Undo2, Ungroup, Waypoints, type LucideIcon,
 } from "lucide-react";
 import { DropdownMenu, Popover } from "radix-ui";
 import { useRef } from "react";
@@ -19,6 +19,8 @@ import { Button, IconButton } from "../primitives/Button";
 import { NumberInput } from "../primitives/Fields";
 import { menuContent, menuItem, menuSeparator, menuShortcut } from "../primitives/menu";
 import { Tip } from "../primitives/Tip";
+import { Corners, hasCorners, type CornerNode } from "../panels/Corners";
+import { FontPicker } from "./FontPicker";
 import { SHAPE_TOOLS } from "./tools";
 
 const SIZES = [12, 16, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 80, 96, 112, 128, 144, 160, 192, 224, 256, 320, 400, 500, 640, 800, 1000, 1400, 2000];
@@ -140,6 +142,41 @@ function ColorButton({ color, icon: Icon }: { color: string; icon: LucideIcon })
   );
 }
 
+function CornerButton({ node }: { node: CornerNode }) {
+  const t = useT();
+  return (
+    <Popover.Root onOpenChange={sealHistory}>
+      <Popover.Trigger asChild>
+        <Button className="px-2.5" aria-label={t("cornerRadius")} title={t("cornerRadius")}><SquareRoundCorner aria-hidden /><span className={wide}>{t("cornerRadius")}</span></Button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content align="start" sideOffset={6} className={`${menuContent} grid w-72 gap-3 p-3`} onCloseAutoFocus={(e) => e.preventDefault()}><Corners node={node} /></Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+const TEXT_ALIGN = [["left", AlignLeft, "alignLeft"], ["center", AlignCenter, "alignCenter"], ["right", AlignRight, "alignRight"]] as const;
+
+function AlignMenu({ value }: { value: TextNode["style"]["align"] }) {
+  const t = useT();
+  const Icon = TEXT_ALIGN.find(([id]) => id === value)?.[1] ?? AlignLeft;
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <Button className="gap-1 px-2" aria-label={t("textAlign")} title={t("textAlign")}><Icon aria-hidden /><ChevronDown className="!size-3.5 text-ink-soft" aria-hidden /></Button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content align="start" sideOffset={6} className={menuContent} onCloseAutoFocus={(e) => e.preventDefault()}>
+          <DropdownMenu.RadioGroup value={value} onValueChange={(align) => styleText({ align: align as typeof value })}>
+            {TEXT_ALIGN.map(([id, Item, label]) => <DropdownMenu.RadioItem key={id} value={id} className={`${menuItem} data-[state=checked]:bg-active`}><Item aria-hidden />{t(label)}</DropdownMenu.RadioItem>)}
+          </DropdownMenu.RadioGroup>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
 function ArrangeMenu({ ids }: { ids: string[] }) {
   const t = useT();
   const slide = useSlide();
@@ -187,6 +224,7 @@ function SelectionTools() {
     <div role="group" aria-label={t("selectionBar")} className="flex items-center gap-0.5">
       {text && (
         <>
+          <FontPicker value={text.style.fontFamily} onChange={(fontFamily) => styleText({ fontFamily })} />
           <IconButton size="small" icon={Minus} label={t("fontSmaller")} onClick={() => resizeText(false)} />
           <NumberInput label={t("fontSize")} value={text.style.fontSize} min={1} max={2000} className="w-14 flex-none [&_input]:px-1 [&_input]:text-center" onChange={(fontSize) => styleText({ fontSize }, "size")} />
           <IconButton size="small" icon={Plus} label={t("fontLarger")} onClick={() => resizeText(true)} />
@@ -196,11 +234,10 @@ function SelectionTools() {
       {color && <ColorButton color={color} icon={text ? Baseline : PaintBucket} />}
       {text && (
         <>
-          <IconButton icon={AlignLeft} label={t("alignLeft")} active={text.style.align === "left"} onClick={() => styleText({ align: "left" })} />
-          <IconButton icon={AlignCenter} label={t("alignCenter")} active={text.style.align === "center"} onClick={() => styleText({ align: "center" })} />
-          <IconButton icon={AlignRight} label={t("alignRight")} active={text.style.align === "right"} onClick={() => styleText({ align: "right" })} />
+          <AlignMenu value={text.style.align} />
         </>
       )}
+      {nodes.every(hasCorners) && nodes[0] && <CornerButton node={nodes[0] as CornerNode} />}
       <ArrangeMenu ids={nodes.map((n) => n.id)} />
     </div>
   );
@@ -208,7 +245,7 @@ function SelectionTools() {
 
 function PanelButton({ tab, icon: Icon, label }: { tab: RightTab; icon: LucideIcon; label: string }) {
   const open = useSettings((s) => s.rightOpen && s.rightTab === tab);
-  return <Button className="px-2.5" aria-pressed={open} data-active={open} onClick={() => updateSettings({ rightOpen: !open, rightTab: tab })}><Icon aria-hidden />{label}</Button>;
+  return <Button className="px-2.5" aria-label={label} title={label} aria-pressed={open} data-active={open} onClick={() => updateSettings({ rightOpen: !open, rightTab: tab })}><Icon aria-hidden /><span className={wide}>{label}</span></Button>;
 }
 
 /** The one row of tools. Exact settings open on the right only when asked for. */

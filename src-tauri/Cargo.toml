@@ -1,6 +1,6 @@
 [package]
 name = "planaslyde"
-version = "0.6.0"
+version = "0.7.0"
 description = "Simple to start. Free to create. A local-first presentation editor."
 license = "GPL-3.0-only"
 repository = "https://github.com/sudatti624/PlanaSlyde"
@@ -44,3 +44,6 @@ all = { level = "deny", priority = -1 }
 
 [dev-dependencies]
 tokio = { version = "1.55.1", features = ["macros", "rt-multi-thread"] }
+
+[target."cfg(windows)".dependencies]
+dwrote = { version = "0.11.5", default-features = false }

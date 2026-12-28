@@ -30,6 +30,8 @@ const STEPS: ((doc: RawDocument) => void)[] = [
       if (Array.isArray(slide.nodes)) slide.nodes = slide.nodes.map((n: unknown) => (isObject(n) ? { ...n, groups: [] } : n));
     }
   },
+  // 5: installed fonts. Older files name only the one of the app.
+  () => undefined,
 ];
 
 export function migrate(doc: RawDocument): RawDocument {

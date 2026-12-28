@@ -2,7 +2,8 @@ import { updateBackground, updatePattern, updateSelection } from "@/editor/actio
 import { PATTERN_TYPES, type CornerRadii, type ImageNode, type Paint, type SceneNode, type ShapeNode, type Slide, type SlidePattern, type TextNode, type TextStyle } from "@/engine/model";
 import type { MessageKey } from "@/i18n/messages";
 import { useSelectedNodes, useSlide, useT } from "../hooks";
-import { ColorRow, NumberInput, Row, Segmented, SliderRow } from "../primitives/Fields";
+import { ColorRow, NumberInput, Segmented, SliderRow } from "../primitives/Fields";
+import { Corners, setCorners } from "./Corners";
 import { PaintEditor } from "./PaintEditor";
 import { Advanced, Section } from "./Section";
 
@@ -50,18 +51,15 @@ function TextSection({ node }: { node: TextNode }) {
 
 function CornerSection({ node }: { node: ShapeNode | ImageNode }) {
   const t = useT();
-  const limit = Math.max(1, Math.round(Math.min(node.width, node.height) / 2));
-  const set = (cornerRadii: CornerRadii, key: string) =>
-    updateSelection("hStyle", (n) => (n.type === "image" || (n.type === "shape" && n.shape === "rectangle") ? { ...n, cornerRadii } : n), key);
   return (
-    <Section title={t("cornerRadius")} hideTitle>
-      <SliderRow label={t("cornerRadius")} value={node.cornerRadii[0]} max={limit} onChange={(r) => set([r, r, r, r], "radius")} />
+    <Section title={t("cornerRadius")}>
+      <Corners node={node} />
       <Advanced>
         <div className="grid grid-cols-4 gap-1.5">
           {(["cornerTL", "cornerTR", "cornerBR", "cornerBL"] as const).map((key, i) => (
             <label key={key} className="grid gap-1 text-xs text-ink-soft">
               {t(key)}
-              <NumberInput label={t(key)} min={0} value={node.cornerRadii[i] ?? 0} onChange={(r) => set(node.cornerRadii.with(i, r) as CornerRadii, key)} />
+              <NumberInput label={t(key)} min={0} value={node.cornerRadii[i] ?? 0} onChange={(r) => setCorners((n) => n.cornerRadii.with(i, r) as CornerRadii, key)} />
             </label>
           ))}
         </div>
@@ -154,15 +152,13 @@ export function DesignPanel() {
       {shape && <ShapeSections node={shape} />}
       {image && (
         <>
-          <Section title={t("image")}>
-            <Row label={t("imageFit")}>
-              <Segmented<ImageNode["fit"]>
-                label={t("imageFit")}
-                value={image.fit}
-                onChange={(fit) => setImage((n) => ({ ...n, fit }))}
-                options={[{ value: "cover", label: t("fitCover"), title: t("fitCover") }, { value: "contain", label: t("fitContain"), title: t("fitContain") }, { value: "fill", label: t("fitFill"), title: t("fitFill") }]}
-              />
-            </Row>
+          <Section title={t("imageFit")}>
+            <Segmented<ImageNode["fit"]>
+              label={t("imageFit")}
+              value={image.fit}
+              onChange={(fit) => setImage((n) => ({ ...n, fit }))}
+              options={[{ value: "cover", label: t("fitCover"), title: t("fitCover") }, { value: "contain", label: t("fitContain"), title: t("fitContain") }, { value: "fill", label: t("fitFill"), title: t("fitFill") }]}
+            />
           </Section>
           {!shape && <CornerSection node={image} />}
         </>

@@ -25,6 +25,7 @@ const allowed = (expression) =>
 /** License files of packages that are published without them, copied from their repositories. */
 const SUPPLIED = {
   "alloc-stdlib": "rust-alloc-no-stdlib.txt",
+  dwrote: "MPL-2.0.txt",
   selectors: "MPL-2.0.txt",
   "webview2-com": "webview2-rs.txt",
   "webview2-com-macros": "webview2-rs.txt",

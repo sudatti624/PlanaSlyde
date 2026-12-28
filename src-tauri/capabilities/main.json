@@ -27,6 +27,7 @@
     "allow-pick-export",
     "allow-write-export",
     "allow-finish-export",
+    "allow-list-fonts",
     "allow-open-presenter",
     "allow-swap-displays",
     "allow-close-presenter",

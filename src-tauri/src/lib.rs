@@ -3,6 +3,7 @@ mod commands;
 mod container;
 mod error;
 mod export;
+mod fonts;
 mod mcp;
 mod presenter;
 mod recovery;
@@ -71,6 +72,7 @@ pub fn run() {
             export::pick_export,
             export::write_export,
             export::finish_export,
+            fonts::list_fonts,
             presenter::open_presenter,
             presenter::swap_displays,
             presenter::close_presenter,

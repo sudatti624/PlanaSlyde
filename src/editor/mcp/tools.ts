@@ -80,7 +80,7 @@ const placement = {
   rotation: z.number().min(-3600).max(3600).optional().describe("Degrees, clockwise"),
   opacity: unit.optional(),
 };
-const style = textStyleSchema.partial().describe("Defaults: 48 px, weight 400, #202020, left, line height 1.5");
+const style = textStyleSchema.partial().describe("fontFamily is \"sans\", the font of the app, or the exact name of a font installed on this computer. Defaults: sans, 48 px, weight 400, #202020, left, line height 1.5");
 const radius = z.number().min(0).max(10_000).describe("Corner radius of rectangles and images");
 const text = z.string().max(LIMITS.textLength);
 const pattern = patternSchema.partial().describe("Dots or squared paper over the background. Defaults: none, spacing 40, #202020, opacity 0.2");

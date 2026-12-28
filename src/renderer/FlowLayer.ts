@@ -4,7 +4,8 @@ import { curvePoint, edgeCurve, inPort, outPort, slideRect, type Curve } from "@
 import type { PlanaDocument } from "@/engine/model";
 import { toScreen, toWorld, type Viewport } from "@/engine/viewport";
 import { SlideTextures } from "./SlideTextures";
-import { FONT_FAMILIES } from "./text";
+import { APP_FONT } from "@/engine/fonts";
+import { fontFamilies } from "./text";
 import type { TextureStore } from "./TextureStore";
 
 export interface FlowScene {
@@ -109,7 +110,7 @@ export class FlowLayer {
   private item(id: string): Item {
     let item = this.items.get(id);
     if (!item) {
-      const label = new Text({ text: "", style: { fontFamily: FONT_FAMILIES.sans, fontSize: 13, fontWeight: "600", fill: "#ffffff" } });
+      const label = new Text({ text: "", style: { fontFamily: fontFamilies(APP_FONT), fontSize: 13, fontWeight: "600", fill: "#ffffff" } });
       item = { sprite: new Sprite(), label };
       this.pictures.addChild(item.sprite);
       this.labels.addChild(label);

@@ -1,8 +1,9 @@
-import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Group, Lock, Maximize, Scissors, SquareDashedMousePointer, Trash2, Ungroup } from "lucide-react";
+import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Group, Lock, Maximize, Scissors, SlidersHorizontal, SquareDashedMousePointer, Trash2, Ungroup } from "lucide-react";
 import { ContextMenu } from "radix-ui";
 import { deleteSelection, duplicateSelection, groupSelection, restackSelection, selectAll, ungroupSelection, updateSelection } from "@/editor/actions";
 import { copySelection, pasteAt } from "@/editor/clipboard";
 import type { CanvasController } from "@/editor/CanvasController";
+import { updateSettings } from "@/editor/settings";
 import { canGroup, canUngroup } from "@/engine/groups";
 import { useEditor, useSlide, useT } from "../hooks";
 import { menuContent, menuItem, menuSeparator, menuShortcut } from "../primitives/menu";
@@ -12,6 +13,7 @@ export function CanvasMenu({ controller }: { controller: CanvasController | null
   const slide = useSlide();
   const selection = useEditor((s) => s.selection);
   const hasSelection = useEditor((s) => s.selection.length > 0);
+  const editsText = slide?.nodes.some((n) => n.type === "text" && selection.includes(n.id));
   const paste = (
     <ContextMenu.Item className={menuItem} onSelect={() => controller && void pasteAt(controller.menuPosition)}><ClipboardPaste aria-hidden />{t("paste")}<span className={menuShortcut}>Ctrl+V</span></ContextMenu.Item>
   );
@@ -24,6 +26,7 @@ export function CanvasMenu({ controller }: { controller: CanvasController | null
             <ContextMenu.Item className={menuItem} onSelect={() => copySelection()}><Copy aria-hidden />{t("copy")}<span className={menuShortcut}>Ctrl+C</span></ContextMenu.Item>
             {paste}
             <ContextMenu.Item className={menuItem} onSelect={duplicateSelection}><CopyPlus aria-hidden />{t("duplicate")}<span className={menuShortcut}>Ctrl+D</span></ContextMenu.Item>
+            <ContextMenu.Item className={menuItem} onSelect={() => updateSettings({ rightOpen: true, rightTab: "format" })}><SlidersHorizontal aria-hidden />{t("details")}{!editsText && <span className={menuShortcut}>{t("doubleClick")}</span>}</ContextMenu.Item>
             <ContextMenu.Separator className={menuSeparator} />
             <ContextMenu.Item className={menuItem} onSelect={() => restackSelection("front")}><ArrowUpToLine aria-hidden />{t("toFront")}<span className={menuShortcut}>Ctrl+Shift+]</span></ContextMenu.Item>
             <ContextMenu.Item className={menuItem} onSelect={() => restackSelection("forward")}><ArrowUp aria-hidden />{t("forward")}<span className={menuShortcut}>Ctrl+]</span></ContextMenu.Item>

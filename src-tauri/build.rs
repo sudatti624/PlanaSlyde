@@ -18,6 +18,7 @@ fn main() {
         "pick_export",
         "write_export",
         "finish_export",
+        "list_fonts",
         "open_presenter",
         "swap_displays",
         "close_presenter",

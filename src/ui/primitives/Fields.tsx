@@ -127,7 +127,7 @@ export function ColorRow({ label, value, onChange }: { label: string; value: str
 interface SegmentedProps<T extends string> { label: string; value: T; options: readonly { value: T; label: ReactNode; title?: string }[]; onChange: (value: T) => void }
 
 export const Segmented = <T extends string>({ label, value, options, onChange }: SegmentedProps<T>) => (
-  <div role="group" aria-label={label} className="flex min-w-0 flex-1 gap-0.5 rounded-[11px] bg-field p-0.5">
+  <div role="group" aria-label={label} className="flex min-w-0 flex-1 flex-wrap gap-0.5 rounded-[11px] bg-field p-0.5">
     {options.map((o) => (
       <button
         key={o.value}
@@ -136,7 +136,7 @@ export const Segmented = <T extends string>({ label, value, options, onChange }:
         aria-label={o.title}
         aria-pressed={o.value === value}
         onClick={() => o.value !== value && onChange(o.value)}
-        className="flex h-8 min-w-0 flex-auto items-center justify-center rounded-[9px] px-1.5 whitespace-nowrap text-ink-soft transition-colors hover:text-ink aria-pressed:bg-canvas aria-pressed:font-medium aria-pressed:text-ink aria-pressed:shadow-sm [&_svg]:size-4 [&_svg]:stroke-[1.75]"
+        className="flex h-8 min-w-fit flex-auto items-center justify-center rounded-[9px] px-1.5 whitespace-nowrap text-ink-soft transition-colors hover:text-ink aria-pressed:bg-canvas aria-pressed:font-medium aria-pressed:text-ink aria-pressed:shadow-sm [&_svg]:size-4 [&_svg]:stroke-[1.75]"
       >
         {o.label}
       </button>

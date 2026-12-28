@@ -25,7 +25,7 @@ export function McpActivity() {
   }, [latest, running]);
   if (!shown || presenting || (!running && hidden === shown.id)) return null;
   return (
-    <div role="status" aria-label={t("mcp")} className="fixed top-16 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-line bg-popover py-1.5 pr-1.5 pl-4 shadow-float">
+    <div role="status" aria-label={t("mcp")} className="fixed top-29 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-line bg-popover py-1.5 pr-1.5 pl-4 shadow-float">
       <Bot aria-hidden className={`size-4 text-selection ${running ? "animate-pulse" : ""}`} />
       <span className="font-medium">{t(running ? "mcpWorking" : TOOLS.find((x) => x.name === shown.tool)?.readOnly ? "mcpRead" : "mcpWorked", { name: shown.clientName })}</span>
       <span className="text-ink-soft">{toolLabel(shown.tool)}</span>

@@ -10,13 +10,13 @@ import { HANDLES, handleAtPoint, handleDirection, selectionFrame, type Handle } 
 import { fitRect, toWorld, zoomAt, type Insets, type Viewport } from "@/engine/viewport";
 import { EMPTY_OVERLAY, rotateHandlePosition, type OverlayState } from "@/renderer/Overlay";
 import type { SceneRenderer } from "@/renderer/SceneRenderer";
-import { FONT_FAMILIES, loadFonts } from "@/renderer/text";
+import { cssFontFamily, loadFonts } from "@/renderer/text";
 import { finishTextEditing, startTextEditing } from "./actions";
 import { assetBytes, onAssetRegistered } from "./assets";
 import { currentDocument, documentStore } from "./documentStore";
 import { currentSlide, editorStore, select, selectedNodes, selectEdge, selectSlides, setView, type View } from "./editorStore";
 import { animationPreview, stopAnimationPreview } from "./animationPreview";
-import { t } from "./settings";
+import { t, updateSettings } from "./settings";
 import { addSlideToFlow } from "./flowActions";
 import { beginFlowGesture, flowHitAt } from "./flowGestures";
 import { createGesture, marqueeGesture, moveGesture, resizeGesture, rotateGesture, type Feedback, type Gesture, type PointerInput } from "./gestures";
@@ -31,6 +31,8 @@ const FLOW_TEXT = { light: { textColor: "#2B2735", mutedColor: "#8C869B" }, dark
 const inFlow = () => editorStore.getState().view === "flow";
 
 interface ActivePointer { id: number; start: Point; moved: boolean; gesture: Gesture | null; pan: Viewport | null; onClick?: () => void }
+
+const showDetails = () => updateSettings({ rightOpen: true, rightTab: "format" });
 
 export class CanvasController {
   private viewport: Viewport = { x: 0, y: 0, zoom: 1 };
@@ -217,7 +219,7 @@ export class CanvasController {
     const names = doc.slideOrder.map((id) => doc.slides[id]?.name).join("");
     if (names !== this.flowNames) {
       this.flowNames = names;
-      void document.fonts.load(`600 13px ${FONT_FAMILIES.sans}`, names).then((fonts) => fonts.length > 0 && this.renderer.redraw());
+      void document.fonts.load(`600 13px ${cssFontFamily({ fontFamily: "sans" })}`, names).then((fonts) => fonts.length > 0 && this.renderer.redraw());
     }
     this.updateOverlay();
     this.updateCursor(null);
@@ -406,8 +408,10 @@ export class CanvasController {
         startTextEditing(hit);
       } else if (hit.groups.length > 0) {
         const inner = pickUnit(slide.nodes, hit, hit.groups.slice(0, Math.min(hit.groups.length, editorStore.getState().scope.length + 1)));
-        select(inner.ids, inner.scope);
-      }
+        const { selection } = editorStore.getState();
+        if (selection.length === 1 && selection[0] === hit.id && inner.ids.length === 1) showDetails();
+        else select(inner.ids, inner.scope);
+      } else showDetails();
     } else if (doc && slide && !this.handleAt(this.screenAt(e.clientX, e.clientY))) {
       const { x, y } = this.worldAt(e.clientX, e.clientY);
       const text = createText(t("text"), "", { y, height: 0, ...fitTextBox(x, 640, doc.slideSize.width) });
