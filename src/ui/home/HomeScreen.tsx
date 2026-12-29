@@ -1,6 +1,6 @@
 import { FolderOpen, Settings, X } from "lucide-react";
 import { useCallback, useEffect, useState, type DragEvent } from "react";
-import { newProject, openDropped, openPath, openWithDialog } from "@/editor/project";
+import { isOpenable, newProject, openDropped, openPath, openWithDialog } from "@/editor/project";
 import { TEMPLATE_BACKGROUNDS, type TemplateId } from "@/editor/templates";
 import { SLIDE_SIZES, type SlideSizePreset } from "@/engine/factory";
 import { LIMITS } from "@/engine/model";
@@ -93,7 +93,7 @@ export function HomeScreen({ onOpenSettings }: { onOpenSettings: () => void }) {
   const size = choice === "custom" ? custom : SLIDE_SIZES[choice];
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
-    const file = [...e.dataTransfer.files].find((f) => f.name.toLowerCase().endsWith(".plana"));
+    const file = [...e.dataTransfer.files].find((f) => isOpenable(f.name));
     if (file) void openDropped(file);
   };
   const { min, max } = LIMITS.slideSize;

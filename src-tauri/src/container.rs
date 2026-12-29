@@ -94,7 +94,7 @@ fn is_allowed(name: &str) -> bool {
     }
 }
 
-fn read_error(e: std::io::Error) -> Error {
+pub fn read_error(e: std::io::Error) -> Error {
     // Corrupt deflate data and CRC mismatches surface as these kinds.
     match e.kind() {
         std::io::ErrorKind::InvalidData
@@ -106,7 +106,7 @@ fn read_error(e: std::io::Error) -> Error {
 }
 
 /// Reads at most `limit` bytes, whatever size the ZIP header claims.
-fn read_limited(reader: impl Read, limit: u64) -> Result<Vec<u8>> {
+pub fn read_limited(reader: impl Read, limit: u64) -> Result<Vec<u8>> {
     let mut data = Vec::new();
     reader.take(limit + 1).read_to_end(&mut data).map_err(read_error)?;
     if data.len() as u64 > limit {

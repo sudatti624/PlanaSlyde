@@ -8,6 +8,7 @@ mod keys;
 mod live;
 mod mcp;
 mod media;
+mod office;
 mod presenter;
 mod recovery;
 
@@ -106,6 +107,9 @@ pub fn run() {
             commands::cancel_media,
             export::pick_export,
             export::write_export,
+            export::write_presentation,
+            commands::read_presentation,
+            commands::parse_presentation,
             export::finish_export,
             fonts::list_fonts,
             presenter::open_presenter,

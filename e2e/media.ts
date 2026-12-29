@@ -46,3 +46,17 @@ export async function colorAt(page: Page, x: number, y: number): Promise<string>
 }
 
 export const addFile = (page: Page, ...names: string[]) => page.locator('input[type="file"]').setInputFiles(names.map((n) => `e2e/media/${n}`));
+
+/** Notes every state of video and audio. On slow computers a short one can be over before anybody looks. Call it before the start. */
+export const recordStates = (page: Page) => page.evaluate(() => {
+  const seen: string[] = [];
+  new MutationObserver((changes) => {
+    // Whole elements arrive as well, when a presentation begins.
+    const state = document.querySelector("[data-media]")?.getAttribute("data-media");
+    for (const { oldValue } of changes) if (oldValue !== null && seen.at(-1) !== oldValue) seen.push(oldValue);
+    if (state && seen.at(-1) !== state) seen.push(state);
+  }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-media"], attributeOldValue: true });
+  Object.assign(window, { __planaStates: seen });
+});
+
+export const recordedStates = (page: Page) => page.evaluate(() => (window as unknown as { __planaStates: string[] }).__planaStates.join(" "));

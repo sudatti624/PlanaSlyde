@@ -12,13 +12,18 @@ use tauri_plugin_dialog::DialogExt;
 use tempfile::NamedTempFile;
 
 use crate::commands::{body, file_name};
+use crate::container::{self, Project};
 use crate::error::{Error, Result};
+use crate::media::Media;
+use crate::office;
 
 #[derive(Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Pdf,
     Png,
+    /// Arrives as a whole, see `write_presentation`.
+    Pptx,
     /// One picture per slide, in a new folder.
     Pngs,
 }
@@ -75,6 +80,13 @@ impl Job {
         Ok(())
     }
 
+    fn write_presentation(&mut self, project: &Project, media: &Media) -> Result<()> {
+        match self {
+            Self::File { temp, .. } => office::write(temp.as_file_mut(), project, media),
+            Self::Folder { .. } => Err(Error::BadRequest),
+        }
+    }
+
     fn finish(self, keep: bool) -> Result<()> {
         match self {
             Self::File { temp, path } if keep => {
@@ -119,7 +131,11 @@ pub fn pick_export(
         let Some(folder) = dialog.blocking_pick_folder() else { return Ok(None) };
         Job::folder(&folder.into_path().map_err(|_| Error::BadRequest)?, name)?
     } else {
-        let extension = if kind == Kind::Pdf { "pdf" } else { "png" };
+        let extension = match kind {
+            Kind::Pdf => "pdf",
+            Kind::Pptx => "pptx",
+            Kind::Png | Kind::Pngs => "png",
+        };
         let picked = dialog
             .add_filter(extension.to_uppercase(), &[extension])
             .set_file_name(format!("{name}.{extension}"))
@@ -147,6 +163,18 @@ fn with_extension(path: PathBuf, extension: &str) -> PathBuf {
 #[tauri::command(async)]
 pub fn write_export(export: State<'_, Export>, request: Request<'_>) -> Result<()> {
     export.write(body(&request)?)
+}
+
+/// Receives the parts of a PowerPoint file. Video and audio come from the store.
+#[tauri::command(async)]
+pub fn write_presentation(
+    export: State<'_, Export>,
+    media: State<'_, Media>,
+    request: Request<'_>,
+) -> Result<()> {
+    let (_, project) = container::decode_frame(body(&request)?)?;
+    let mut job = export.0.lock().unwrap_or_else(PoisonError::into_inner);
+    job.as_mut().ok_or(Error::BadRequest)?.write_presentation(&project, &media)
 }
 
 #[tauri::command(async)]

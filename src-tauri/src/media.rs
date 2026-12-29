@@ -45,6 +45,10 @@ fn parse_as<'a>(name: &'a str, types: &[(&str, &'static str)]) -> Option<(&'a st
     valid.then_some((hash, *mime))
 }
 
+pub fn is_extension(extension: &str) -> bool {
+    TYPES.iter().any(|(e, _)| *e == extension)
+}
+
 pub fn is_name(name: &str) -> bool {
     parse(name).is_some()
 }

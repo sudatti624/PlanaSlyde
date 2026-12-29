@@ -2,10 +2,11 @@ use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
-use crate::access::{Access, RecentProject};
+use crate::access::{Access, RecentProject, is_presentation, is_project};
 use crate::container::{self, LIMITS};
 use crate::error::{Error, Result};
 use crate::media::{Media, Picked, PickedFile};
+use crate::office;
 use crate::recovery::{Recovery, Snapshot};
 
 /// The project passed on the command line, e.g. by double-clicking a file.
@@ -18,7 +19,7 @@ fn dialog(app: &AppHandle, window: &WebviewWindow) -> FileDialogBuilder<tauri::W
 fn granted(access: &Access, picked: Option<FilePath>) -> Result<Option<String>> {
     let Some(picked) = picked else { return Ok(None) };
     let mut path = picked.into_path().map_err(|_| Error::BadRequest)?;
-    if !crate::access::is_project(&path) {
+    if !is_project(&path) && !is_presentation(&path) {
         path.as_mut_os_string().push(".plana");
     }
     access.grant(&path);
@@ -55,7 +56,11 @@ pub fn pick_project(
     window: WebviewWindow,
     access: State<'_, Access>,
 ) -> Result<Option<String>> {
-    granted(&access, dialog(&app, &window).blocking_pick_file())
+    let dialog = app.dialog().file().set_parent(&window);
+    let picked = dialog
+        .add_filter("PlanaSlyde, PowerPoint", &["plana", "pptx", "ppsx", "potx"])
+        .blocking_pick_file();
+    granted(&access, picked)
 }
 
 #[tauri::command(async)]
@@ -66,10 +71,14 @@ pub fn pick_save_path(
     suggested: String,
 ) -> Result<Option<String>> {
     let name = file_name(&suggested);
-    granted(
-        &access,
-        dialog(&app, &window).set_file_name(format!("{name}.plana")).blocking_save_file(),
-    )
+    let picked = dialog(&app, &window).set_file_name(format!("{name}.plana")).blocking_save_file();
+    // A project never takes the place of a PowerPoint file.
+    let path = |p: FilePath| p.into_path().map_err(|_| Error::BadRequest);
+    let Some(mut path) = picked.map(path).transpose()? else { return Ok(None) };
+    if is_presentation(&path) {
+        path.set_extension("plana");
+    }
+    granted(&access, Some(path.into()))
 }
 
 #[tauri::command(async)]
@@ -90,6 +99,23 @@ pub fn read_project(
 #[tauri::command(async)]
 pub fn parse_project(media: State<'_, Media>, request: Request<'_>) -> Result<Response> {
     let project = container::read_bytes(body(&request)?, Some(&media))?;
+    container::encode_frame(&project).map(Response::new)
+}
+
+/// Reads the parts of a PowerPoint file.
+#[tauri::command(async)]
+pub fn read_presentation(
+    access: State<'_, Access>,
+    media: State<'_, Media>,
+    path: String,
+) -> Result<Response> {
+    let project = office::read_file(&access.check_presentation(&path)?, &media)?;
+    container::encode_frame(&project).map(Response::new)
+}
+
+#[tauri::command(async)]
+pub fn parse_presentation(media: State<'_, Media>, request: Request<'_>) -> Result<Response> {
+    let project = office::read_bytes(body(&request)?, &media)?;
     container::encode_frame(&project).map(Response::new)
 }
 

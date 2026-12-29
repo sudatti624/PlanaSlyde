@@ -2,16 +2,19 @@ import { createDocument } from "@/engine/factory";
 import type { PlanaDocument } from "@/engine/model";
 import { isMediaAsset } from "@/engine/media";
 import { NewerSchemaError } from "@/engine/migrations";
+import { OfficeFormatError } from "@/engine/pptx/package";
+import { LOSSES } from "@/engine/pptx/read";
 import { deserializeDocument, DocumentFormatError, mediaPaths, serializeDocument } from "@/engine/serialize";
 import { textsOf } from "@/engine/table";
 import type { MessageKey } from "@/i18n/messages";
-import { platform, PlatformError, type StoredProject } from "@/platform";
+import { platform, PlatformError, type Presentation, type StoredProject } from "@/platform";
 import { loadFonts } from "@/renderer/text";
 import { finishTextEditing, fitText } from "./actions";
 import { assetBytes, registerAsset, registerMedia } from "./assets";
 import { closeDocument, documentStore, hasUnsavedChanges, loadDocument } from "./documentStore";
 import { editorStore, notify } from "./editorStore";
 import { warnAboutMissingFonts } from "./fonts";
+import { importPresentation } from "./pptx";
 import { dropRecoveryCopy, storeRecoveryCopy } from "./recovery";
 import { t } from "./settings";
 import { applyTemplate, type TemplateId } from "./templates";
@@ -28,7 +31,8 @@ const textNodes = (doc: PlanaDocument) => Object.values(doc.slides).flatMap((s) 
 
 function show(doc: PlanaDocument, path: string | null): void {
   loadDocument(doc, path);
-  editorStore.setState({ screen: "editor", view: "slide", edgeId: null, flowSelection: [], presenting: null, slideId: doc.slideOrder[0] ?? null, selection: [], tool: "select", editing: null });
+  // Notices belong to the project before.
+  editorStore.setState({ notices: [], screen: "editor", view: "slide", edgeId: null, flowSelection: [], presenting: null, slideId: doc.slideOrder[0] ?? null, selection: [], tool: "select", editing: null });
 }
 
 export async function newProject(size: { width: number; height: number }, template: TemplateId): Promise<void> {
@@ -58,6 +62,25 @@ async function openFiles(read: () => Promise<StoredProject>, path: string | null
   }
 }
 
+const PRESENTATION = /\.(pptx|ppsx|potx)$/i;
+export const isOpenable = (name: string) => /\.plana$/i.test(name) || PRESENTATION.test(name);
+
+/** The result is a new project. The PowerPoint file is never changed. */
+async function openPresentation(read: () => Promise<Presentation>, name: string): Promise<void> {
+  try {
+    const { doc, losses } = await importPresentation(await read(), name.replace(PRESENTATION, ""));
+    show(doc, null);
+    documentStore.setState({ saved: null });
+    if (losses.size > 0) {
+      const names = LOSSES.flatMap((l) => (losses.has(l) ? `${t(`loss.${l}`)} (${losses.get(l)})` : [])).join(", ");
+      notify("pptxImported", "pptxLosses", { names });
+    }
+    void warnAboutMissingFonts(doc);
+  } catch (e) {
+    notify("errOpen", e instanceof OfficeFormatError || (e instanceof PlatformError && e.code === "invalid-file") ? "err.not-presentation" : errorKey(e));
+  }
+}
+
 export async function restoreRecovery(): Promise<void> {
   const { recovery } = editorStore.getState();
   editorStore.setState({ recovery: null });
@@ -75,7 +98,9 @@ export function discardRecovery(forever: boolean): void {
 }
 
 export async function openPath(path: string): Promise<void> {
-  if (await mayDiscard()) await openFiles(() => platform.readProject(path), path);
+  if (!(await mayDiscard())) return;
+  if (PRESENTATION.test(path)) await openPresentation(() => platform.readPresentation(path), path.replace(/^.*[\\/]/, ""));
+  else await openFiles(() => platform.readProject(path), path);
 }
 
 export async function openWithDialog(): Promise<void> {
@@ -91,7 +116,8 @@ export async function openWithDialog(): Promise<void> {
 /** Dropped files carry no path, so the project opens as an unsaved copy. */
 export async function openDropped(file: File): Promise<void> {
   if (!platform.hasFiles || !(await mayDiscard())) return;
-  await openFiles(async () => platform.parseProject(new Uint8Array(await file.arrayBuffer())), null);
+  if (PRESENTATION.test(file.name)) await openPresentation(async () => platform.parsePresentation(new Uint8Array(await file.arrayBuffer())), file.name);
+  else await openFiles(async () => platform.parseProject(new Uint8Array(await file.arrayBuffer())), null);
 }
 
 /** Returns true when the project is on disk. */

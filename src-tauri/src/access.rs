@@ -36,6 +36,12 @@ pub fn is_project(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("plana"))
 }
 
+/// PowerPoint files are only read, never written to by their path.
+pub fn is_presentation(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| ["pptx", "ppsx", "potx"].iter().any(|p| e.eq_ignore_ascii_case(p)))
+}
+
 impl Access {
     /// A missing or damaged list is treated as empty: it is only a convenience.
     pub fn load(store: PathBuf) -> Self {
@@ -60,6 +66,13 @@ impl Access {
         let known = state.granted.contains(&path)
             || state.recent.iter().any(|r| Path::new(&r.path) == path);
         if known && is_project(&path) { Ok(path) } else { Err(Error::AccessDenied) }
+    }
+
+    /// Only files that were chosen in this session.
+    pub fn check_presentation(&self, path: &str) -> Result<PathBuf> {
+        let path = PathBuf::from(path);
+        let known = self.state().granted.contains(&path);
+        if known && is_presentation(&path) { Ok(path) } else { Err(Error::AccessDenied) }
     }
 
     pub fn recent(&self) -> Vec<RecentProject> {
@@ -112,6 +125,11 @@ mod tests {
         assert!(access.check("C:/a.plana").is_ok());
         assert!(access.check("C:/a.txt").is_err());
         assert!(access.check("C:/x/../a.plana").is_err());
+        access.grant(Path::new("C:/a.PPTX"));
+        assert!(access.check("C:/a.PPTX").is_err());
+        assert!(access.check_presentation("C:/a.PPTX").is_ok());
+        assert!(access.check_presentation("C:/b.pptx").is_err());
+        assert!(access.check_presentation("C:/a.plana").is_err());
     }
 
     #[test]

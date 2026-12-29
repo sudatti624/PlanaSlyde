@@ -1,8 +1,9 @@
 import { convertFileSrc, invoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { z } from "zod";
 import { decodeFrame, encodeFrame } from "./frame";
-import { PlatformError, type LiveBridge, type LiveCommand, type LiveStatus, type McpBridge, type McpEvent, type McpStatus, type Platform, type PlatformErrorCode, type RecentProject, type RecoverySnapshot } from "./types";
+import { PlatformError, type LiveBridge, type LiveCommand, type LiveStatus, type McpBridge, type McpEvent, type McpStatus, type Platform, type PlatformErrorCode, type Presentation, type RecentProject, type RecoverySnapshot, type SourceFile } from "./types";
 
 async function call<T>(command: string, args?: InvokeArgs, options?: InvokeOptions): Promise<T> {
   try {
@@ -44,6 +45,24 @@ const live: LiveBridge = {
   cue: (cue, status) => call("live_cue", { cue, status }),
 };
 
+const storedSchema = z.record(z.string(), z.object({ name: z.string(), size: z.number() }));
+
+/** The backend keeps video and audio already, see src-tauri/src/office.rs. Only their beginning arrives here. */
+function presentation(frame: ArrayBuffer): Presentation {
+  const { files } = decodeFrame(frame);
+  const list = storedSchema.parse(JSON.parse(new TextDecoder().decode(files.get("media.json"))));
+  files.delete("media.json");
+  const media = new Map(Object.entries(list).map(([path, { name, size }]): [string, SourceFile] => {
+    const head = new Uint8Array(files.get(path) ?? []);
+    const [hash = "", known] = name.split(".");
+    return [path, {
+      name: path.slice(path.lastIndexOf("/") + 1), size, head: () => Promise.resolve(head), bytes: () => Promise.reject(new PlatformError("bad-request", "Not a picture")),
+      store: (extension) => (extension === known ? Promise.resolve(hash) : Promise.reject(new PlatformError("invalid-file", "The file is something else than its name says"))),
+    }];
+  }));
+  return { files, media };
+}
+
 export const tauriPlatform: Platform = {
   hasFiles: true,
   mcp,
@@ -51,6 +70,7 @@ export const tauriPlatform: Platform = {
   exports: {
     pick: (kind, suggested) => call("pick_export", { kind, suggested }),
     write: (data) => call("write_export", data),
+    writePresentation: (files, media) => call("write_presentation", encodeFrame({ files, media: new Set(media.keys()) })),
     finish: (keep) => call("finish_export", { keep }),
   },
   media: {
@@ -87,6 +107,8 @@ export const tauriPlatform: Platform = {
   pickSavePath: (suggested) => call("pick_save_path", { suggested }),
   readProject: async (path) => decodeFrame(await call<ArrayBuffer>("read_project", { path })),
   parseProject: async (bytes) => decodeFrame(await call<ArrayBuffer>("parse_project", bytes)),
+  readPresentation: async (path) => presentation(await call<ArrayBuffer>("read_presentation", { path })),
+  parsePresentation: async (bytes) => presentation(await call<ArrayBuffer>("parse_presentation", bytes)),
   writeProject: (path, project) => call("write_project", encodeFrame(project, path)),
   listRecent: () => call<RecentProject[]>("list_recent"),
   removeRecent: (path) => call("remove_recent", { path }),

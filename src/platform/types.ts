@@ -102,12 +102,17 @@ export interface MediaFiles {
 /** Files that are written but never read again. One at a time. */
 export interface Exports {
   /** Asks for the place. pngs creates a new folder. Null when the user cancels. */
-  pick(kind: "pdf" | "png" | "pngs", suggested: string): Promise<string | null>;
+  pick(kind: "pdf" | "png" | "pngs" | "pptx", suggested: string): Promise<string | null>;
   /** Continues the file. With pngs, every call adds a complete one. */
   write(data: Uint8Array): Promise<void>;
+  /** All parts of a PowerPoint file at once. Video and audio by their path, with the names of the stored files. */
+  writePresentation(files: Files, media: ReadonlyMap<string, string>): Promise<void>;
   /** Without keep, everything written so far is removed. */
   finish(keep: boolean): Promise<void>;
 }
+
+/** The parts of a PowerPoint file. Video and audio can be taken in from `media`. */
+export interface Presentation { files: Files; media: ReadonlyMap<string, SourceFile> }
 
 /** The second window during a presentation. */
 export interface PresenterWindow {
@@ -134,6 +139,8 @@ export interface Platform {
   pickSavePath(suggested: string): Promise<string | null>;
   readProject(path: string): Promise<StoredProject>;
   parseProject(bytes: Uint8Array): Promise<StoredProject>;
+  readPresentation(path: string): Promise<Presentation>;
+  parsePresentation(bytes: Uint8Array): Promise<Presentation>;
   writeProject(path: string, project: StoredProject): Promise<void>;
   listRecent(): Promise<RecentProject[]>;
   removeRecent(path: string): Promise<void>;

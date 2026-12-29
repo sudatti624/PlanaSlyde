@@ -1,8 +1,9 @@
+import { storeZip } from "@/engine/pptx/zip";
 import { PlatformError, type Platform } from "./types";
 
 const unavailable = () => Promise.reject(new PlatformError("unknown", "File access requires the desktop app"));
 
-let download: { kind: "pdf" | "png" | "pngs"; name: string; parts: Uint8Array<ArrayBuffer>[] } | null = null;
+let download: { kind: "pdf" | "png" | "pngs" | "pptx"; name: string; parts: Uint8Array<ArrayBuffer>[] } | null = null;
 const mediaUrls = new Map<string, string>();
 let presenter: Window | null = null;
 
@@ -27,6 +28,11 @@ export const webPlatform: Platform = {
     write: (data) => {
       download?.parts.push(new Uint8Array(data));
       return Promise.resolve();
+    },
+    writePresentation: async (files, media) => {
+      const all = new Map(files);
+      for (const [path, name] of media) all.set(path, new Uint8Array(await (await fetch(mediaUrls.get(name) ?? "")).arrayBuffer()));
+      download?.parts.push(new Uint8Array(storeZip(all)));
     },
     finish: (keep) => {
       const { kind, name, parts } = download ?? { kind: "pdf", name: "", parts: [] };
@@ -67,6 +73,8 @@ export const webPlatform: Platform = {
   pickSavePath: () => Promise.resolve(null),
   readProject: unavailable,
   parseProject: unavailable,
+  readPresentation: unavailable,
+  parsePresentation: unavailable,
   writeProject: unavailable,
   listRecent: () => Promise.resolve([]),
   removeRecent: () => Promise.resolve(),

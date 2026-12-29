@@ -1,15 +1,17 @@
-/** Turns slides into PDF and PNG files, one after the other. */
+/** Turns slides into PDF, PNG and PowerPoint files. */
 import type { PlanaDocument, Slide, TextNode } from "@/engine/model";
 import { centerOf, rotatePoint, type Frame } from "@/engine/geometry";
+import type { WriteLoss } from "@/engine/pptx/write";
 import { PdfWriter, type TextRun } from "@/engine/pdf";
 import { platform } from "@/platform";
 import { placeChartTexts } from "@/renderer/chart";
 import { measureLines, placeCells } from "@/renderer/text";
 import { currentDocument, documentStore } from "./documentStore";
 import { editorStore } from "./editorStore";
+import { exportPresentation } from "./pptx";
 import { renderThumbnail } from "./thumbnails";
 
-export interface ExportOptions { format: "pdf" | "png"; slides: "all" | "current"; detail: "standard" | "high" }
+export interface ExportOptions { format: "pdf" | "png" | "pptx"; slides: "all" | "current"; detail: "standard" | "high" }
 
 /** Pixels on the longer side. */
 export const EXPORT_PIXELS = { standard: 1920, high: 3840 } as const;
@@ -61,22 +63,31 @@ async function picture(slide: Slide, doc: PlanaDocument, detail: ExportOptions["
   return canvas;
 }
 
+export interface Exported { path: string; /** What another program will not get. */ losses: ReadonlyMap<WriteLoss, number> }
+
 /** Resolves with the place of the result, or null when the user has cancelled. */
-export async function exportSlides(options: ExportOptions, onProgress: (done: number, total: number) => void, signal: AbortSignal): Promise<string | null> {
+export async function exportSlides(options: ExportOptions, onProgress: (done: number, total: number) => void, signal: AbortSignal): Promise<Exported | null> {
   const doc = currentDocument(documentStore.getState());
   if (!doc) return null;
   const { slideId } = editorStore.getState();
   const ids = options.slides === "all" ? doc.slideOrder : [slideId ?? ""];
   const slides = ids.flatMap((id) => doc.slides[id] ?? []);
   const name = options.slides === "all" ? doc.title : `${doc.title} ${doc.slideOrder.indexOf(ids[0] ?? "") + 1}`;
-  const target = await platform.exports.pick(options.format === "pdf" ? "pdf" : slides.length > 1 ? "pngs" : "png", name);
+  const target = await platform.exports.pick(options.format !== "png" ? options.format : slides.length > 1 ? "pngs" : "png", name);
   if (target === null) return null;
   let complete = false;
+  let losses: Exported["losses"] = new Map();
   try {
     onProgress(0, slides.length);
+    if (options.format === "pptx") {
+      const out = await exportPresentation(doc, slides, (done) => onProgress(done, slides.length), signal);
+      if (!out) return null;
+      await platform.exports.writePresentation(out.files, out.media);
+      ({ losses } = out);
+    }
     const pdf = options.format === "pdf" ? new PdfWriter(doc.title) : null;
     if (pdf) await platform.exports.write(pdf.begin());
-    for (const [i, slide] of slides.entries()) {
+    if (options.format !== "pptx") for (const [i, slide] of slides.entries()) {
       if (signal.aborted) return null;
       const canvas = await picture(slide, doc, options.detail);
       if (pdf) {
@@ -95,5 +106,5 @@ export async function exportSlides(options: ExportOptions, onProgress: (done: nu
     if (!complete) await platform.exports.finish(false).catch(console.warn);
   }
   await platform.exports.finish(true);
-  return target;
+  return { path: target, losses };
 }

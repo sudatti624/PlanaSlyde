@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { on } from "./canvas";
-import { addFile, colorAt, recordColors, recordedColors } from "./media";
+import { addFile, colorAt, recordColors, recordedColors, recordedStates, recordStates } from "./media";
 
 let errors: string[];
 test.beforeEach(async ({ page }) => {
@@ -68,10 +68,9 @@ test("starts, pauses and ends a video on click", async ({ page }) => {
   await page.waitForTimeout(300);
   expect(await colorAt(page, ...center)).toBe("green");
   // Again from its start, with the key.
+  await recordStates(page);
   await page.keyboard.press("k");
-  await page.waitForFunction(() => document.querySelector("[data-media=playing]"));
-  await page.keyboard.press("k");
-  await expect(stage(page)).toHaveAttribute("data-media", "paused");
+  await expect.poll(() => recordedStates(page)).toMatch(/playing paused$/);
   await page.screenshot({ path: "test-results/media-present.png" });
   // Next to the video, a click goes on as always.
   await page.mouse.click(20, 450);
@@ -95,6 +94,10 @@ test("repeats a video and changes its cover", async ({ page }) => {
   await recordColors(page, ...center);
   await page.keyboard.press("F5");
   await expect.poll(() => recordedColors(page)).toMatch(/red .*blue red/);
+  await expect(stage(page)).toHaveAttribute("data-media", "playing");
+  await page.keyboard.press("k");
+  await expect(stage(page)).toHaveAttribute("data-media", "paused");
+  await page.keyboard.press("k");
   await expect(stage(page)).toHaveAttribute("data-media", "playing");
 });
 
@@ -139,14 +142,15 @@ test("waits until the object has appeared, and stops with the slide", async ({ p
   await page.keyboard.press("F5");
   await expect(stage(page)).toHaveAttribute("data-media", "paused");
   await page.waitForTimeout(300);
+  await recordStates(page);
   await page.keyboard.press("ArrowRight");
-  await expect(stage(page)).toHaveAttribute("data-media", "playing");
+  await expect.poll(() => recordedStates(page)).toContain("playing");
   await expect(stage(page)).toHaveAttribute("data-animating", "false");
   await page.keyboard.press("ArrowRight");
   await expect(stage(page)).toHaveAttribute("data-moving", "false");
   await expect(stage(page)).toHaveAttribute("data-media", "none");
   await page.keyboard.press("ArrowLeft");
-  await expect(stage(page)).toHaveAttribute("data-media", "playing");
+  await expect.poll(() => recordedStates(page)).toMatch(/none .*playing/);
 });
 
 test("copies, undoes and refuses media", async ({ page }) => {

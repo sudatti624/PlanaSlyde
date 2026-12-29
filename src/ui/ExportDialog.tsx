@@ -1,12 +1,12 @@
 import { useRef, useState } from "react";
-import { EXPORT_PIXELS, exportSlides, type ExportOptions } from "@/editor/export";
+import { EXPORT_PIXELS, exportSlides, type Exported, type ExportOptions } from "@/editor/export";
 import { editorStore } from "@/editor/editorStore";
 import { useDocument, useEditor, useT } from "./hooks";
 import { Button } from "./primitives/Button";
 import { Row, Segmented } from "./primitives/Fields";
 import { Modal } from "./primitives/Modal";
 
-type Phase = { type: "choose" } | { type: "running"; done: number; total: number } | { type: "done"; path: string } | { type: "failed" };
+type Phase = { type: "choose" } | { type: "running"; done: number; total: number } | { type: "done"; result: Exported } | { type: "failed" };
 
 export function ExportDialog() {
   const open = useEditor((s) => s.exportOpen);
@@ -28,8 +28,8 @@ function Content() {
     const controller = new AbortController();
     abort.current = controller;
     try {
-      const path = await exportSlides(options, (done, total) => setPhase({ type: "running", done, total }), controller.signal);
-      setPhase(path === null ? { type: "choose" } : { type: "done", path });
+      const result = await exportSlides(options, (done, total) => setPhase({ type: "running", done, total }), controller.signal);
+      setPhase(result === null ? { type: "choose" } : { type: "done", result });
     } catch (e) {
       console.warn(e);
       setPhase({ type: "failed" });
@@ -41,7 +41,12 @@ function Content() {
         <div className="grid gap-5">
           <div role="status">
             <p>{t("exportDone")}</p>
-            <p className="mt-1.5 break-all text-ink-soft select-text">{phase.path}</p>
+            <p className="mt-1.5 break-all text-ink-soft select-text">{phase.result.path}</p>
+            {phase.result.losses.size > 0 && (
+              <ul className="mt-3 grid list-disc gap-1 pl-5 leading-relaxed text-ink-soft">
+                {[...phase.result.losses].map(([what, count]) => <li key={what}>{t(`exportLoss.${what}`, { n: count })}</li>)}
+              </ul>
+            )}
           </div>
           <Button variant="primary" className="justify-self-end" onClick={close}>{t("close")}</Button>
         </div>
@@ -54,17 +59,17 @@ function Content() {
       ) : (
         <div className="grid gap-3">
           <Row label={t("exportFormat")}>
-            <Segmented label={t("exportFormat")} value={options.format} onChange={(format) => change({ format })} options={[{ value: "pdf", label: "PDF" }, { value: "png", label: "PNG" }]} />
+            <Segmented label={t("exportFormat")} value={options.format} onChange={(format) => change({ format })} options={[{ value: "pdf", label: "PDF" }, { value: "png", label: "PNG" }, { value: "pptx", label: "PowerPoint" }]} />
           </Row>
           <Row label={t("exportRange")}>
             <Segmented label={t("exportRange")} value={options.slides} onChange={(slides) => change({ slides })}
               options={[{ value: "all", label: t("exportAll", { n: doc?.slideOrder.length ?? 0 }) }, { value: "current", label: t("exportCurrent") }]} />
           </Row>
-          <Row label={t("exportDetail")}>
+          {options.format !== "pptx" && <Row label={t("exportDetail")}>
             <Segmented label={t("exportDetail")} value={options.detail} onChange={(detail) => change({ detail })}
               options={[{ value: "standard", label: `${t("exportStandard")} (${EXPORT_PIXELS.standard} px)` }, { value: "high", label: `${t("exportHigh")} (${EXPORT_PIXELS.high} px)` }]} />
-          </Row>
-          <p className="mt-1 leading-relaxed text-ink-soft">{t(options.format === "pdf" ? "exportPdfHint" : options.slides === "all" ? "exportPngsHint" : "exportPngHint")}</p>
+          </Row>}
+          <p className="mt-1 leading-relaxed text-ink-soft">{t(options.format === "pdf" ? "exportPdfHint" : options.format === "pptx" ? "exportPptxHint" : options.slides === "all" ? "exportPngsHint" : "exportPngHint")}</p>
           {phase.type === "failed" && <p role="alert" className="text-danger">{t("errExport")}</p>}
           <div className="mt-2 flex justify-end gap-2">
             <Button onClick={close}>{t("cancel")}</Button>

@@ -142,3 +142,17 @@ test("puts dots or squares behind a slide", async ({ page }) => {
   await page.getByRole("button", { name: "無地", exact: true }).click();
   await expect(page.getByRole("textbox", { name: "間隔" })).toHaveCount(0);
 });
+
+test("exports a PowerPoint file and says what is missing in it", async ({ page }) => {
+  await page.keyboard.press("Control+e");
+  await page.getByRole("button", { name: "PowerPoint", exact: true }).click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "保存先を選ぶ…" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("無題のプレゼンテーション.pptx");
+  await file.saveAs("test-results/export.pptx");
+  const content = readFileSync("test-results/export.pptx");
+  expect(content.subarray(0, 2).toString()).toBe("PK");
+  expect(content.toString("utf8")).toContain("<a:t>タイトル</a:t>");
+  await expect(page.getByRole("status").filter({ hasText: "書き出しました" })).toBeVisible();
+});
