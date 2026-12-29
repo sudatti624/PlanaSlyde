@@ -116,6 +116,7 @@ test("exports a GIF, and stops when told", async ({ page }) => {
     for (const frameIndex of [5, 15, 25]) {
       const { image } = await decoder.decode({ frameIndex });
       context?.drawImage(image, 0, 0);
+      image.close();
       colors.push([...(context?.getImageData(240, 135, 1, 1).data ?? [])].slice(0, 3).map((v) => Math.round(v / 255)));
     }
     return { frames, colors };
@@ -127,4 +128,7 @@ test("exports a GIF, and stops when told", async ({ page }) => {
   await page.getByRole("button", { name: "保存先を選ぶ…" }).click();
   await dialog.getByRole("button", { name: "キャンセル" }).click();
   await expect(page.getByRole("button", { name: "保存先を選ぶ…" })).toBeVisible();
+  // The browser complains about pictures that nobody closed only when it collects them.
+  await (await page.context().newCDPSession(page)).send("HeapProfiler.collectGarbage");
+  await page.waitForTimeout(500);
 });

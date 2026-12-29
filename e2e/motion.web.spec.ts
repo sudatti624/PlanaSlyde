@@ -27,6 +27,16 @@ const watchPreview = async (page: Page) => {
   return () => page.evaluate(() => document.body.dataset.previewed === "yes");
 };
 
+/** Remembers whether the camera or the slides have moved, however few pictures were drawn of it. */
+const watchMoving = async (page: Page) => {
+  await page.evaluate(() => new MutationObserver((changes, o) => {
+    if (!document.querySelector("[data-moving=true]") && !changes.some((c) => c.oldValue === "true")) return;
+    document.body.dataset.moved = "yes";
+    o.disconnect();
+  }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-moving"], attributeOldValue: true }));
+  return () => page.evaluate(() => document.body.dataset.moved === "yes");
+};
+
 async function open(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: "パステル" }).click();
@@ -225,8 +235,9 @@ test("turns one slide into the next", async ({ page }) => {
   await page.getByRole("group", { name: "切り替え効果" }).getByRole("button", { name: "モーフィング" }).click();
   await page.getByRole("textbox", { name: "時間", exact: true }).fill("4");
   await page.keyboard.press("Tab");
+  const moved = await watchMoving(page);
   await page.getByRole("button", { name: "プレビュー" }).click();
-  await expect(stage(page)).toHaveAttribute("data-moving", "true");
+  await expect.poll(moved).toBe(true);
   await page.waitForTimeout(1900);
   await page.screenshot({ path: "test-results/motion-morph.png" });
   await expect(stage(page)).toHaveCount(0, { timeout: 8000 });

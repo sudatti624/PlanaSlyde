@@ -1,12 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
-import { on } from "./canvas";
+import { isProblem, on } from "./canvas";
 import { addPicture } from "./pictures";
 
 let errors: string[];
 test.beforeEach(async ({ page }) => {
   errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => (m.type() === "error" || m.type() === "warning") && errors.push(m.text()));
+  page.on("console", (m) => isProblem(m) && errors.push(m.text()));
   await page.goto("/");
   await page.getByRole("button", { name: "白紙" }).click();
   await page.getByRole("button", { name: /\(1\/1\)$/ }).locator("canvas").waitFor();
