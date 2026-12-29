@@ -10,7 +10,11 @@ export default defineConfig({
   server: { port: 1420, strictPort: true, watch: { ignored: ["**/src-tauri/**"] } },
   worker: { format: "es" },
   // Only a worker uses them. Found later, they would make the development server reload the page.
-  optimizeDeps: { include: ["quickjs-emscripten-core", "@jitl/quickjs-wasmfile-release-sync"] },
+  optimizeDeps: {
+    include: ["quickjs-emscripten-core", "@jitl/quickjs-wasmfile-release-sync", "brotli/decompress"],
+    // It finds its wasm file next to itself.
+    exclude: ["harfbuzzjs"],
+  },
   build: { target: "es2023", chunkSizeWarningLimit: 1200 },
   test: { include: ["src/**/*.test.ts"], environment: "node" },
 });

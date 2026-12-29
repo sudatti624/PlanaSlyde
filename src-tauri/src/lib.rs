@@ -127,6 +127,7 @@ pub fn run() {
             commands::parse_presentation,
             export::finish_export,
             fonts::list_fonts,
+            fonts::font_file,
             presenter::open_presenter,
             presenter::swap_displays,
             presenter::close_presenter,

@@ -17,3 +17,6 @@ export function missingFonts(doc: PlanaDocument, installed: readonly string[]): 
   const known = new Set(installed.map((n) => n.toLowerCase()));
   return usedFonts(doc).filter((n) => !known.has(n.toLowerCase()));
 }
+
+/** `index`: which font of the file it is. `bold` and `slanted`: the font has no such letters, and the system makes them up. */
+export interface FontFile { data: Uint8Array; index: number; bold: boolean; slanted: boolean }

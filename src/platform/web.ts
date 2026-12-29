@@ -79,6 +79,8 @@ export const webPlatform: Platform = {
     },
   },
   // A browser does not tell. These come with Windows, which is enough for the tests.
+  // The browser keeps its fonts to itself.
+  fontFile: () => Promise.resolve(undefined),
   listFonts: () => Promise.resolve(["Arial", "Georgia", "Times New Roman", "Wingdings"]),
   launchFile: () => Promise.resolve(null),
   pickProject: () => Promise.resolve(null),

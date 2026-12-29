@@ -13,7 +13,7 @@ const TARGET = "x86_64-pc-windows-msvc";
 
 /** Reviewed licenses, all compatible with GPL-3.0-only. See docs/licensing.md. */
 const ALLOWED = new Set([
-  "0BSD", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "BSL-1.0", "CC0-1.0", "ISC", "MIT", "MIT-0",
+  "0BSD", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "BSL-1.0", "CC0-1.0", "ISC", "MIT", "MIT-0", "MIT-Modern-Variant",
   "MPL-2.0", "OFL-1.1", "Unicode-3.0", "Unlicense", "Zlib",
 ]);
 
@@ -25,11 +25,17 @@ const allowed = (expression) =>
 /** License files of packages that are published without them, copied from their repositories. */
 const SUPPLIED = {
   "alloc-stdlib": "rust-alloc-no-stdlib.txt",
+  brotli: "brotli.txt",
   dwrote: "MPL-2.0.txt",
   selectors: "MPL-2.0.txt",
   "webview2-com": "webview2-rs.txt",
   "webview2-com-macros": "webview2-rs.txt",
   "webview2-com-sys": "webview2-rs.txt",
+};
+
+/** What packages contain besides their own code, compiled into them. */
+const EMBEDDED = {
+  harfbuzzjs: [{ name: "HarfBuzz", license: "MIT-Modern-Variant", file: "harfbuzz.txt" }],
 };
 
 function licenseText(folder) {
@@ -85,7 +91,10 @@ function crates() {
     .map((p) => ({ name: p.name, version: p.version, license: p.license ?? "UNKNOWN", text: licenseText(dirname(p.manifest_path)) }));
 }
 
-const packages = [...npmPackages(), ...crates()].sort((a, b) => a.name.localeCompare(b.name, "en") || a.version.localeCompare(b.version, "en"));
+const npm = npmPackages();
+const embedded = npm.flatMap((p) => (EMBEDDED[p.name] ?? []).map(({ name, license, file }) =>
+  ({ name, version: `(in ${p.name} ${p.version})`, license, text: readFileSync(join(root, "scripts/licenses", file), "utf8").replaceAll("\r\n", "\n").trim() })));
+const packages = [...npm, ...embedded, ...crates()].sort((a, b) => a.name.localeCompare(b.name, "en") || a.version.localeCompare(b.version, "en"));
 const rejected = packages.filter((p) => !allowed(p.license));
 if (rejected.length > 0) {
   console.error("Licenses that need a review:\n" + rejected.map((p) => `  ${p.name} ${p.version}: ${p.license}`).join("\n"));

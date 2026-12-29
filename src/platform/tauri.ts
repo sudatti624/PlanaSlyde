@@ -105,6 +105,12 @@ export const tauriPlatform: Platform = {
     close: () => call("close_presenter"),
   },
   listFonts: () => call<string[]>("list_fonts"),
+  fontFile: async (family, weight, italic) => {
+    const bytes = new Uint8Array(await call<ArrayBuffer>("font_file", { family, weight, italic }));
+    const [index = 0, simulated = 0] = bytes;
+    // Two bytes tell which font of the file it is, and what the system would make up.
+    return bytes.length > 2 ? { data: bytes.slice(2), index, bold: (simulated & 1) !== 0, slanted: (simulated & 2) !== 0 } : null;
+  },
   launchFile: () => call("launch_file"),
   pickProject: () => call("pick_project"),
   pickSavePath: (suggested) => call("pick_save_path", { suggested }),

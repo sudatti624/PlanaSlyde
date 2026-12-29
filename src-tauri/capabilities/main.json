@@ -43,6 +43,7 @@
     "allow-read-presentation",
     "allow-parse-presentation",
     "allow-list-fonts",
+    "allow-font-file",
     "allow-open-presenter",
     "allow-swap-displays",
     "allow-close-presenter",

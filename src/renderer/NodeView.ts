@@ -1,7 +1,7 @@
 import { Container, Graphics, Rectangle, Sprite, Text, Texture, type FillGradient, type Filter } from "pixi.js";
 import { toRadians } from "@/engine/geometry";
 import { partPose, REST, type Pose } from "@/engine/animation";
-import type { ChartNode, ImageNode, PathNode, SceneNode, Shadow, ShapeNode, TableNode, TextNode, TextStyle, VideoNode } from "@/engine/model";
+import type { ChartNode, ImageNode, PathNode, SceneNode, ShapeNode, TableNode, TextNode, TextStyle, VideoNode } from "@/engine/model";
 import { applyFill, paintPath, roundedRect, shapePath } from "./paint";
 import { pictureOf } from "@/engine/media";
 import { flatten, localPath, shapeToPath, strokeWidthOf } from "@/engine/path";
@@ -10,6 +10,7 @@ import { drawAudio, drawPlayMark } from "./audio";
 import { paintChart } from "./chart";
 import { effectFilters, glassFilter, MotionFilters } from "./effects";
 import { CanvasPath, castShadow, softEdge } from "./shadow";
+import { bleed, paintSilhouette, shadowOffset } from "./silhouette";
 import { borderAreas, cellAreas, fontFamilies, layoutText, measureLines, paintCells, paintLetters, textBackdrop, textParts, underlines } from "./text";
 import type { TextureStore } from "./TextureStore";
 
@@ -69,11 +70,7 @@ export class NodeView {
     else if (node.type === "table") this.drawTable(node);
     else if (node.type === "chart") this.drawChart(node);
     else if (node.type === "audio") {
-      this.drawShadow(node, (ctx) => {
-        ctx.beginPath();
-        ctx.roundRect(0, 0, node.width, node.height, Math.min(node.width, node.height) * 0.28);
-        ctx.fill();
-      });
+      this.castSilhouette(node);
       this.container.addChild(drawAudio(node));
     } else this.drawImage(node);
     if (node.type === "video" && this.editing) this.container.addChild(drawPlayMark(node.width, node.height));
@@ -216,26 +213,12 @@ export class NodeView {
     this.container.addChild(sprite);
   }
 
+  private castSilhouette(node: Exclude<SceneNode, ImageNode | VideoNode>): void {
+    this.drawShadow(node, (ctx) => paintSilhouette(ctx, node));
+  }
+
   private drawShape(node: ShapeNode): void {
-    this.drawShadow(node, (ctx) => {
-      const path = () => {
-        ctx.beginPath();
-        shapePath(new CanvasPath(ctx), node.shape, node.width, node.height, node.cornerRadii);
-      };
-      if (node.fill && node.shape !== "line") {
-        path();
-        ctx.globalAlpha = node.fill.opacity;
-        ctx.fill();
-      }
-      if (node.stroke && node.stroke.width > 0) {
-        path();
-        ctx.globalAlpha = node.stroke.opacity;
-        ctx.lineWidth = node.stroke.width;
-        ctx.lineJoin = node.shape === "rectangle" ? "miter" : "round";
-        ctx.lineCap = "round";
-        ctx.stroke();
-      }
-    });
+    this.castSilhouette(node);
     if (node.blur?.target === "behind" && node.blur.radius > 0 && node.shape !== "line") {
       const pane = new Graphics();
       shapePath(pane, node.shape, node.width, node.height, node.cornerRadii);
@@ -267,15 +250,11 @@ export class NodeView {
     const { lines, indents: [indent = 0], height, plain } = layoutText(node);
     const anchor = style.align === "left" ? 0 : style.align === "center" ? 0.5 : 1;
     const { background, outline } = style;
+    // A picture of its own, because it needs far fewer pixels than sharp letters.
+    this.castSilhouette(node);
     if (background) {
       const areas = textBackdrop(node);
       const corners = [background.radius, background.radius, background.radius, background.radius] as const;
-      this.drawShadow(node, (ctx) => {
-        ctx.globalAlpha = background.opacity;
-        ctx.beginPath();
-        for (const { x, y, width: w, height: h } of areas) ctx.roundRect(x, y, w, h, background.radius);
-        ctx.fill();
-      });
       for (const { x, y, width: w, height: h } of areas) {
         const g = new Graphics();
         roundedRect(g, w, h, [...corners]);
@@ -285,9 +264,6 @@ export class NodeView {
       }
     }
     const line = outline ? outline.width * 2 : 0;
-    // A box behind the text casts the shadow. Without one, the letters do. Their shadow is a picture
-    // of its own, because it needs far fewer pixels than sharp letters.
-    if (!background) this.drawShadow(node, (ctx) => paintLetters(ctx, node, line));
     // Room for glyphs that reach outside of their line box.
     const padding = Math.ceil(Math.max(style.fontSize * 0.25, line / 2));
     const limit = MAX_TEXT_TEXTURE / (Math.max(node.width, height, 1) + (outline ? padding * 2 : 0));
@@ -324,7 +300,7 @@ export class NodeView {
   }
 
   private drawPath(node: PathNode): void {
-    this.drawShadow(node, (ctx) => paintPath(ctx, node, false));
+    this.castSilhouette(node);
     if (node.blur?.target === "behind" && node.blur.radius > 0 && node.fill) {
       this.glass = glassFilter(this.container, node.blur.radius);
       const pane = this.addPicture(node, bleed(node), (ctx) => paintPath(ctx, { ...node, fill: { type: "solid", color: "#FFFFFF", opacity: 1 }, stroke: null }, false));
@@ -336,10 +312,7 @@ export class NodeView {
   private drawTable(node: TableNode): void {
     const areas = cellAreas(node);
     const borders = borderAreas(node);
-    this.drawShadow(node, (ctx) => {
-      for (const { x, y, width, height } of [...areas, ...borders]) ctx.fillRect(x, y, width, height);
-      paintCells(ctx, node, false);
-    });
+    this.castSilhouette(node);
     const cells = new Graphics();
     for (const { x, y, width, height, color } of areas) cells.rect(x, y, width, height).fill(color);
     this.container.addChild(cells);
@@ -356,7 +329,7 @@ export class NodeView {
   }
 
   private drawChart(node: ChartNode): void {
-    this.drawShadow(node, (ctx) => paintChart(ctx, node, false));
+    this.castSilhouette(node);
     this.addPicture(node, bleed(node), (ctx) => paintChart(ctx, node, true));
   }
 
@@ -477,23 +450,6 @@ function splitLetters(node: TextNode, unit: "line" | "word" | "letter", resoluti
 
 /** Drawn as a picture, whose sharpness has to follow the zoom. */
 export const isDrawn = (n: SceneNode) => n.type === "text" || n.type === "table" || n.type === "chart" || n.type === "path";
-
-/** How far the object itself is drawn over its frame. */
-function bleed(node: SceneNode): number {
-  if (node.type === "image" || node.type === "video" || node.type === "audio") return 0;
-  if (node.type === "shape") return node.stroke?.width ?? 0;
-  if (node.type === "path") return strokeWidthOf(node) * 1.5 + 1;
-  if (node.type === "table") return (node.border?.width ?? 0) / 2;
-  if (node.type === "chart") return node.style.fontSize * 0.5;
-  const { fontSize, background, outline } = node.style;
-  return Math.max(fontSize * 0.25, background?.padding ?? 0, outline?.width ?? 0);
-}
-
-/** The offset in the coordinates of the object, so that the light comes from the same side for all. */
-function shadowOffset(node: SceneNode, { x, y }: Shadow): { x: number; y: number } {
-  const angle = -toRadians(node.rotation);
-  return { x: x * Math.cos(angle) - y * Math.sin(angle), y: x * Math.sin(angle) + y * Math.cos(angle) };
-}
 
 /** True when only position, rotation, opacity or metadata differ. */
 function sameContent(a: SceneNode, b: SceneNode): boolean {

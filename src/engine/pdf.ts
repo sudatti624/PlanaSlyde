@@ -1,12 +1,13 @@
 /**
  * Writes PDF files page by page, so that long presentations never have to fit
- * into memory at once. A page is a picture of the slide. Its text lies on top,
+ * into memory at once. A page holds outlines and pictures. Its text lies on top,
  * invisible, so that it can be searched, selected and read aloud.
  */
+import { num, type PdfCanvas } from "./pdfCanvas";
 
 /** One line of text. Angle in degrees, clockwise, around the start of the baseline. */
 export interface TextRun { text: string; x: number; y: number; width: number; size: number; angle: number }
-export interface PdfPage { width: number; height: number; jpeg: Uint8Array; pixelWidth: number; pixelHeight: number; text: readonly TextRun[] }
+export interface PdfPage { width: number; height: number; drawing: Pick<PdfCanvas, "content" | "alphas" | "shadings" | "pictures" | "groups">; text: readonly TextRun[] }
 
 /** Slides are measured in CSS pixels, PDF in points. */
 const POINTS = 0.75;
@@ -17,7 +18,11 @@ const MAX_CODE = 0xffff;
 const latin = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
 const hex = (n: number, digits = 4) => n.toString(16).padStart(digits, "0");
 const utf16 = (s: string) => Array.from({ length: s.length }, (_, i) => hex(s.charCodeAt(i))).join("");
-const num = (n: number) => String(Math.round(n * 1000) / 1000);
+
+async function deflate(data: Uint8Array): Promise<Uint8Array> {
+  const packed = new Blob([new Uint8Array(data)]).stream().pipeThrough(new CompressionStream("deflate"));
+  return new Uint8Array(await new Response(packed).arrayBuffer());
+}
 
 export function concat(parts: readonly Uint8Array[]): Uint8Array {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
@@ -44,17 +49,33 @@ export class PdfWriter {
     return this.advance([latin("%PDF-1.7\n%\xe2\xe3\xcf\xd3\n")]);
   }
 
-  page(p: PdfPage): Uint8Array {
-    const [id, content, picture] = [this.next, this.next + 1, this.next + 2];
-    this.next += 3;
+  async page(p: PdfPage): Promise<Uint8Array> {
+    const { drawing } = p;
+    const take = () => this.next++;
+    const [id, content, resources] = [take(), take(), take()];
     this.pages.push(id);
     const [w, h] = [num(p.width * POINTS), num(p.height * POINTS)];
     const text = p.text.map((run) => this.textCommand(run, p.height)).join("");
-    return concat([
-      this.object(id, `<</Type/Page/Parent ${PAGES} 0 R/MediaBox[0 0 ${w} ${h}]/Contents ${content} 0 R/Resources<</XObject<</P ${picture} 0 R>>/Font<</T ${FONT} 0 R>>>>>>`),
-      this.object(content, "", latin(`q ${w} 0 0 ${h} 0 0 cm /P Do Q\n${text}`)),
-      this.object(picture, `/Type/XObject/Subtype/Image/Width ${p.pixelWidth}/Height ${p.pixelHeight}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode`, p.jpeg),
-    ]);
+    const groups = drawing.groups.map((g) => ({ ...g, id: take() }));
+    const pictures = drawing.pictures.map((picture) => ({ ...picture, id: take(), mask: picture.alpha ? take() : 0 }));
+    const states = [...drawing.alphas].map((a) => `/A${a}<</ca ${num(a / 1000)}/CA ${num(a / 1000)}>>`).join("");
+    const objects = [...groups.map((g, i) => `/G${i} ${g.id} 0 R`), ...pictures.map((g, i) => `/P${i} ${g.id} 0 R`)].join("");
+    const image = (width: number, height: number, space: string) => `/Type/XObject/Subtype/Image/Width ${width}/Height ${height}/ColorSpace/${space}/BitsPerComponent 8`;
+    const packed = "/Filter/FlateDecode";
+    // Slides are measured downwards from the top, pages upwards from the bottom.
+    const page = latin(`q ${POINTS} 0 0 ${-POINTS} 0 ${h} cm\n${drawing.content}\nQ\n${text}`);
+    const parts = [
+      this.object(id, `<</Type/Page/Parent ${PAGES} 0 R/MediaBox[0 0 ${w} ${h}]/Group<</S/Transparency/CS/DeviceRGB>>/Contents ${content} 0 R/Resources ${resources} 0 R>>`),
+      this.object(content, packed, await deflate(page)),
+      this.object(resources, `<</Font<</T ${FONT} 0 R>>/ExtGState<<${states}>>/XObject<<${objects}>>/Shading<<${drawing.shadings.map((s, i) => `/S${i}${s}`).join("")}>>>>`),
+    ];
+    for (const g of groups)
+      parts.push(this.object(g.id, `/Type/XObject/Subtype/Form/BBox[${g.box.map(num).join(" ")}]/Group<</S/Transparency/CS/DeviceRGB>>/Resources ${resources} 0 R${packed}`, await deflate(latin(g.content))));
+    for (const { id: own, width, height, jpeg, alpha, mask } of pictures) {
+      parts.push(this.object(own, `${image(width, height, "DeviceRGB")}/Filter/DCTDecode${alpha ? `/SMask ${mask} 0 R` : ""}`, jpeg));
+      if (alpha) parts.push(this.object(mask, `${image(width, height, "DeviceGray")}${packed}`, await deflate(alpha)));
+    }
+    return concat(parts);
   }
 
   end(): Uint8Array {

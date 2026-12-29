@@ -220,9 +220,9 @@ export class SceneRenderer {
   }
 
   /** Renders any slide with the same code as the canvas. */
-  snapshot(slide: Slide, size: Size, width: number): HTMLCanvasElement {
+  snapshot(slide: Slide, size: Size, width: number, bare = false): HTMLCanvasElement {
     const resolution = width / size.width;
-    const view = new SlideView(this.textures);
+    const view = new SlideView(this.textures, false, bare);
     try {
       view.update(slide, size, Math.max(0.5, resolution));
       const source = this.renderer.extract.canvas({
@@ -234,7 +234,18 @@ export class SceneRenderer {
       const copy = document.createElement("canvas");
       copy.width = source.width;
       copy.height = source.height;
-      copy.getContext("2d")?.drawImage(source as HTMLCanvasElement, 0, 0);
+      const context = copy.getContext("2d");
+      context?.drawImage(source as HTMLCanvasElement, 0, 0);
+      if (bare && context) {
+        // PixiJS hands out colors that are already darkened by their transparency.
+        const image = context.getImageData(0, 0, copy.width, copy.height);
+        const { data } = image;
+        for (let i = 0; i < data.length; i += 4) {
+          const alpha = data[i + 3] ?? 0;
+          if (alpha > 0 && alpha < 255) for (let k = i; k < i + 3; k++) data[k] = ((data[k] ?? 0) * 255) / alpha;
+        }
+        context.putImageData(image, 0, 0);
+      }
       return copy;
     } finally {
       view.destroy();

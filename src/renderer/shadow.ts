@@ -1,10 +1,11 @@
 import { Texture } from "pixi.js";
 import type { Shadow } from "@/engine/model";
+import type { Painter } from "@/engine/pdfCanvas";
 import type { PathTarget } from "./paint";
 
 /** Lets the functions that draw outlines on the GPU draw on a 2D canvas as well. */
 export class CanvasPath implements PathTarget {
-  constructor(private readonly ctx: CanvasRenderingContext2D) {}
+  constructor(private readonly ctx: Painter) {}
   moveTo(x: number, y: number): this { this.ctx.moveTo(x, y); return this; }
   lineTo(x: number, y: number): this { this.ctx.lineTo(x, y); return this; }
   arc(x: number, y: number, r: number, start: number, end: number): this { this.ctx.arc(x, y, r, start, end); return this; }
@@ -27,7 +28,7 @@ const MAX_SIZE = 4096;
  * Draws the shadow of a silhouette once, so that moving the object costs nothing more.
  * `bleed` is how far the silhouette reaches over the box of the object.
  */
-export function castShadow(shadow: Shadow, width: number, height: number, bleed: number, draw: (ctx: CanvasRenderingContext2D) => void) {
+export function shadowPicture(shadow: Shadow, width: number, height: number, bleed: number, draw: (ctx: CanvasRenderingContext2D) => void) {
   const margin = Math.ceil(bleed + softEdge(shadow)) + 2;
   const [w, h] = [width + margin * 2, height + margin * 2];
   // Soft edges need few pixels.
@@ -45,5 +46,11 @@ export function castShadow(shadow: Shadow, width: number, height: number, bleed:
   to.drawImage(shape, -result.width, 0);
   // Gives the memory back at once instead of at the next garbage collection.
   shape.width = shape.height = 0;
-  return { texture: Texture.from(result, true), x: -margin, y: -margin, width: result.width / scale, height: result.height / scale };
+  return { canvas: result, x: -margin, y: -margin, width: result.width / scale, height: result.height / scale };
+}
+
+/** The same for the GPU. */
+export function castShadow(...args: Parameters<typeof shadowPicture>) {
+  const picture = shadowPicture(...args);
+  return picture && { ...picture, texture: Texture.from(picture.canvas, true) };
 }

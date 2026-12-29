@@ -8,7 +8,7 @@ PlanaSlyde は **GPL-3.0-only** です。配布するバイナリに対応する
 
 | ライセンス | 扱い |
 | --- | --- |
-| MIT、ISC、BSD、Zlib、0BSD、Unlicense、CC0、BSL-1.0、Unicode-3.0 | 可 |
+| MIT、MIT-Modern-Variant(HarfBuzz)、ISC、BSD、Zlib、0BSD、Unlicense、CC0、BSL-1.0、Unicode-3.0 | 可 |
 | Apache-2.0 | 可。GPL-3.0 と両立(GPL-2.0 とは両立しない) |
 | MPL-2.0 | 可。二次ライセンス条項による。改変した場合はそのファイルを公開 |
 | OFL-1.1(フォント) | 可。フォント単体での販売は不可 |
@@ -18,7 +18,7 @@ PlanaSlyde は **GPL-3.0-only** です。配布するバイナリに対応する
 
 ## フォント
 
-Inter と Noto Sans JP を OFL-1.1 で同梱しています。利用者のフォントを文書に埋め込む機能を作るときは、フォントの埋め込み許可情報(OS/2 テーブルの `fsType`)を確認します。
+Inter と Noto Sans JP を OFL-1.1 で同梱しています。PDF には、フォントのファイルではなく、使った文字の輪郭だけを書きます。その場合も、フォントの埋め込み許可情報(OS/2 テーブルの `fsType`)が「制限付き」か「ビットマップだけ」のフォントは、輪郭にせず画像にします。
 
 ## 動画の書き出し
 

@@ -4,9 +4,10 @@ import type { PlanaDocument, Slide, TextNode } from "@/engine/model";
 import { centerOf, rotatePoint, type Frame } from "@/engine/geometry";
 import type { WriteLoss } from "@/engine/pptx/write";
 import { PdfWriter, type TextRun } from "@/engine/pdf";
+import { textsOf } from "@/engine/table";
 import { platform } from "@/platform";
 import { placeChartTexts } from "@/renderer/chart";
-import { measureLines, placeCells } from "@/renderer/text";
+import { loadFonts, measureLines, placeCells } from "@/renderer/text";
 import { currentDocument, documentStore } from "./documentStore";
 import { editorStore } from "./editorStore";
 import { exportPresentation } from "./pptx";
@@ -17,7 +18,6 @@ export interface ExportOptions { format: "pdf" | "png" | "pptx" | "video"; slide
 
 /** Pixels on the longer side. */
 export const EXPORT_PIXELS = { standard: 1920, high: 3840 } as const;
-const JPEG_QUALITY = 0.92;
 /** Where the baseline lies below the middle of a line, in font sizes. */
 const BASELINE = 0.35;
 
@@ -45,24 +45,25 @@ function runsOf(n: TextNode, dx: number, dy: number, frame: Frame): TextRun[] {
     }));
 }
 
-/** JPEG has no transparency. What shines through is paper. */
-function onWhite(source: HTMLCanvasElement): HTMLCanvasElement {
-  const canvas = document.createElement("canvas");
-  canvas.width = source.width;
-  canvas.height = source.height;
-  const context = canvas.getContext("2d");
-  if (!context) throw new CanvasMissingError();
-  context.fillStyle = "#ffffff";
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.drawImage(source, 0, 0);
+async function picture(slide: Slide, doc: PlanaDocument, detail: ExportOptions["detail"], bare = false): Promise<HTMLCanvasElement> {
+  const { width, height } = doc.slideSize;
+  const canvas = await renderThumbnail(slide, doc, Math.round((EXPORT_PIXELS[detail] * width) / Math.max(width, height)), bare);
+  if (!canvas) throw new CanvasMissingError();
   return canvas;
 }
 
-async function picture(slide: Slide, doc: PlanaDocument, detail: ExportOptions["detail"]): Promise<HTMLCanvasElement> {
-  const { width, height } = doc.slideSize;
-  const canvas = await renderThumbnail(slide, doc, Math.round((EXPORT_PIXELS[detail] * width) / Math.max(width, height)));
-  if (!canvas) throw new CanvasMissingError();
-  return canvas;
+/** Reading fonts takes a lot of code, which is loaded only here. */
+async function startPdf(doc: PlanaDocument, detail: ExportOptions["detail"]) {
+  const [{ Outliner }, { drawSlide }] = await Promise.all([import("@/renderer/outlines"), import("@/renderer/pdfSlide")]);
+  const writer = new PdfWriter(doc.title);
+  const outliner = new Outliner(platform.fontFile);
+  const page = async (slide: Slide) => {
+    // Widths are right only once the fonts are there.
+    await loadFonts(textsOf(slide.nodes));
+    const drawing = await drawSlide(slide, doc.slideSize, outliner, (part, bare) => picture(part, doc, detail, bare));
+    return writer.page({ ...doc.slideSize, drawing, text: textRuns(slide) });
+  };
+  return { writer, page };
 }
 
 export interface Exported { path: string; /** What another program will not get. */ losses: ReadonlyMap<WriteLoss | "file", number> }
@@ -94,21 +95,17 @@ export async function exportSlides(options: ExportOptions, onProgress: (done: nu
       await platform.exports.writePresentation(out.files, out.media);
       ({ losses } = out);
     }
-    const pdf = options.format === "pdf" ? new PdfWriter(doc.title) : null;
-    if (pdf) await platform.exports.write(pdf.begin());
+    const pdf = options.format === "pdf" ? await startPdf(doc, options.detail) : null;
+    if (pdf) await platform.exports.write(pdf.writer.begin());
     if (options.format === "pdf" || options.format === "png") for (const [i, slide] of slides.entries()) {
       if (signal.aborted) return null;
-      const canvas = await picture(slide, doc, options.detail);
-      if (pdf) {
-        const jpeg = decode(onWhite(canvas).toDataURL("image/jpeg", JPEG_QUALITY));
-        await platform.exports.write(pdf.page({ ...doc.slideSize, jpeg, pixelWidth: canvas.width, pixelHeight: canvas.height, text: textRuns(slide) }));
-      } else await platform.exports.write(decode(canvas.toDataURL("image/png")));
+      await platform.exports.write(pdf ? await pdf.page(slide) : decode((await picture(slide, doc, options.detail)).toDataURL("image/png")));
       onProgress(i + 1, slides.length);
       // Lets the progress appear and the cancel button react.
       await new Promise((done) => setTimeout(done));
     }
     if (signal.aborted) return null;
-    if (pdf) await platform.exports.write(pdf.end());
+    if (pdf) await platform.exports.write(pdf.writer.end());
     complete = true;
   } finally {
     // Nothing half finished stays behind.

@@ -13,7 +13,7 @@ export const setThumbnailRenderer = (r: SceneRenderer | null) => {
   renderer = r;
 };
 
-export async function renderThumbnail(slide: Slide, doc: Pick<PlanaDocument, "slideSize" | "assets">, width = WIDTH): Promise<HTMLCanvasElement | null> {
+export async function renderThumbnail(slide: Slide, doc: Pick<PlanaDocument, "slideSize" | "assets">, width = WIDTH, bare = false): Promise<HTMLCanvasElement | null> {
   const fonts = loadFonts(textsOf(slide.nodes));
   const textures = slide.nodes.map((n) => {
     const info = doc.assets[pictureOf(n) ?? ""];
@@ -21,7 +21,7 @@ export async function renderThumbnail(slide: Slide, doc: Pick<PlanaDocument, "sl
     return bytes && isImageAsset(info) && renderer?.loadTexture(info.id, bytes, info.mime);
   });
   await Promise.all([fonts, ...textures]);
-  return renderer?.snapshot(slide, doc.slideSize, width) ?? null;
+  return renderer?.snapshot(slide, doc.slideSize, width, bare) ?? null;
 }
 
 /**

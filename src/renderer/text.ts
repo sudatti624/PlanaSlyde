@@ -6,6 +6,7 @@ import type { TableNode, TextNode, TextStyle } from "@/engine/model";
 import { cellFill, cellOf, cellRange, cellText, rangeRect, tableLines, visibleCells, type CellAddress } from "@/engine/table";
 import { breakParagraph, listMarkers, MARKER_LETTERS } from "@/engine/textLayout";
 import { styledRuns, type StyledRun } from "@/engine/richText";
+import type { Painter } from "@/engine/pdfCanvas";
 
 /** Latin glyphs come from Inter, everything it lacks falls back to Noto Sans JP. */
 const APP_FONTS = ["Inter Variable", "Noto Sans JP Variable", "sans-serif"];
@@ -14,7 +15,14 @@ export const fontFamilies = (name: string) => (name === APP_FONT ? APP_FONTS : [
 
 const quote = (family: string) => (family === "sans-serif" ? family : `"${family}"`);
 export const cssFontFamily = ({ fontFamily }: Pick<TextStyle, "fontFamily">) => fontFamilies(fontFamily).map(quote).join(", ");
-const cssFont = (style: TextStyle, size = style.fontSize) => `${style.italic ? "italic " : ""}${style.fontWeight} ${size}px ${cssFontFamily(style)}`;
+type FontStyle = Pick<TextStyle, "fontFamily" | "fontWeight" | "italic" | "fontSize">;
+export const cssFont = (style: FontStyle, size = style.fontSize) => `${style.italic ? "italic " : ""}${style.fontWeight} ${size}px ${cssFontFamily(style)}`;
+
+/** The other way round. */
+export function readFont(font: string): FontStyle {
+  const [, italic, weight, size, first = ""] = /^(italic )?(\d+) ([\d.]+)px "([^"]*)"/.exec(font) ?? [];
+  return { italic: italic !== undefined, fontWeight: Number(weight), fontSize: Number(size), fontFamily: first === APP_FONTS[0] ? APP_FONT : first };
+}
 
 type FontText = Pick<TextNode, "text" | "style">;
 
@@ -167,7 +175,7 @@ export function underlines(node: TextNode): (Rect & { color: string })[] {
 }
 
 /** Draws the letters exactly where PixiJS puts them: in the current color, or each in its `own`. */
-export function paintLetters(ctx: CanvasRenderingContext2D, node: TextNode, lineWidth: number, own = false, underlined = true): void {
+export function paintLetters(ctx: Painter, node: TextNode, lineWidth: number, own = false, underlined = true): void {
   const { fontSize, lineHeight, letterSpacing } = node.style;
   ctx.letterSpacing = `${letterSpacing}px`;
   ctx.lineWidth = lineWidth;
@@ -241,7 +249,7 @@ export function borderAreas(table: TableNode): Rect[] {
 }
 
 /** Draws the texts of all cells, each in its own color unless one is given. */
-export function paintCells(ctx: CanvasRenderingContext2D, table: TableNode, own: boolean): void {
+export function paintCells(ctx: Painter, table: TableNode, own: boolean): void {
   for (const text of placeCells(table)) {
     ctx.save();
     ctx.translate(text.x, text.y);

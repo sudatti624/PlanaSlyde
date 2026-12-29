@@ -1,6 +1,7 @@
-import { FillGradient, type Graphics } from "pixi.js";
+import { FillGradient, Matrix, type Graphics } from "pixi.js";
 import type { CornerRadii, Paint, PathNode, ShapeKind } from "@/engine/model";
-import { toRadians } from "@/engine/geometry";
+import { toRadians, type Rect } from "@/engine/geometry";
+import type { Painter } from "@/engine/pdfCanvas";
 import { localPath, strokeWidthOf, tracePath } from "@/engine/path";
 
 /** The part of the drawing commands that outlines need. */
@@ -14,6 +15,19 @@ export interface PathTarget {
   poly(points: number[]): this;
 }
 
+/** PixiJS draws gradients right only when they point to the lower right. */
+class DirectedGradient extends FillGradient {
+  override buildLinearGradient(): void {
+    if (this.texture) return;
+    super.buildLinearGradient();
+    // It stores the colors backwards when the gradient points to the left or up.
+    const back = this.end.x < this.start.x || this.end.y < this.start.y;
+    const [from, to] = back ? [this.end, this.start] : [this.start, this.end];
+    const [dx, dy] = [to.x - from.x, to.y - from.y];
+    this.transform = new Matrix().scale(Math.hypot(dx, dy), 1).rotate(Math.atan2(dy, dx)).translate(from.x, from.y);
+  }
+}
+
 /** Applies the paint and returns the gradient, which the caller must destroy. */
 export function applyFill(g: Graphics, paint: Paint): FillGradient | null {
   if (paint.type === "solid") {
@@ -24,7 +38,7 @@ export function applyFill(g: Graphics, paint: Paint): FillGradient | null {
   const sin = Math.sin(toRadians(paint.angle));
   // Long enough for the first and last colour to reach the corners of the box.
   const half = (Math.abs(cos) + Math.abs(sin)) / 2;
-  const gradient = new FillGradient({
+  const gradient = new DirectedGradient({
     type: "linear",
     start: { x: 0.5 - cos * half, y: 0.5 - sin * half },
     end: { x: 0.5 + cos * half, y: 0.5 + sin * half },
@@ -53,7 +67,7 @@ export function roundedRect(g: PathTarget, w: number, h: number, radii: CornerRa
 }
 
 /** Draws a free outline in the coordinates of the object. Without `own` colors, only the shape counts. */
-export function paintPath(ctx: CanvasRenderingContext2D, n: PathNode, own: boolean): void {
+export function paintPath(ctx: Painter, n: PathNode, own: boolean): void {
   const local = localPath(n);
   const trace = () => {
     ctx.beginPath();
@@ -61,7 +75,7 @@ export function paintPath(ctx: CanvasRenderingContext2D, n: PathNode, own: boole
   };
   if (n.fill) {
     trace();
-    if (own) ctx.fillStyle = canvasPaint(ctx, n.fill, n.width, n.height);
+    if (own) ctx.fillStyle = canvasPaint(ctx, n.fill, { x: 0, y: 0, width: n.width, height: n.height });
     ctx.globalAlpha = n.fill.opacity;
     ctx.fill(n.fillRule);
   }
@@ -76,7 +90,7 @@ export function paintPath(ctx: CanvasRenderingContext2D, n: PathNode, own: boole
 }
 
 /** The same colors as `applyFill`, whose gradient is made for a square and stretched. */
-function canvasPaint(ctx: CanvasRenderingContext2D, paint: Paint, w: number, h: number): string | CanvasGradient {
+export function canvasPaint(ctx: Painter, paint: Paint, { x: left, y: top, width: w, height: h }: Rect): string | CanvasGradient {
   if (paint.type === "solid") return paint.color;
   const [cos, sin] = [Math.cos(toRadians(paint.angle)), Math.sin(toRadians(paint.angle))];
   const half = (Math.abs(cos) + Math.abs(sin)) / 2;
@@ -84,9 +98,16 @@ function canvasPaint(ctx: CanvasRenderingContext2D, paint: Paint, w: number, h: 
   // The lines of equal color of a stretched gradient are not at right angles to it.
   const [nx, ny] = [cos * h, sin * w];
   const k = (x * nx + y * ny) / (nx * nx + ny * ny || 1);
-  const gradient = ctx.createLinearGradient(w / 2 - nx * k, h / 2 - ny * k, w / 2 + nx * k, h / 2 + ny * k);
+  const gradient = ctx.createLinearGradient(left + w / 2 - nx * k, top + h / 2 - ny * k, left + w / 2 + nx * k, top + h / 2 + ny * k);
   for (const { offset, color } of paint.stops) gradient.addColorStop(offset, color);
   return gradient;
+}
+
+/** What the outline of a shape covers. Its gradient spans this area. The points of a star do not reach all sides. */
+export function shapeBox(shape: ShapeKind, w: number, h: number): Rect {
+  if (shape !== "star") return { x: 0, y: 0, width: w, height: h };
+  const side = Math.cos(Math.PI / 10);
+  return { x: (w * (1 - side)) / 2, y: 0, width: w * side, height: (h * (1 + Math.cos(Math.PI / 5))) / 2 };
 }
 
 export function shapePath(g: PathTarget, shape: ShapeKind, w: number, h: number, radii: CornerRadii): void {

@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { launch } from "./desktop-app";
+import { answerDialog, launch } from "./desktop-app";
 import { findOverflow } from "./overflow";
 import { createPlanaFile } from "./plana-file";
 
@@ -49,6 +49,34 @@ test("offers the fonts of this computer and names missing ones", async () => {
     await page.getByRole("combobox", { name: "フォントを検索" }).fill("arial");
     await page.keyboard.press("Enter");
     await expect(font).toHaveAccessibleName(/^フォント: Arial/);
+    expect(app.errors).toEqual([]);
+  } finally {
+    await app.close();
+  }
+});
+
+
+test("writes the letters of installed fonts as outlines", async () => {
+  const file = join(folder, "outlines.plana");
+  // A plain font, two collections, one without bold letters and one that is missing.
+  const fontFamily = ["Arial", "Meiryo", "Yu Gothic", "MS Gothic", "Times New Roman", "Not Installed Anywhere"];
+  writeFileSync(file, createPlanaFile({ slides: 1, nodesPerSlide: fontFamily.length * 8, fontFamily }));
+  const app = await launch(file, 9358);
+  try {
+    const { page } = app;
+    await expect(page.getByRole("button", { name: /\(1\/1\)$/ }).locator("canvas")).toBeVisible();
+    for (const [format, name, id] of [["PDF", "outlines.pdf", "1001"], ["PNG", "outlines.png", "1001"]] as const) {
+      await page.keyboard.press("Control+e");
+      if (format === "PNG") await page.getByRole("button", { name: format, exact: true }).click();
+      await page.getByRole("button", { name: "保存先を選ぶ…" }).click();
+      const target = join(folder, name);
+      await answerDialog(app.process.pid, target, id);
+      await expect(page.getByRole("status").filter({ hasText: "書き出しました" })).toBeVisible({ timeout: 20_000 });
+      writeFileSync(`test-results/${name}`, readFileSync(target));
+      await page.getByRole("button", { name: "閉じる" }).click();
+    }
+    // Whatever cannot be drawn as an outline would be a picture.
+    expect(readFileSync(join(folder, "outlines.pdf")).toString("latin1")).not.toContain("/Subtype/Image");
     expect(app.errors).toEqual([]);
   } finally {
     await app.close();

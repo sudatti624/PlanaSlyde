@@ -1,3 +1,4 @@
+import type { FontFile } from "@/engine/fonts";
 import type { Files } from "@/engine/serialize";
 
 export interface RecentProject { path: string; title: string; openedAt: number }
@@ -156,6 +157,8 @@ export interface Platform {
   readonly presenter: PresenterWindow;
   /** Names of the installed font families. */
   listFonts(): Promise<string[]>;
+  /** The file of an installed font. Null when there is no such font, undefined when it cannot be read. */
+  fontFile(family: string, weight: number, italic: boolean): Promise<FontFile | null | undefined>;
   launchFile(): Promise<string | null>;
   pickProject(): Promise<string | null>;
   pickSavePath(suggested: string): Promise<string | null>;

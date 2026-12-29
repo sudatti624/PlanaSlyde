@@ -1,5 +1,6 @@
 import { CanvasSource, Texture, TilingSprite } from "pixi.js";
 import { clamp } from "@/engine/geometry";
+import { patternThickness } from "@/engine/pattern";
 import type { SlidePattern } from "@/engine/model";
 
 /** Pixels per tile: enough for the zoom, and a power of two so that it can be scaled down cleanly. */
@@ -46,15 +47,15 @@ function createTile(type: "dots" | "grid", spacing: number, pixels: number): Tex
   if (context) {
     const scale = pixels / spacing;
     const middle = pixels / 2;
+    const thickness = patternThickness({ type, spacing }) * scale;
     context.fillStyle = "#ffffff";
     if (type === "dots") {
       context.beginPath();
-      context.arc(middle, middle, clamp(spacing * 0.06, 1, 8) * scale, 0, Math.PI * 2);
+      context.arc(middle, middle, thickness / 2, 0, Math.PI * 2);
       context.fill();
     } else {
-      const line = clamp(spacing * 0.04, 1, 4) * scale;
-      context.fillRect(middle - line / 2, 0, line, pixels);
-      context.fillRect(0, middle - line / 2, pixels, line);
+      context.fillRect(middle - thickness / 2, 0, thickness, pixels);
+      context.fillRect(0, middle - thickness / 2, pixels, thickness);
     }
   }
   return new Texture({ source: new CanvasSource({ resource: canvas, autoGenerateMipmaps: true, addressMode: "repeat", scaleMode: "linear" }) });

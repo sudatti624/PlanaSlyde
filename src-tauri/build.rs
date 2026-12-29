@@ -34,6 +34,7 @@ fn main() {
         "parse_presentation",
         "finish_export",
         "list_fonts",
+        "font_file",
         "open_presenter",
         "swap_displays",
         "close_presenter",

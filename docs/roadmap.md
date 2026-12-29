@@ -32,7 +32,7 @@ stdio の中継、Claude Desktop と Cursor の自動設定、Resources、フロ
 
 ## Phase 5: 入出力・外部連携
 
-PDF・PNG の書き出しと発表者ツールは 0.5.0 で実装。
+PDF・PNG の書き出しと発表者ツールは 0.5.0、輪郭で書き出す PDF は 0.25.0 で実装。
 
 OBS 連携と外部からの操作は 0.13.0 で実装([live.md](live.md))。
 

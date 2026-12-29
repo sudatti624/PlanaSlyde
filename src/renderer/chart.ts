@@ -1,12 +1,13 @@
 /** Draws charts on a 2D canvas. The editor, the presentation and the export share the result. */
 import { chartTexts, chartTextStyle, layoutChart, type ChartBar, type ChartLayout } from "@/engine/chart";
 import type { ChartNode, TextNode } from "@/engine/model";
+import type { Painter } from "@/engine/pdfCanvas";
 import { paintLetters, textWidth } from "./text";
 
 export const placeChart = (n: ChartNode): ChartLayout => layoutChart(n, textWidth(chartTextStyle(n.style)));
 export const placeChartTexts = (n: ChartNode): TextNode[] => chartTexts(n, placeChart(n));
 
-function barPath(ctx: CanvasRenderingContext2D, { x, y, width, height, end, radius: r }: ChartBar): void {
+function barPath(ctx: Painter, { x, y, width, height, end, radius: r }: ChartBar): void {
   const square = !end && r > 0;
   const round = (...ends: ChartBar["end"][]) => (square || ends.includes(end) ? r : 0);
   ctx.beginPath();
@@ -14,7 +15,7 @@ function barPath(ctx: CanvasRenderingContext2D, { x, y, width, height, end, radi
 }
 
 /** Without `own` colors, only the shape counts, as for shadows. */
-export function paintChart(ctx: CanvasRenderingContext2D, n: ChartNode, own: boolean): void {
+export function paintChart(ctx: Painter, n: ChartNode, own: boolean): void {
   const layout = placeChart(n);
   const ink = (color: string) => {
     if (own) ctx.fillStyle = ctx.strokeStyle = color;
@@ -51,6 +52,21 @@ export function paintChart(ctx: CanvasRenderingContext2D, n: ChartNode, own: boo
     ctx.fill();
   }
   const slits = Math.max(2, f * 0.1);
+  ctx.save();
+  // Cuts between the slices let the slide shine through. Everything but the cut stays, one after the other.
+  if (layout.slices.length > 1)
+    for (const { x, y, radius, inner, from } of layout.slices) {
+      const [cos, sin] = [Math.cos(from), Math.sin(from)];
+      const [far, side] = [radius + 1, slits / 2];
+      ctx.beginPath();
+      ctx.rect(x - far * 2, y - far * 2, far * 4, far * 4);
+      ctx.moveTo(x + cos * inner - sin * side, y + sin * inner + cos * side);
+      ctx.lineTo(x + cos * far - sin * side, y + sin * far + cos * side);
+      ctx.lineTo(x + cos * far + sin * side, y + sin * far - cos * side);
+      ctx.lineTo(x + cos * inner + sin * side, y + sin * inner - cos * side);
+      ctx.closePath();
+      ctx.clip("evenodd");
+    }
   for (const { x, y, radius, inner, from, to, color } of layout.slices) {
     ink(color);
     ctx.beginPath();
@@ -60,20 +76,7 @@ export function paintChart(ctx: CanvasRenderingContext2D, n: ChartNode, own: boo
     ctx.closePath();
     ctx.fill();
   }
-  if (layout.slices.length > 1) {
-    // Cuts between the slices let the slide shine through.
-    ctx.save();
-    ctx.globalCompositeOperation = "destination-out";
-    ctx.lineCap = "butt";
-    ctx.lineWidth = slits;
-    for (const { x, y, radius, inner, from } of layout.slices) {
-      ctx.beginPath();
-      ctx.moveTo(x + Math.cos(from) * inner, y + Math.sin(from) * inner);
-      ctx.lineTo(x + Math.cos(from) * (radius + 1), y + Math.sin(from) * (radius + 1));
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
+  ctx.restore();
   for (const { points, color, width } of layout.lines) {
     ink(color);
     ctx.lineWidth = width;

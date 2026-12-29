@@ -68,7 +68,8 @@ test("exports a PDF with searchable text, and pictures", async ({ page }) => {
   const content = readFileSync("test-results/export.pdf").toString("latin1");
   expect(content.startsWith("%PDF-1.7")).toBe(true);
   expect(content).toContain("/Count 2/");
-  expect(content).toContain("/Width 1920/Height 1080");
+  // Nothing on these slides needs a picture.
+  expect(content).not.toContain("/Subtype/Image");
   // タイトル, as the font maps it back.
   for (const code of ["30bf", "30a4", "30c8", "30eb"]) expect(content).toContain(`><${code}>`);
   await expect(page.getByRole("status").filter({ hasText: "書き出しました" })).toBeVisible();

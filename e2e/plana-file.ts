@@ -35,7 +35,7 @@ function zip(entries: Entry[]): Buffer {
   return Buffer.concat([...parts, central, end]);
 }
 
-interface Options { slides: number; nodesPerSlide: number; fontFamily?: string; /** Gives everything a soft shadow. */ shadows?: boolean }
+interface Options { slides: number; nodesPerSlide: number; /** Several take turns, at first in regular and then in bold. */ fontFamily?: string | readonly string[]; /** Gives everything a soft shadow. */ shadows?: boolean }
 
 export function createPlanaFile({ slides, nodesPerSlide, fontFamily = "sans", shadows = false }: Options): Buffer {
   const ids = Array.from({ length: slides }, (_, i) => `slide-${i}`);
@@ -44,10 +44,12 @@ export function createPlanaFile({ slides, nodesPerSlide, fontFamily = "sans", sh
   const nodeExtra = shadows && { groups: [], shadow: { color: "#202020", opacity: 0.35, x: 0, y: 28, blur: 64 } };
   const styleExtra = shadows && { background: null, outline: null };
   const slideExtra = shadows && { animations: [], notes: "", pattern: { type: "none", spacing: 40, color: "#202020", opacity: 0.2 } };
+  const families = [fontFamily].flat();
   const node = (s: number, i: number) => {
+    const k = i / 4;
     const base = { id: `n-${s}-${i}`, name: `Object ${i}`, x: (i * 137) % 1700, y: (i * 89) % 900, width: 200, height: 120, rotation: (i * 7) % 45, opacity: 1, visible: true, locked: false, ...nodeExtra };
     return i % 4 === 0
-      ? { ...base, type: "text", height: 60, text: `テキスト ${i}`, style: { fontFamily, fontSize: 40, fontWeight: 400, color: "#202020", align: "left", lineHeight: 1.5, letterSpacing: 0, ...styleExtra } }
+      ? { ...base, type: "text", height: 60, text: `テキスト ${i}`, style: { fontFamily: families[k % families.length], fontSize: 40, fontWeight: k < families.length ? 400 : 700, color: "#202020", align: "left", lineHeight: 1.5, letterSpacing: 0, ...styleExtra } }
       : { ...base, type: "shape", shape: ["rectangle", "ellipse", "star"][i % 3], fill: { type: "solid", color: "#DDD2FA", opacity: 0.9 }, stroke: { color: "#8068F5", opacity: 1, width: 2 }, cornerRadii: [12, 12, 12, 12] };
   };
   const files: Entry[] = [
