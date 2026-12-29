@@ -21,7 +21,7 @@ export function FontPicker({ value, onChange }: FontPickerProps) {
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
-        <Button className="w-36 justify-between gap-1 px-2.5 font-normal max-[1240px]:w-24" aria-label={`${t("font")}: ${value === APP_FONT ? t("fontAppShort") : value}`} title={value === APP_FONT ? t("fontApp") : value}>
+        <Button className="w-32 justify-between gap-1 px-2.5 font-normal max-[1440px]:w-24" aria-label={`${t("font")}: ${value === APP_FONT ? t("fontAppShort") : value}`} title={value === APP_FONT ? t("fontApp") : value}>
           <span className="truncate" style={lookOf(value)}>{value === APP_FONT ? t("fontAppShort") : value}</span>
           <ChevronDown className="!size-3.5 shrink-0 text-ink-soft" aria-hidden />
         </Button>

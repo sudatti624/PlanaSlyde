@@ -83,7 +83,7 @@ test("lets an AI application build, check, preview and undo", async () => {
         { name: "はじめに", background: { type: "linear", angle: 30, opacity: 1, stops: [{ offset: 0, color: "#EDE8FB" }, { offset: 1, color: "#CFEFFA" }] }, objects: [
           { type: "shape", shape: "rectangle", x: 140, y: 300, width: 16, height: 300, fill: "#8068F5", cornerRadius: 8 },
           { type: "text", text: "AI と一緒につくる、\nプレゼンテーション", x: 200, y: 290, width: 1500, style: { fontSize: 112, fontWeight: 700, lineHeight: 1.3 } },
-          { type: "text", text: "画面を見ながら、いつでも元に戻せます", x: 200, y: 640, width: 1400, style: { fontSize: 44, color: "#4A4458" } },
+          { type: "text", text: "画面を見ながら、いつでも元に戻せます", x: 200, y: 640, width: 1400, style: { fontSize: 44, color: "#4A4458", italic: true, list: "bullet" } },
         ] },
         { name: "まとめ", objects: [{ type: "text", text: "はみ出す文字", x: 1700, y: 900, width: 600 }] },
       ],
@@ -94,6 +94,7 @@ test("lets an AI application build, check, preview and undo", async () => {
     await ok("update_objects", { slideId: summary, objects: [{ id: issues.slides[0]?.issues[0]?.objectId, x: 200, y: 200 }] });
     expect(((await ok("check_slides")) as unknown as { slides: { slideId: string }[] }).slides.map((s) => s.slideId)).not.toContain(summary);
     const { objects } = (await ok("get_slide", { slideId: intro })) as unknown as { objects: { id: string }[] };
+    expect(objects[2]).toMatchObject({ style: { italic: true, underline: false, list: "bullet" } });
     await ok("set_animations", { slideId: intro, mode: "replace", animations: objects.map((o, i) => ({ objectId: o.id, kind: "in", preset: i === 0 ? "wipe" : "move", trigger: i === 0 ? "after" : "with", delay: i * 150 })) });
     expect((await ok("get_slide", { slideId: intro })).animations).toMatchObject([{ preset: "wipe", delay: 0 }, { preset: "move", delay: 150 }, { preset: "move", delay: 300 }]);
     expect((await call("set_animations", { slideId: intro, mode: "append", animations: [{ objectId: objects[0]?.id, kind: "in", preset: "pulse" }] })).isError).toBe(true);

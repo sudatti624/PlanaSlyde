@@ -1,8 +1,10 @@
-import { updateBackground, updatePattern, updateSelection } from "@/editor/actions";
-import { PATTERN_TYPES, type CornerRadii, type ImageNode, type Paint, type SceneNode, type ShapeNode, type Slide, type SlidePattern, type TextNode, type TextStyle } from "@/engine/model";
+import { Bold, Italic, List, ListOrdered, Minus, Underline } from "lucide-react";
+import { isBold, styleText as setText, toggleText, updateBackground, updatePattern, updateSelection } from "@/editor/actions";
+import { PATTERN_TYPES, type CornerRadii, type ImageNode, type ListType, type Paint, type SceneNode, type ShapeNode, type Slide, type SlidePattern, type TextNode, type TextStyle } from "@/engine/model";
 import type { MessageKey } from "@/i18n/messages";
 import { useSelectedNodes, useSlide, useT } from "../hooks";
-import { ColorRow, NumberInput, Segmented, SliderRow } from "../primitives/Fields";
+import { Button } from "../primitives/Button";
+import { ColorRow, NumberInput, Row, Segmented, SliderRow } from "../primitives/Fields";
 import { Corners, setCorners } from "./Corners";
 import { ShadowEditor, TextBackgroundEditor, TextOutlineEditor } from "./Effects";
 import { PaintEditor } from "./PaintEditor";
@@ -15,10 +17,10 @@ const TEXT_PRESETS: { label: MessageKey; style: Partial<TextStyle> }[] = [
   { label: "styleCaption", style: { fontSize: 26, fontWeight: 400, lineHeight: 1.5, letterSpacing: 0 } },
 ];
 
+const TOGGLES = [["bold", Bold, "toggleBold"], ["italic", Italic, "toggleItalic"], ["underline", Underline, "toggleUnderline"]] as const;
+
 const isType = <T extends SceneNode["type"]>(type: T) => (n: SceneNode): n is Extract<SceneNode, { type: T }> => n.type === type;
 
-const setText = (style: Partial<TextStyle>, key?: string) =>
-  updateSelection("hStyle", (n) => (n.type === "text" ? { ...n, style: { ...n.style, ...style } } : n), key);
 const setShape = (change: (n: ShapeNode) => ShapeNode, key?: string) => updateSelection("hStyle", (n) => (n.type === "shape" ? change(n) : n), key);
 const setImage = (change: (n: ImageNode) => ImageNode) => updateSelection("hStyle", (n) => (n.type === "image" ? change(n) : n));
 
@@ -40,6 +42,24 @@ function TextSection({ node }: { node: TextNode }) {
           </button>
         ))}
       </div>
+      <div role="group" aria-label={t("letters")} className="grid grid-cols-3 gap-1.5">
+        {TOGGLES.map(([id, Icon, label]) => {
+          const active = id === "bold" ? isBold(style) : style[id];
+          return <Button key={id} variant="soft" className="px-2 data-[active=true]:bg-active data-[active=true]:text-accent-ink" aria-label={t(label)} title={t(label)} aria-pressed={active} data-active={active} onClick={() => toggleText(id)}><Icon aria-hidden /></Button>;
+        })}
+      </div>
+      <Row label={t("list")}>
+        <Segmented<ListType>
+          label={t("list")}
+          value={style.list}
+          onChange={(list) => setText({ list })}
+          options={[
+            { value: "none", label: <Minus aria-hidden />, title: t("none") },
+            { value: "bullet", label: <List aria-hidden />, title: t("listBullet") },
+            { value: "number", label: <ListOrdered aria-hidden />, title: t("listNumber") },
+          ]}
+        />
+      </Row>
       <Advanced>
         <SliderRow label={t("fontWeight")} value={style.fontWeight} min={100} max={900} step={100} onChange={(v) => setText({ fontWeight: Math.min(900, Math.round(v)) }, "weight")} />
         <ColorRow label={t("color")} value={style.color} onChange={(color) => setText({ color }, "color")} />

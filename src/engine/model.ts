@@ -7,7 +7,7 @@ import { z } from "zod";
 // The JIT mode of zod relies on `new Function`, which our CSP forbids.
 z.config({ jitless: true });
 
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export const LIMITS = {
   slides: 2_000,
@@ -65,17 +65,23 @@ const nodeBase = {
   shadow: shadowSchema.nullable(),
 };
 
+export const LIST_TYPES = ["none", "bullet", "number"] as const;
+
 export const textStyleSchema = z.object({
   /** "sans" is the font that comes with the app. Everything else is the name of an installed one. */
   fontFamily: z.string().trim().min(1).max(100).regex(/^[^"\\\r\n\f]+$/),
   fontSize: z.number().min(1).max(2000),
   fontWeight: z.number().int().min(100).max(900),
+  italic: z.boolean(),
+  underline: z.boolean(),
   color,
   align: z.enum(["left", "center", "right"]),
   /** Multiple of the font size. */
   lineHeight: z.number().min(0.5).max(5),
   /** Pixels in slide coordinates. */
   letterSpacing: z.number().min(-200).max(500),
+  /** Puts a marker in front of every paragraph that is not empty. The markers are not part of the text. */
+  list: z.enum(LIST_TYPES),
   background: textBackgroundSchema.nullable(),
   outline: textOutlineSchema.nullable(),
 });
@@ -239,6 +245,7 @@ export type Stroke = z.infer<typeof strokeSchema>;
 export type Shadow = z.infer<typeof shadowSchema>;
 export type TextBackground = z.infer<typeof textBackgroundSchema>;
 export type TextOutline = z.infer<typeof textOutlineSchema>;
+export type ListType = (typeof LIST_TYPES)[number];
 export type TextStyle = z.infer<typeof textStyleSchema>;
 export type TextNode = z.infer<typeof textNode>;
 export type ShapeNode = z.infer<typeof shapeNode>;

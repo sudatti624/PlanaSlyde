@@ -39,6 +39,13 @@ const STEPS: ((doc: RawDocument) => void)[] = [
         slide.nodes = slide.nodes.map((n: unknown) =>
           isObject(n) ? { ...n, shadow: null, ...(isObject(n.style) && { style: { ...n.style, background: null, outline: null } }) } : n);
   },
+  // 7: italics, underlines and lists.
+  ({ slides }) => {
+    for (const slide of slides.values())
+      if (Array.isArray(slide.nodes))
+        slide.nodes = slide.nodes.map((n: unknown) =>
+          isObject(n) && isObject(n.style) ? { ...n, style: { ...n.style, italic: false, underline: false, list: "none" } } : n);
+  },
 ];
 
 export function migrate(doc: RawDocument): RawDocument {

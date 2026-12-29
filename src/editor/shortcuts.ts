@@ -12,6 +12,9 @@ export interface CanvasCommands { fit(): void; zoomBy(factor: number): void; can
 const TOOL_KEYS: Record<string, Tool> = { v: "select", h: "hand", t: "text", r: "rectangle", o: "ellipse", l: "line" };
 export const shortcutOf = (tool: Tool) => Object.entries(TOOL_KEYS).find(([, value]) => value === tool)?.[0]?.toUpperCase();
 
+const TEXT_KEYS = { b: "bold", i: "italic", u: "underline" } as const;
+const isTextKey = (key: string): key is keyof typeof TEXT_KEYS => key in TEXT_KEYS;
+
 const inFlow = () => editorStore.getState().view === "flow";
 const isTyping = (target: EventTarget | null) => target instanceof HTMLElement && target.closest("input, textarea, [contenteditable]") !== null;
 const isBlocked = (target: EventTarget | null) =>
@@ -137,6 +140,12 @@ export function installShortcuts(canvas: CanvasCommands): () => void {
     if (e.ctrlKey && !e.altKey && (key === "s" || key === "o")) {
       e.preventDefault();
       if (!e.repeat) void (key === "s" ? saveProject(e.shiftKey) : openWithDialog());
+      return;
+    }
+    // They also work while a text on the slide is being edited.
+    if (e.ctrlKey && !e.altKey && !e.shiftKey && isTextKey(key) && (editorStore.getState().editing !== null || !isTyping(e.target))) {
+      e.preventDefault();
+      if (!inFlow() && !e.repeat) actions.toggleText(TEXT_KEYS[key]);
       return;
     }
     if (isTyping(e.target)) return;

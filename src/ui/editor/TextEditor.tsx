@@ -1,9 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import { finishTextEditing, refitWhenFontsReady, typeText } from "@/editor/actions";
 import type { CanvasController } from "@/editor/CanvasController";
 import { currentSlide } from "@/editor/editorStore";
 import type { TextNode } from "@/engine/model";
-import { cssFontFamily, textBackdrop } from "@/renderer/text";
+import { cssFontFamily, layoutText, measureLines, textBackdrop, underlines } from "@/renderer/text";
 import { useEditor, useSlide, useT } from "../hooks";
 
 /** A native text field placed over the canvas, so that input methods work as usual. */
@@ -19,6 +19,19 @@ function TextField({ controller, node }: { controller: CanvasController; node: T
   const field = useRef<HTMLTextAreaElement>(null);
   const { style } = node;
   const { background, outline } = style;
+  const height = style.fontSize * style.lineHeight;
+  // Slanted letters lean out of the box. The field would cut them off at its edge.
+  const lean = style.italic ? style.fontSize * 0.25 : 0;
+  const letters: CSSProperties = {
+    fontFamily: cssFontFamily(style),
+    fontSize: style.fontSize,
+    fontWeight: style.fontWeight,
+    fontStyle: style.italic ? "italic" : "normal",
+    lineHeight: `${height}px`,
+    letterSpacing: style.letterSpacing,
+    color: style.color,
+    ...(outline && { WebkitTextStroke: `${outline.width * 2}px ${outline.color}`, paintOrder: "stroke fill" }),
+  };
 
   useEffect(
     () =>
@@ -43,24 +56,28 @@ function TextField({ controller, node }: { controller: CanvasController; node: T
         {background && textBackdrop(node).map(({ x, y, width, height }, i) => (
           <div key={i} className="absolute" style={{ left: x, top: y, width, height, borderRadius: background.radius, background: background.color, opacity: background.opacity }} />
         ))}
+        {/* The browser would also underline the spaces at the end of a line. */}
+        {underlines(node).map(({ x, y, width, height: thickness }, i) => (
+          <div key={i} data-underline className="absolute" style={{ left: x, top: y, width, height: thickness, background: style.color, ...(outline && { boxShadow: `0 0 0 ${outline.width}px ${outline.color}` }) }} />
+        ))}
+        {style.list !== "none" && measureLines(node).map(({ marker }, i) => marker && (
+          <span key={i} aria-hidden className="absolute whitespace-pre" style={{ ...letters, left: marker.x, top: i * height }}>{marker.text}</span>
+        ))}
         <textarea
           ref={field}
           aria-label={t("text")}
           defaultValue={node.text}
           spellCheck={false}
-          className="pointer-events-auto absolute top-0 left-0 resize-none overflow-hidden border-0 bg-transparent p-0 outline-none select-text"
+          className="pointer-events-auto absolute top-0 resize-none overflow-hidden border-0 bg-transparent p-0 outline-none select-text"
           style={{
-            width: node.width,
+            left: -lean,
+            width: node.width + lean * 2,
             height: node.height,
-            fontFamily: cssFontFamily(style),
-            fontSize: style.fontSize,
-            fontWeight: style.fontWeight,
-            lineHeight: `${style.fontSize * style.lineHeight}px`,
-            letterSpacing: style.letterSpacing,
-            color: style.color,
+            paddingLeft: lean + layoutText(node).indent,
+            paddingRight: lean,
+            ...letters,
             caretColor: "#8068F5",
             textAlign: style.align,
-            ...(outline && { WebkitTextStroke: `${outline.width * 2}px ${outline.color}`, paintOrder: "stroke fill" }),
             whiteSpace: "pre-wrap",
             lineBreak: "strict",
             overflowWrap: "anywhere",

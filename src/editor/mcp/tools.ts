@@ -81,7 +81,7 @@ const placement = {
   opacity: unit.optional(),
   shadow: shadowSchema.nullable().optional().describe("Offsets and blur in pixels. x 0 and y 0 make a glow. null removes it"),
 };
-const style = textStyleSchema.partial().describe("fontFamily is \"sans\", the font of the app, or the exact name of a font installed on this computer. Defaults: sans, 48 px, weight 400, #202020, left, line height 1.5, no background, no outline. The padding of a background reaches over the text box");
+const style = textStyleSchema.partial().describe("fontFamily is \"sans\", the font of the app, or the exact name of a font installed on this computer. Defaults: sans, 48 px, weight 400, #202020, left, line height 1.5, not italic, not underlined, list \"none\", no background, no outline. The padding of a background reaches over the text box. A list puts a marker in front of every line of the text that is not empty, so do not type bullets or numbers yourself");
 const radius = z.number().min(0).max(10_000).describe("Corner radius of rectangles and images");
 const text = z.string().max(LIMITS.textLength);
 const pattern = patternSchema.partial().describe("Dots or squared paper over the background. Defaults: none, spacing 40, #202020, opacity 0.2");
@@ -198,8 +198,8 @@ function highlight(slideId: string, ids: readonly string[]): void {
   if (s.view === "slide" && s.slideId === slideId && s.selection.length === 0) select(ids);
 }
 
-const fontsFor = (inputs: readonly { text?: string | undefined; style?: { fontWeight?: number | undefined } | undefined }[]) =>
-  loadFonts(inputs.filter((i) => i.text).map((i) => createText("", i.text ?? "", { x: 0, y: 0, width: 1, height: 0 }, { fontWeight: i.style?.fontWeight ?? 400 })));
+const fontsFor = (inputs: readonly { text?: string | undefined; style?: z.infer<typeof style> | undefined }[]) =>
+  loadFonts(inputs.filter((i) => i.text).map((i) => createText("", i.text ?? "", { x: 0, y: 0, width: 1, height: 0 }, defined(i.style ?? {}))));
 
 const changeFlow = (context: ToolContext, change: (doc: PlanaDocument) => PlanaDocument["flow"], expected?: number) =>
   edit(context, (doc) => {

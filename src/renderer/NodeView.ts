@@ -4,7 +4,7 @@ import { REST, type Pose } from "@/engine/animation";
 import type { ImageNode, SceneNode, Shadow, ShapeNode, TextNode } from "@/engine/model";
 import { applyFill, roundedRect, shapePath } from "./paint";
 import { CanvasPath, castShadow, softEdge } from "./shadow";
-import { fontFamilies, layoutText, paintLetters, textBackdrop } from "./text";
+import { fontFamilies, layoutText, measureLines, paintLetters, textBackdrop, underlines } from "./text";
 import type { TextureStore } from "./TextureStore";
 
 const MAX_TEXT_TEXTURE = 4096;
@@ -134,7 +134,7 @@ export class NodeView {
 
   private drawText(node: TextNode): void {
     const { style } = node;
-    const { lines, height } = layoutText(node);
+    const { lines, indent, height } = layoutText(node);
     const anchor = style.align === "left" ? 0 : style.align === "center" ? 0.5 : 1;
     const { background, outline } = style;
     if (background) {
@@ -161,25 +161,36 @@ export class NodeView {
     // Room for glyphs that reach outside of their line box.
     const padding = Math.ceil(Math.max(style.fontSize * 0.25, line / 2));
     const limit = MAX_TEXT_TEXTURE / (Math.max(node.width, height, 1) + (outline ? padding * 2 : 0));
-    const text = new Text({
-      text: lines.join("\n"),
-      resolution: Math.min(this.resolution, limit),
-      anchor: { x: anchor, y: 0 },
-      style: {
-        fontFamily: fontFamilies(style.fontFamily),
-        fontSize: style.fontSize,
-        fontWeight: `${style.fontWeight}` as "400",
-        fill: style.color,
-        align: style.align,
-        lineHeight: style.fontSize * style.lineHeight,
-        letterSpacing: style.letterSpacing,
-        padding,
-        ...(outline && line > 0 && { stroke: { color: outline.color, width: line, join: "round" as const } }),
-      },
-    });
-    // The library counts the outline as part of the text. The letters have to stay in place.
-    text.position.set(node.width * anchor + line * anchor - line / 2, -line / 2);
-    this.container.addChild(text);
+    const letters = (text: string, x: number, y: number, side: number) => {
+      const view = new Text({ text, resolution: Math.min(this.resolution, limit), anchor: { x: side, y: 0 }, style: look });
+      // The library counts the outline as part of the text. The letters have to stay in place.
+      view.position.set(x + line * side - line / 2, y - line / 2);
+      this.container.addChild(view);
+    };
+    const look = {
+      fontFamily: fontFamilies(style.fontFamily),
+      fontSize: style.fontSize,
+      fontWeight: `${style.fontWeight}` as "400",
+      fontStyle: style.italic ? ("italic" as const) : ("normal" as const),
+      fill: style.color,
+      align: style.align,
+      lineHeight: style.fontSize * style.lineHeight,
+      letterSpacing: style.letterSpacing,
+      padding,
+      ...(outline && line > 0 && { stroke: { color: outline.color, width: line, join: "round" as const } }),
+    };
+    // Below the letters, so that their outline keeps them readable.
+    for (const { x, y, width: w, height: h } of underlines(node)) {
+      const g = new Graphics();
+      if (outline && line > 0) g.rect(x - line / 2, y - line / 2, w + line, h + line).fill(outline.color);
+      this.container.addChild(g.rect(x, y, w, h).fill(style.color));
+    }
+    const top = (i: number) => i * style.fontSize * style.lineHeight;
+    // The library counts how far slanted letters lean over as part of a line, which would shift
+    // centred and right-aligned ones. Those are placed one by one.
+    if (style.italic && anchor > 0) measureLines(node).forEach(({ text, x }, i) => text && letters(text, x, top(i), 0));
+    else letters(lines.map((l) => l.text).join("\n"), indent + (node.width - indent) * anchor, 0, anchor);
+    if (indent > 0) measureLines(node).forEach(({ marker }, i) => marker && letters(marker.text, marker.x, top(i), 0));
   }
 
   private drawImage(node: ImageNode): void {

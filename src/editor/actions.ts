@@ -3,7 +3,7 @@ import * as commands from "@/engine/commands";
 import { createImage, createSlide } from "@/engine/factory";
 import { layoutNodes, type SlideLayout } from "@/engine/layouts";
 import { groupNodes, pickUnit, ungroupNodes } from "@/engine/groups";
-import { LIMITS, type AssetInfo, type PlanaDocument, type SceneNode, type Slide, type SlidePattern } from "@/engine/model";
+import { LIMITS, type AssetInfo, type PlanaDocument, type SceneNode, type Slide, type SlidePattern, type TextStyle } from "@/engine/model";
 import { resizeAnchored } from "@/engine/transform";
 import type { MessageKey } from "@/i18n/messages";
 import { fontsReady, layoutText, loadFonts } from "@/renderer/text";
@@ -45,6 +45,26 @@ export function updateNodes(ids: readonly string[], label: MessageKey, change: (
 
 export const updateSelection = (label: MessageKey, change: (n: SceneNode) => SceneNode, mergeKey: string | null = null) =>
   updateNodes(editorStore.getState().selection, label, change, mergeKey && `${mergeKey}:${editorStore.getState().selection.join()}`);
+
+/** While a text is being edited, its style is part of the same step as the typing. */
+export function styleText(style: Partial<TextStyle>, mergeKey: string | null = null): void {
+  const change = (n: SceneNode): SceneNode => (n.type === "text" && !n.locked ? { ...n, style: { ...n.style, ...style } } : n);
+  const { editing } = editorStore.getState();
+  const doc = currentDocument(documentStore.getState());
+  if (!editing || !doc) return updateSelection("hStyle", change, mergeKey);
+  const next = commands.updateNodes(doc, slideId(), [editing.nodeId], (n) => fitText(change(n)));
+  previewChange(() => next);
+}
+
+export const isBold = (style: TextStyle) => style.fontWeight >= 600;
+
+/** The first selected text decides for all of them. */
+export function toggleText(what: "bold" | "italic" | "underline"): void {
+  const text = selectedNodes().find((n) => n.type === "text" && !n.locked);
+  if (text?.type !== "text") return;
+  const { style } = text;
+  styleText(what === "bold" ? { fontWeight: isBold(style) ? 400 : 700 } : { [what]: !style[what] });
+}
 
 export const updateNotes = (id: string, notes: string) =>
   applyChange("notes", (doc) => commands.updateSlide(doc, id, (s) => (s.notes === notes ? s : { ...s, notes: notes.slice(0, LIMITS.notesLength) })), `notes:${id}`);

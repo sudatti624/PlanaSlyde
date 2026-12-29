@@ -20,7 +20,8 @@ const base = (name: string, rect: Rect) => ({
 });
 
 export const DEFAULT_TEXT_STYLE: TextStyle = {
-  fontFamily: "sans", fontSize: 48, fontWeight: 400, color: "#202020", align: "left", lineHeight: 1.5, letterSpacing: 0, background: null, outline: null,
+  fontFamily: "sans", fontSize: 48, fontWeight: 400, color: "#202020", align: "left", lineHeight: 1.5, letterSpacing: 0,
+  italic: false, underline: false, list: "none", background: null, outline: null,
 };
 
 export const createText = (name: string, text: string, rect: Rect, style: Partial<TextStyle> = {}): TextNode => ({

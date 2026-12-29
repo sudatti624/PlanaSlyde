@@ -1,18 +1,18 @@
 import {
   AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround, AlignLeft, AlignRight,
   AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Baseline, Blend, Bold, ChevronDown,
-  Group, Highlighter, Image, Layers2, Minus, MousePointer2, PaintBucket, Plus, Redo2, SlidersHorizontal, Sparkles, SquareRoundCorner, Type, Undo2, Ungroup, Waypoints, type LucideIcon,
+  Group, Highlighter, Image, Italic, Layers2, List, ListOrdered, Minus, MousePointer2, PaintBucket, Plus, Redo2, SlidersHorizontal, Sparkles, SquareRoundCorner, Type, Underline, Undo2, Ungroup, Waypoints, type LucideIcon,
 } from "lucide-react";
 import { DropdownMenu, Popover } from "radix-ui";
 import { useRef } from "react";
-import { addSlide, alignSelection, distributeSelection, groupSelection, insertImages, restackSelection, ungroupSelection, updateSelection } from "@/editor/actions";
+import { addSlide, alignSelection, distributeSelection, groupSelection, insertImages, isBold, restackSelection, styleText, toggleText, ungroupSelection, updateSelection } from "@/editor/actions";
 import { redoChange, sealHistory, undoChange } from "@/editor/documentStore";
 import { editorStore, type Tool } from "@/editor/editorStore";
 import { updateSettings, type RightTab } from "@/editor/settings";
 import { shortcutOf } from "@/editor/shortcuts";
 import type { Alignment, StackMove } from "@/engine/commands";
 import { canGroup, canUngroup, selectionUnits } from "@/engine/groups";
-import { IMAGE_MIME_TYPES, SHAPE_KINDS, type SceneNode, type ShapeKind, type TextNode } from "@/engine/model";
+import { IMAGE_MIME_TYPES, SHAPE_KINDS, type ListType, type SceneNode, type ShapeKind, type TextNode } from "@/engine/model";
 import type { MessageKey } from "@/i18n/messages";
 import { useDocumentState, useEditor, useSelectedNodes, useSettings, useSlide, useT } from "../hooks";
 import { Button, IconButton } from "../primitives/Button";
@@ -45,8 +45,6 @@ const ORDER: [StackMove, LucideIcon, MessageKey, string][] = [
 const setTool = (tool: Tool) => editorStore.setState({ tool });
 const isShape = (tool: Tool): tool is ShapeKind => (SHAPE_KINDS as readonly string[]).includes(tool);
 
-const styleText = (style: Partial<TextNode["style"]>, key?: string) =>
-  updateSelection("hStyle", (n) => (n.type === "text" ? { ...n, style: { ...n.style, ...style } } : n), key);
 const resizeText = (up: boolean) =>
   updateSelection("hStyle", (n) => {
     if (n.type !== "text") return n;
@@ -71,7 +69,9 @@ const setColor = (color: string) =>
 
 const Divider = () => <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-line" />;
 /** Names next to the icons, as long as the window has room for them. */
-const wide = "max-[1240px]:hidden";
+const wide = "max-[1440px]:hidden";
+/** The panel and the keyboard offer these as well, so they are the first to go. */
+const roomy = "max-[1140px]:hidden";
 
 function Insert() {
   const t = useT();
@@ -218,6 +218,26 @@ function AlignMenu({ value }: { value: TextNode["style"]["align"] }) {
   );
 }
 
+const LISTS = [["none", Minus, "none"], ["bullet", List, "listBullet"], ["number", ListOrdered, "listNumber"]] as const;
+
+function ListMenu({ value }: { value: ListType }) {
+  const t = useT();
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <Button className={`gap-1 px-2 ${roomy}`} aria-label={t("list")} title={t("list")} data-active={value !== "none"}>{value === "number" ? <ListOrdered aria-hidden /> : <List aria-hidden />}<ChevronDown className="!size-3.5 text-ink-soft" aria-hidden /></Button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content align="start" sideOffset={6} className={menuContent} onCloseAutoFocus={(e) => e.preventDefault()}>
+          <DropdownMenu.RadioGroup value={value} onValueChange={(list) => styleText({ list: list as ListType })}>
+            {LISTS.map(([id, Item, label]) => <DropdownMenu.RadioItem key={id} value={id} className={`${menuItem} data-[state=checked]:bg-active`}><Item aria-hidden />{t(label)}</DropdownMenu.RadioItem>)}
+          </DropdownMenu.RadioGroup>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
 function ArrangeMenu({ ids }: { ids: string[] }) {
   const t = useT();
   const slide = useSlide();
@@ -260,7 +280,6 @@ function SelectionTools() {
   if (nodes.some((n) => n.locked)) return null;
   const text = nodes.every((n) => n.type === "text") ? (nodes[0] as TextNode) : null;
   const color = nodes.map(colorOf).find((c) => c !== null) ?? null;
-  const bold = text !== null && text.style.fontWeight >= 600;
   return (
     <div role="group" aria-label={t("selectionBar")} className="flex items-center gap-0.5">
       {text && (
@@ -269,12 +288,15 @@ function SelectionTools() {
           <IconButton size="small" icon={Minus} label={t("fontSmaller")} onClick={() => resizeText(false)} />
           <NumberInput label={t("fontSize")} value={text.style.fontSize} min={1} max={2000} className="w-14 flex-none [&_input]:px-1 [&_input]:text-center" onChange={(fontSize) => styleText({ fontSize }, "size")} />
           <IconButton size="small" icon={Plus} label={t("fontLarger")} onClick={() => resizeText(true)} />
-          <IconButton icon={Bold} label={t("toggleBold")} active={bold} onClick={() => styleText({ fontWeight: bold ? 400 : 700 })} />
+          <IconButton icon={Bold} label={t("toggleBold")} shortcut="Ctrl+B" active={isBold(text.style)} onClick={() => toggleText("bold")} />
+          <IconButton className={roomy} icon={Italic} label={t("toggleItalic")} shortcut="Ctrl+I" active={text.style.italic} onClick={() => toggleText("italic")} />
+          <IconButton className={roomy} icon={Underline} label={t("toggleUnderline")} shortcut="Ctrl+U" active={text.style.underline} onClick={() => toggleText("underline")} />
         </>
       )}
       {color && <ColorButton color={color} icon={text ? Baseline : PaintBucket} />}
       {text && <MarkerButton color={text.style.background?.color ?? null} />}
       {text && <AlignMenu value={text.style.align} />}
+      {text && <ListMenu value={text.style.list} />}
       {nodes.every(hasCorners) && nodes[0] && <CornerButton node={nodes[0] as CornerNode} />}
       {nodes[0] && <ShadowButton node={nodes[0]} />}
       <ArrangeMenu ids={nodes.map((n) => n.id)} />

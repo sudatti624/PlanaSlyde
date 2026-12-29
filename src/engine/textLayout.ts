@@ -2,6 +2,8 @@
  * Line breaking with Japanese kinsoku rules. Pure: the caller supplies the text
  * measurement, so editing, presenting and exporting produce the same lines.
  */
+import type { ListType } from "./model";
+
 export type Measure = (text: string) => number;
 
 /** Characters that must not start a line (JIS X 4051, common subset). */
@@ -42,10 +44,18 @@ export function breakUnits(paragraph: string): string[] {
 
 const trimEnd = (s: string) => s.replace(/[ \t\u3000]+$/, "");
 
+export const splitParagraphs = (text: string) => text.replace(/\r\n?/g, "\n").split("\n");
+
+/** The marker of each paragraph. Empty ones have none, and do not count. */
+export function listMarkers(paragraphs: readonly string[], list: ListType): (string | null)[] {
+  let count = 0;
+  return paragraphs.map((p) => (list === "none" || p.trim() === "" ? null : list === "bullet" ? "•" : `${++count}.`));
+}
+
 export function breakLines(text: string, maxWidth: number, measure: Measure): string[] {
   const lines: string[] = [];
   const fits = (s: string) => measure(trimEnd(s)) <= maxWidth + 0.01;
-  for (const paragraph of text.replace(/\r\n?/g, "\n").split("\n")) {
+  for (const paragraph of splitParagraphs(text)) {
     let line = "";
     for (const unit of breakUnits(paragraph)) {
       if (fits(line + unit)) {

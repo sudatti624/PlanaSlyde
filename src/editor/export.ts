@@ -25,10 +25,11 @@ const decode = (dataUrl: string) => Uint8Array.from(atob(dataUrl.slice(dataUrl.i
 function textRuns(slide: Slide): TextRun[] {
   return slide.nodes.filter((n): n is TextNode => n.type === "text" && n.visible).flatMap((n) => {
     const { fontSize, lineHeight } = n.style;
-    return measureLines(n).map(({ text, x, width }, i) => {
-      const start = rotatePoint({ x: n.x + x, y: n.y + (i + 0.5) * fontSize * lineHeight + BASELINE * fontSize }, n.rotation, centerOf(n));
-      return { text, ...start, width, size: fontSize, angle: n.rotation };
-    });
+    return measureLines(n).flatMap(({ marker, ...line }, i) =>
+      (marker ? [marker, line] : [line]).map(({ text, x, width }) => {
+        const start = rotatePoint({ x: n.x + x, y: n.y + (i + 0.5) * fontSize * lineHeight + BASELINE * fontSize }, n.rotation, centerOf(n));
+        return { text, ...start, width, size: fontSize, angle: n.rotation };
+      }));
   });
 }
 

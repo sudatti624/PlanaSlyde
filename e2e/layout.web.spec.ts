@@ -3,8 +3,8 @@ import { addPicture } from "./pictures";
 import { findOverflow } from "./overflow";
 
 const NAMES = {
-  ja: { shadow: "影", hard: "くっきり", marker: "文字の背景", box: "枠全体", tools: "選択したものの操作", corners: "角丸", emphasis: "強調", font: "フォント: 標準", title: "タイトル", pastel: "パステル", format: "書式", motion: "動き", layers: "レイヤー", slides: "スライド", settings: "設定", close: "閉じる", arrange: "配置", present: "発表の設定", flow: "フロー", advanced: "詳細設定", fly: "画面外から", timeline: "タイムライン", notes: "発表者ノート: パネルを表示", keys: "キーフレームで編集", add: "スライドを追加", layouts: "レイアウトを選んで追加", about: "PlanaSlyde について", grid: "ドットグリッド" },
-  en: { shadow: "Shadow", hard: "Hard", marker: "Text background", box: "Whole box", tools: "Selection tools", corners: "Corner radius", emphasis: "Emphasis", font: "Font: Default", title: "Title", pastel: "Pastel", format: "Format", motion: "Motion", layers: "Layers", slides: "Slides", settings: "Settings", close: "Close", arrange: "Arrange", present: "Presentation options", flow: "Flow", advanced: "Advanced", fly: "Fly", timeline: "Timeline", notes: "Speaker notes: Show panel", keys: "Edit as keyframes", add: "Add slide", layouts: "Choose a layout to add", about: "About PlanaSlyde", grid: "Dot grid" },
+  ja: { list: "箇条書き", numbers: "番号", shadow: "影", hard: "くっきり", marker: "文字の背景", box: "枠全体", tools: "選択したものの操作", corners: "角丸", emphasis: "強調", font: "フォント: 標準", title: "タイトル", pastel: "パステル", format: "書式", motion: "動き", layers: "レイヤー", slides: "スライド", settings: "設定", close: "閉じる", arrange: "配置", present: "発表の設定", flow: "フロー", advanced: "詳細設定", fly: "画面外から", timeline: "タイムライン", notes: "発表者ノート: パネルを表示", keys: "キーフレームで編集", add: "スライドを追加", layouts: "レイアウトを選んで追加", about: "PlanaSlyde について", grid: "ドットグリッド" },
+  en: { list: "List", numbers: "Numbers", shadow: "Shadow", hard: "Hard", marker: "Text background", box: "Whole box", tools: "Selection tools", corners: "Corner radius", emphasis: "Emphasis", font: "Font: Default", title: "Title", pastel: "Pastel", format: "Format", motion: "Motion", layers: "Layers", slides: "Slides", settings: "Settings", close: "Close", arrange: "Arrange", present: "Presentation options", flow: "Flow", advanced: "Advanced", fly: "Fly", timeline: "Timeline", notes: "Speaker notes: Show panel", keys: "Edit as keyframes", add: "Add slide", layouts: "Choose a layout to add", about: "About PlanaSlyde", grid: "Dot grid" },
 } as const;
 
 for (const language of ["ja", "en"] as const)
@@ -53,6 +53,13 @@ for (const language of ["ja", "en"] as const)
       await check("text-background");
       await page.getByRole("region", { name: n.shadow }).scrollIntoViewIfNeeded();
       await check("text-shadow");
+      if (size === "usual") {
+        await button(n.list).click();
+        await check("list");
+        await page.keyboard.press("Escape");
+      }
+      await page.getByRole("complementary", { name: n.format }).getByRole("button", { name: n.numbers }).click();
+      await check("numbers");
       await button(n.font).click();
       await check("fonts");
       await page.keyboard.press("Escape");
@@ -103,3 +110,19 @@ for (const language of ["ja", "en"] as const)
       await page.getByRole("complementary").last().getByRole("listitem").getByRole("button").first().click().catch(() => undefined);
       await check("flow-edge");
     });
+
+for (const language of ["ja", "en"] as const)
+  test(`fits the tools for text at every width: ${language}`, async ({ page }) => {
+    const n = NAMES[language];
+    await page.addInitScript((state) => localStorage.setItem("planaslyde.settings", JSON.stringify({ state, version: 2 })), { language });
+    await page.goto("/");
+    await page.getByRole("button", { name: n.pastel, exact: true }).click();
+    await page.getByRole("button", { name: /\(1\/1\)$/ }).locator("canvas").waitFor();
+    await page.getByRole("tab", { name: n.layers }).click();
+    await page.getByRole("tabpanel", { name: n.layers }).getByRole("listitem").nth(1).getByRole("button").first().click();
+    const bar = page.getByRole("toolbar");
+    for (const width of [960, 1039, 1040, 1139, 1140, 1240, 1439, 1440]) {
+      await page.setViewportSize({ width, height: 700 });
+      await expect.poll(() => bar.evaluate((e) => e.scrollWidth - e.clientWidth), `${width} px`).toBeLessThanOrEqual(1);
+    }
+  });

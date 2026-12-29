@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { breakLines } from "./textLayout";
+import { breakLines, listMarkers, splitParagraphs } from "./textLayout";
 
 /** Full-width characters are 10 wide, everything else 5. */
 const measure = (s: string) => Array.from(s).reduce((w, c) => w + (/[\u3000-\uffef]/.test(c) ? 10 : 5), 0);
@@ -31,5 +31,16 @@ describe("breakLines", () => {
   it("keeps explicit and empty lines", () => {
     expect(lines("a\r\n\nb\n", 100)).toEqual(["a", "", "b", ""]);
     expect(lines("", 100)).toEqual([""]);
+  });
+});
+
+describe("listMarkers", () => {
+  const paragraphs = splitParagraphs("a\r\n\nb\n　\nc");
+  it("leaves empty paragraphs out, also when counting", () => {
+    expect(listMarkers(paragraphs, "number")).toEqual(["1.", null, "2.", null, "3."]);
+    expect(listMarkers(paragraphs, "bullet")).toEqual(["•", null, "•", null, "•"]);
+  });
+  it("marks nothing without a list", () => {
+    expect(listMarkers(paragraphs, "none")).toEqual([null, null, null, null, null]);
   });
 });
