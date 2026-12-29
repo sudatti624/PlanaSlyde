@@ -16,6 +16,8 @@ export type View = "slide" | "flow";
 /** With `edgeId`, only that transition is played. */
 export interface PresentingState { slideId: string; edgeId: string | null }
 
+export interface ExportRequest { slides: "all" | "current"; detail: "standard" | "high"; format: "pdf" | "png" | "pptx" | "video"; videoFormat?: "mp4" | "webm" | "gif" }
+
 export interface EditorState {
   screen: "home" | "editor";
   view: View;
@@ -43,6 +45,9 @@ export interface EditorState {
   /** Unsaved work found at startup that the user has not decided on yet. */
   recovery: RecoverySnapshot | null;
   exportOpen: boolean;
+  /** What an AI application asked for. The dialog begins with it. */
+  exportRequest: ExportRequest | null;
+  exportJob: { state: "idle" | "running" | "done" | "failed"; done: number; total: number };
   /** The numbers of the selected chart are shown below the slide. */
   chartDataOpen: boolean;
   /** Choosing the part of the selected picture. */
@@ -77,6 +82,8 @@ export const editorStore = createStore<EditorState>()(() => ({
   confirm: null,
   recovery: null,
   exportOpen: false,
+  exportRequest: null,
+  exportJob: { state: "idle", done: 0, total: 0 },
   chartDataOpen: false,
   cropOpen: false,
   pathEdit: null,

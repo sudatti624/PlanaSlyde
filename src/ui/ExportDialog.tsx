@@ -1,5 +1,5 @@
 import { composeDocument } from "@/engine/masters";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { EXPORT_PIXELS, exportSlides, type Exported, type ExportOptions } from "@/editor/export";
 import { editorStore } from "@/editor/editorStore";
 import { EncoderMissingError, planVideo } from "@/editor/video";
@@ -11,6 +11,8 @@ import { VideoFields } from "./VideoFields";
 
 type Phase = { type: "choose" } | { type: "running"; done: number; total: number } | { type: "done"; result: Exported } | { type: "failed"; encoder: boolean };
 
+const report = (state: "idle" | "running" | "done" | "failed", done = 0, total = 0) => editorStore.setState({ exportJob: { state, done, total } });
+
 export function ExportDialog() {
   const open = useEditor((s) => s.exportOpen);
   return open ? <Content /> : null;
@@ -19,26 +21,40 @@ export function ExportDialog() {
 function Content() {
   const t = useT();
   const doc = useDocument();
-  const [options, setOptions] = useState<ExportOptions>({ format: "pdf", slides: "all", detail: "standard", video: { format: "mp4", size: 1920, fps: 30, quality: "standard", pause: 2, transparent: false } });
+  const [request] = useState(() => editorStore.getState().exportRequest);
+  const [options, setOptions] = useState<ExportOptions>({ format: request?.format ?? "pdf", slides: request?.slides ?? "all", detail: request?.detail ?? "standard", video: { format: request?.videoFormat ?? "mp4", size: request?.videoFormat === "gif" ? 960 : 1920, fps: 30, quality: "standard", pause: 2, transparent: false } });
   const [phase, setPhase] = useState<Phase>({ type: "choose" });
   const seconds = useMemo(() => (doc && options.format === "video" ? planVideo(composeDocument(doc), options.slides === "all" ? null : editorStore.getState().slideId, options.video.pause).duration / 1000 : 0), [doc, options]);
   const abort = useRef<AbortController>(null);
   const change = (patch: Partial<ExportOptions>) => setOptions((o) => ({ ...o, ...patch }));
   const close = () => {
     abort.current?.abort();
-    editorStore.setState({ exportOpen: false });
+    const { exportJob } = editorStore.getState();
+    editorStore.setState({ exportOpen: false, exportRequest: null, ...(exportJob.state === "running" && { exportJob: { state: "idle", done: 0, total: 0 } }) });
   };
   const start = async () => {
     const controller = new AbortController();
     abort.current = controller;
     try {
-      const result = await exportSlides(options, (done, total) => setPhase({ type: "running", done, total }), controller.signal);
+      const result = await exportSlides(options, (done, total) => {
+        setPhase({ type: "running", done, total });
+        report("running", done, total);
+      }, controller.signal);
       setPhase(result === null ? { type: "choose" } : { type: "done", result });
+      report(result === null ? "idle" : "done");
     } catch (e) {
       console.warn(e);
+      report("failed");
       setPhase({ type: "failed", encoder: e instanceof EncoderMissingError });
     }
   };
+  const begin = useRef(start);
+  useEffect(() => {
+    if (!request) return;
+    // On the next turn, so that nothing opens twice for an effect that is undone at once.
+    const timer = setTimeout(() => void begin.current());
+    return () => clearTimeout(timer);
+  }, [request]);
   return (
     <Modal open onOpenChange={(next) => !next && close()} title={t("exportTitle")}>
       {phase.type === "done" ? (

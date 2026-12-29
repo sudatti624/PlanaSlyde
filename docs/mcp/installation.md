@@ -9,6 +9,18 @@
 
 以下の `<token>` は、手順 3 で表示されたトークンに置き換えます。
 
+## 自動で設定する
+
+Claude Desktop と Cursor は、この PC に入っていれば「自動で設定する」を選べます。設定ファイルに `planaslyde` の項目だけを書き足し、元のファイルの控えを同じ場所に `.json.planaslyde-backup` として残します。コメントを含むなど、ふつうの JSON でないファイルは変更しません。
+
+## Claude Desktop
+
+プログラムを起動する方式(stdio)だけに対応しているため、PlanaSlyde 自身を中継役として登録します。中継役は画面を開かず、起動中の PlanaSlyde へ取り次ぐだけです。
+
+```json
+{ "mcpServers": { "planaslyde": { "command": "<planaslyde.exe の場所>", "args": ["--mcp-stdio"], "env": { "PLANASLYDE_TOKEN": "<token>" } } } }
+```
+
 ## Claude Code
 
 ```sh
@@ -47,4 +59,4 @@ Streamable HTTP と独自ヘッダーに対応していれば、上の接続先�
 
 ## 確認の状況
 
-実際のアプリで接続を確認したのは Claude Code だけです。ほかの設定例は、各アプリの説明をもとにしています(2026 年 12 月時点)。
+実際のアプリで接続を確認したのは Claude Code だけです。Claude Desktop の方式は、テスト用のプログラムから中継役を動かして確かめました。自動の設定は、テスト用のファイルだけで確かめています。ほかの設定例は、各アプリの説明をもとにしています(2026 年 12 月時点)。

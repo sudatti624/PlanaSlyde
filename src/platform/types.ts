@@ -17,7 +17,7 @@ export class PlatformError extends Error {
   }
 }
 
-export const MCP_PERMISSIONS = ["read", "preview", "slides", "objects", "flow", "assets", "deleteObjects", "deleteSlides", "project"] as const;
+export const MCP_PERMISSIONS = ["read", "preview", "slides", "objects", "flow", "assets", "deleteObjects", "deleteSlides", "project", "export"] as const;
 export type McpPermission = (typeof MCP_PERMISSIONS)[number];
 export type McpLevel = "allow" | "ask" | "deny";
 export type McpPermissions = Partial<Record<McpPermission, McpLevel>>;
@@ -32,6 +32,7 @@ export interface McpToolDefinition {
   permission: McpPermission;
   readOnly: boolean;
   destructive: boolean;
+  resource: string | null;
   inputSchema: object;
   outputSchema: object;
 }
@@ -54,6 +55,10 @@ export interface McpBridge {
   setPermissions(id: string, permissions: McpPermissions): Promise<McpStatus>;
   reply(id: number, reply: McpReply): Promise<void>;
   test(): Promise<boolean>;
+  /** The program itself, and the settings file of an AI application that `install` would change. Null: only by hand. */
+  setup(client: string): Promise<{ program: string; file: string | null }>;
+  /** Adds the connection to that file. */
+  install(client: string, token: string): Promise<void>;
 }
 
 /** view shows the slides, control sends commands. Each has a key of its own. */

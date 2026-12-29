@@ -1,9 +1,10 @@
+import { spawn } from "node:child_process";
 /** Connects to the release build the way an AI application does. */
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { launch } from "./desktop-app";
+import { answerDialog, EXE, launch } from "./desktop-app";
 import { findOverflow } from "./overflow";
 import { createPlanaFile } from "./plana-file";
 
@@ -115,6 +116,45 @@ test("lets an AI application build, check, preview and undo", async () => {
     await expect(page.getByRole("button", { name: /\(1\/1\)$/ })).toBeVisible();
     await page.keyboard.press("Control+Shift+z");
     await expect(page.getByRole("button", { name: /\(3\/3\)$/ })).toBeVisible();
+
+    // The whole flow, the look, and the same results as resources.
+    const map = await call("get_flow_preview", { width: 1000, format: "png" });
+    const mapPng = Buffer.from(map.content.find((c) => c.type === "image")?.data ?? "", "base64");
+    expect(mapPng.readUInt32BE(16)).toBeGreaterThan(300);
+    writeFileSync("test-results/mcp-flow.png", mapPng);
+    const design = (await ok("get_design")) as unknown as { colors: { value: string }[]; installedFonts: string[]; transitions: string[] };
+    expect(design.colors.map((c) => c.value)).toContain("#8068F5");
+    expect(design.installedFonts.length).toBeGreaterThan(5);
+    expect(design.transitions).toContain("morph");
+    const { resources } = (await rpc("resources/list", {})) as { resources: { uri: string }[] };
+    expect(resources.map((r) => r.uri).sort()).toEqual(["planaslyde://checks", "planaslyde://design", "planaslyde://flow", "planaslyde://project"]);
+    const { contents } = (await rpc("resources/read", { uri: `planaslyde://slides/${summary}` })) as { contents: { text: string }[] };
+    expect(JSON.parse(contents[0]?.text ?? "")).toMatchObject({ id: summary, name: "まとめ" });
+
+    // The program itself as a go-between for applications that only start programs.
+    const relay = spawn(EXE, ["--mcp-stdio"], { env: { ...process.env, PLANASLYDE_TOKEN: token }, stdio: ["pipe", "pipe", "ignore"] });
+    let output = "";
+    relay.stdout.on("data", (d: Buffer) => (output += d.toString("utf8")));
+    const ended = new Promise((done) => relay.once("exit", done));
+    relay.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } } })}\n`);
+    relay.stdin.end(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "get_project", arguments: {} } })}\n`);
+    await ended;
+    const answers = output.trim().split("\n").map((line) => JSON.parse(line) as { id: number; result: CallResult & { serverInfo?: { name: string } } });
+    expect(answers[0]?.result.serverInfo?.name).toBe("planaslyde");
+    expect(answers[1]).toMatchObject({ id: 2, result: { structuredContent: { slides: [{}, { id: intro }, { id: summary }] } } });
+
+    // Exports ask first, and the user chooses the place.
+    const asked = ok("export_presentation", { format: "pdf" });
+    await page.getByRole("button", { name: "今回だけ許可" }).click();
+    expect(await asked).toMatchObject({ state: "running" });
+    const pdf = join(folder, "ai.pdf");
+    await answerDialog(app.process.pid, pdf, "1001");
+    await expect(page.getByText("書き出しました")).toBeVisible({ timeout: 20_000 });
+    expect(readFileSync(pdf).subarray(0, 5).toString()).toBe("%PDF-");
+    const state = ok("export_presentation", { action: "status" });
+    await page.getByRole("button", { name: "今回だけ許可" }).click();
+    expect(await state).toMatchObject({ state: "done" });
+    await page.getByRole("dialog", { name: "書き出す" }).getByRole("button", { name: "閉じる" }).last().click();
 
     // Tables: made, filled and restructured.
     const { ids: [tableId] } = await ok("add_objects", { slideId: summary, objects: [

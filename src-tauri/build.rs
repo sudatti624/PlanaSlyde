@@ -46,6 +46,8 @@ fn main() {
         "mcp_set_permissions",
         "mcp_reply",
         "mcp_test",
+        "mcp_setup",
+        "mcp_install",
         "live_ready",
         "live_status",
         "live_configure",

@@ -14,8 +14,10 @@ use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use rmcp::model::{
     CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock,
-    Implementation, JsonObject, ListToolsResult, PaginatedRequestParams, ServerCapabilities,
-    ServerConfig, Tool, ToolAnnotations,
+    Implementation, JsonObject, ListResourceTemplatesResult, ListResourcesResult, ListToolsResult,
+    PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult,
+    Resource, ResourceContents, ResourceTemplate, ServerCapabilities, ServerConfig, Tool,
+    ToolAnnotations,
 };
 use rmcp::service::RequestContext;
 use rmcp::transport::streamable_http_server::{
@@ -37,6 +39,8 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 /// A person needs time to answer.
 const ASK_TIMEOUT: Duration = Duration::from_secs(180);
 
+const JSON: &str = "application/json";
+
 const INSTRUCTIONS: &str = "Edits the presentation that is open in PlanaSlyde. The user sees every change live and can undo it. \
 Start with get_project. Coordinates are pixels from the top left of the slide; text boxes grow with their content, so only their width is set. \
 Wrap related changes in a transaction, so that they become one undo step. After editing, look at get_slide_preview and check_slides, and correct what you find. \
@@ -51,6 +55,9 @@ pub struct ToolDefinition {
     permission: Permission,
     read_only: bool,
     destructive: bool,
+    /// An address like `planaslyde://slides/{slideId}`.
+    #[serde(default)]
+    resource: Option<String>,
     input_schema: JsonObject,
     output_schema: JsonObject,
 }
@@ -256,8 +263,39 @@ impl Hub {
     }
 }
 
+/// The tool that answers for an address, and its arguments.
+fn resolve(tools: &[ToolDefinition], uri: &str) -> Option<(String, JsonObject)> {
+    tools.iter().find_map(|t| {
+        let resource = t.resource.as_deref()?;
+        let mut arguments = JsonObject::new();
+        match resource.split_once('{') {
+            None if resource == uri => {}
+            None => return None,
+            Some((start, name)) => {
+                let value = uri.strip_prefix(start)?;
+                if value.is_empty() || value.contains('/') {
+                    return None;
+                }
+                arguments.insert(name.trim_end_matches('}').to_owned(), value.into());
+            }
+        }
+        Some((t.name.clone(), arguments))
+    })
+}
+
 #[derive(Clone)]
 struct Handler(Arc<Hub>);
+
+impl Handler {
+    /// Tools that the connection may not use are not offered to it.
+    fn offered(&self, client: &str) -> Vec<ToolDefinition> {
+        let tools = lock(&self.0.tools).clone();
+        let allowed = |t: &ToolDefinition| {
+            self.0.level(client, t.permission).is_some_and(|(_, level)| level != Level::Deny)
+        };
+        tools.into_iter().filter(allowed).collect()
+    }
+}
 
 fn client_id(context: &RequestContext<RoleServer>) -> Result<String, ErrorData> {
     context
@@ -270,7 +308,7 @@ fn client_id(context: &RequestContext<RoleServer>) -> Result<String, ErrorData> 
 
 impl ServerHandler for Handler {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().enable_resources().build())
             .with_server_info(
                 Implementation::new("planaslyde", env!("CARGO_PKG_VERSION"))
                     .with_title("PlanaSlyde"),
@@ -278,19 +316,15 @@ impl ServerHandler for Handler {
             .with_instructions(INSTRUCTIONS)
     }
 
-    /// Tools that the connection may not use are not offered to it.
     async fn list_tools(
         &self,
         _request: Option<PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
         let client = client_id(&context)?;
-        let tools = lock(&self.0.tools).clone();
-        let offered = tools
+        let offered = self
+            .offered(&client)
             .into_iter()
-            .filter(|t| {
-                self.0.level(&client, t.permission).is_some_and(|(_, level)| level != Level::Deny)
-            })
             .map(|t| {
                 Tool::new(t.name, t.description, t.input_schema)
                     .with_title(t.title)
@@ -307,6 +341,70 @@ impl ServerHandler for Handler {
         Ok(ListToolsResult::with_all_items(offered)
             .with_ttl_ms(0)
             .with_cache_scope(CacheScope::Private))
+    }
+
+    async fn list_resources(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, ErrorData> {
+        let resources = self.offered(&client_id(&context)?).into_iter().filter_map(|t| {
+            let uri = t.resource.filter(|r| !r.contains('{'))?;
+            Some(
+                Resource::new(uri, t.name)
+                    .with_title(t.title)
+                    .with_description(t.description)
+                    .with_mime_type(JSON),
+            )
+        });
+        Ok(ListResourcesResult::with_all_items(resources.collect())
+            .with_ttl_ms(0)
+            .with_cache_scope(CacheScope::Private))
+    }
+
+    async fn list_resource_templates(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ListResourceTemplatesResult, ErrorData> {
+        let templates = self.offered(&client_id(&context)?).into_iter().filter_map(|t| {
+            let uri = t.resource.filter(|r| r.contains('{'))?;
+            Some(
+                ResourceTemplate::new(uri, t.name)
+                    .with_title(t.title)
+                    .with_description(t.description)
+                    .with_mime_type(JSON),
+            )
+        });
+        Ok(ListResourceTemplatesResult::with_all_items(templates.collect())
+            .with_ttl_ms(0)
+            .with_cache_scope(CacheScope::Private))
+    }
+
+    /// The same as calling the tool, with the same permissions and limits.
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, ErrorData> {
+        let client = client_id(&context)?;
+        let Some((tool, arguments)) = resolve(&self.offered(&client), &request.uri) else {
+            return Err(ErrorData::resource_not_found("There is no such resource.", None));
+        };
+        let result = self.0.call(&client, &tool, arguments).await;
+        match result.structured_content {
+            Some(value) if result.is_error != Some(true) => {
+                let text = ResourceContents::text(value.to_string(), request.uri);
+                Ok(ReadResourceResult::new(vec![text.with_mime_type(JSON)])
+                    .with_ttl_ms(0)
+                    .with_cache_scope(CacheScope::Private)
+                    .into())
+            }
+            _ => {
+                let text = result.content.first().and_then(|c| c.as_text()).map(|t| t.text.clone());
+                Err(ErrorData::internal_error(text.unwrap_or_default(), None))
+            }
+        }
     }
 
     async fn call_tool(

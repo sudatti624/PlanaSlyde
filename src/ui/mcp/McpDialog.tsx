@@ -170,9 +170,26 @@ function Log() {
 function TokenDialog({ token: { name, token }, port, onClose }: { token: Token; port: number; onClose: () => void }) {
   const t = useT();
   const setup = CLIENT_SETUPS[name] ?? OTHER_SETUP;
-  const snippet = setup.snippet(`http://127.0.0.1:${port}/mcp`, token);
+  const [place, setPlace] = useState<{ program: string; file: string | null } | null>(null);
+  const [installed, setInstalled] = useState<"no" | "yes" | "failed">("no");
+  useEffect(() => void platform.mcp?.setup(name).then(setPlace, fail), [name]);
+  const snippet = setup.snippet(`http://127.0.0.1:${port}/mcp`, token, place?.program ?? "");
+  const install = () =>
+    void platform.mcp?.install(name, token).then(() => setInstalled("yes"), (e: unknown) => {
+      console.warn(e);
+      setInstalled("failed");
+    });
   return (
     <Modal open onOpenChange={(open) => !open && onClose()} title={t("mcpTokenTitle", { name })} description={t("mcpTokenOnce")} wide>
+      {place?.file && (
+        <div className="mb-5 grid gap-2 rounded-2xl bg-field px-4 py-3">
+          <p className="leading-relaxed break-all">{t("mcpInstallHint", { file: place.file })}</p>
+          <div className="flex items-center gap-3">
+            <Button variant="primary" disabled={installed === "yes"} onClick={install}>{t("mcpInstall")}</Button>
+            <span role="status">{installed === "yes" ? t("mcpInstalled", { name }) : installed === "failed" ? t("mcpInstallFailed") : ""}</span>
+          </div>
+        </div>
+      )}
       <div className="grid gap-3">
         <p>{t(setup.hint, { file: setup.file })}</p>
         <CopyField value={snippet} />

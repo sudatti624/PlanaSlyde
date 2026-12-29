@@ -55,6 +55,8 @@
     "allow-mcp-set-permissions",
     "allow-mcp-reply",
     "allow-mcp-test",
+    "allow-mcp-setup",
+    "allow-mcp-install",
     "allow-live-ready",
     "allow-live-status",
     "allow-live-configure",

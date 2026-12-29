@@ -24,6 +24,7 @@ pub enum Permission {
     DeleteObjects,
     DeleteSlides,
     Project,
+    Export,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +49,7 @@ fn default_permissions() -> Permissions {
         (DeleteObjects, Level::Ask),
         (DeleteSlides, Level::Ask),
         (Project, Level::Ask),
+        (Export, Level::Ask),
     ]
     .into()
 }

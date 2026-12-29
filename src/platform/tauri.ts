@@ -32,6 +32,8 @@ const mcp: McpBridge = {
   setPermissions: (id, permissions) => call<McpStatus>("mcp_set_permissions", { id, permissions }),
   reply: (id, reply) => call("mcp_reply", { id, reply }),
   test: () => call<boolean>("mcp_test"),
+  setup: (client) => call("mcp_setup", { client }),
+  install: (client, token) => call("mcp_install", { client, token }),
 };
 
 const live: LiveBridge = {

@@ -16,10 +16,10 @@ import { suggestStack, withStack } from "@/engine/stack";
 import { fitChanged, selectedGroup } from "../reuseActions";
 import { localPath, parsePath, pathData } from "@/engine/path";
 import { createIcon, findIcons, iconNamed, loadIcons, type Icon } from "../icons";
-import { BLEND_MODES, blurSchema, cropSchema, CHART_KINDS, chartSeriesSchema, chartStyleSchema, LEGEND_PLACES, actionSchema, animationSchema, cellStyleSchema, playbackSchema, IMAGE_MIME_TYPES, DEFAULT_PATTERN, LIMITS, STACK_DIRECTIONS, stackSchema, paintSchema, patternSchema, tableHeaderSchema, VALIGNS, SHAPE_KINDS, shadowSchema, strokeSchema, textStyleSchema, transitionSchema, type PlanaDocument, type SceneNode, type Slide, type ChartNode, type TableNode } from "@/engine/model";
+import { BLEND_MODES, blurSchema, cropSchema, CHART_KINDS, chartSeriesSchema, chartStyleSchema, LEGEND_PLACES, TRANSITION_TYPES, actionSchema, animationSchema, cellStyleSchema, playbackSchema, IMAGE_MIME_TYPES, DEFAULT_PATTERN, LIMITS, STACK_DIRECTIONS, stackSchema, paintSchema, patternSchema, tableHeaderSchema, VALIGNS, SHAPE_KINDS, shadowSchema, strokeSchema, textStyleSchema, transitionSchema, type PlanaDocument, type SceneNode, type Slide, type ChartNode, type TableNode } from "@/engine/model";
 import { createChart, isValidChart, styleChart } from "@/engine/chart";
 import * as table from "@/engine/table";
-import type { McpPermission } from "@/platform";
+import { platform, type McpPermission } from "@/platform";
 import { loadFonts } from "@/renderer/text";
 import { fitText } from "../actions";
 import { importImage, UnsupportedImageError } from "../assets";
@@ -28,6 +28,9 @@ import { editorStore, select } from "../editorStore";
 import { newProject, saveProject } from "../project";
 import { t } from "../settings";
 import { slideImage } from "../thumbnails";
+import { flowImage } from "../flowImage";
+import { installedFonts } from "../fonts";
+import { designOf } from "@/engine/design";
 
 /** A problem the AI can read and react to. */
 export class ToolError extends Error {
@@ -48,6 +51,8 @@ export interface Tool {
   permission: McpPermission;
   readOnly: boolean;
   destructive: boolean;
+  /** Address under which clients can also read the result, with the only argument in braces. */
+  resource: string | null;
   input: z.ZodType;
   output: z.ZodType;
   run(args: unknown, context: ToolContext): Promise<ToolResult<unknown>>;
@@ -60,6 +65,7 @@ interface Definition<I extends z.ZodType, O extends z.ZodType> {
   permission: McpPermission;
   readOnly?: boolean;
   destructive?: boolean;
+  resource?: string;
   input: I;
   output: O;
   run(args: z.output<I>, context: ToolContext): ToolResult<z.input<O>> | Promise<ToolResult<z.input<O>>>;
@@ -69,6 +75,7 @@ const define = <I extends z.ZodType, O extends z.ZodType>(d: Definition<I, O>): 
   ...d,
   readOnly: d.readOnly ?? false,
   destructive: d.destructive ?? false,
+  resource: d.resource ?? null,
   run: async (args, context) => {
     const parsed = d.input.safeParse(args);
     if (!parsed.success) throw new ToolError(`Invalid arguments: ${z.prettifyError(parsed.error)}`);
@@ -376,7 +383,7 @@ const edgeOutput = z.object({ id: z.string(), from: z.string(), to: z.string(), 
 
 export const TOOLS: readonly Tool[] = [
   define({
-    name: "get_project", title: "Get project", permission: "read", readOnly: true,
+    name: "get_project", title: "Get project", permission: "read", readOnly: true, resource: "planaslyde://project",
     description: "Overview of the open presentation: size, slides in list order, what the user has selected. Call this first.",
     input: z.strictObject({}),
     output: z.object({
@@ -404,7 +411,7 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   define({
-    name: "get_slide", title: "Get slide", permission: "read", readOnly: true,
+    name: "get_slide", title: "Get slide", permission: "read", readOnly: true, resource: "planaslyde://slides/{slideId}",
     description: "All objects of one slide with position, text and style, the speaker notes, and its animations in playback order. Later objects lie on top. groups lists the ids of the groups an object is in, the outermost first. d is the outline of a path as SVG path data, from the top left corner of the object. Objects of the master are listed on the master (masterId), not here. stacks are groups with automatic layout. part tells the component an object belongs to.",
     input: z.strictObject({ slideId: id }),
     output: z.object({ revision, id: z.string(), name: z.string(), background: paintSchema, pattern: patternSchema, notes: z.string(), masterId: z.string().nullable(), masterBackground: z.boolean(), stacks: z.array(stackSchema), objects: z.array(z.looseObject({ id: z.string(), type: z.string() })), animations: z.array(animationSchema) }),
@@ -435,7 +442,22 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   define({
-    name: "check_slides", title: "Check slides", permission: "read", readOnly: true,
+    name: "get_design", title: "Get design", permission: "read", readOnly: true, resource: "planaslyde://design",
+    description: "The colors, fonts and font sizes that the presentation uses, the most frequent first, so that new slides match the others. Also the installed fonts, and the names of all animation presets and transitions.",
+    input: z.strictObject({}),
+    output: z.object({
+      colors: z.array(z.object({ value: z.string(), count: z.number() })), fonts: z.array(z.object({ value: z.string(), count: z.number() })), fontSizes: z.array(z.object({ value: z.number(), count: z.number() })),
+      installedFonts: z.array(z.string()), animations: z.object({ in: z.array(z.string()), emphasis: z.array(z.string()), out: z.array(z.string()) }), transitions: z.array(z.string()),
+    }),
+    run: async () => ({
+      value: {
+        ...designOf(document()), installedFonts: await installedFonts(),
+        animations: { in: [...presetsOf("in")], emphasis: [...presetsOf("emphasis")], out: [...presetsOf("out")] }, transitions: [...TRANSITION_TYPES],
+      },
+    }),
+  }),
+  define({
+    name: "check_slides", title: "Check slides", permission: "read", readOnly: true, resource: "planaslyde://checks",
     description: "Finds text that leaves the slide, overlapping texts, weak contrast, tiny text, unreachable slides and endless loops. Checks everything when slideIds is missing.",
     input: z.strictObject({ slideIds: z.array(id).max(LIMITS.slides).optional() }),
     output: z.object({
@@ -837,7 +859,7 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   define({
-    name: "get_flow", title: "Get flow", permission: "read", readOnly: true,
+    name: "get_flow", title: "Get flow", permission: "read", readOnly: true, resource: "planaslyde://flow",
     description: "Positions of the slides on the flow canvas and the connections between them, with their transitions. Playback follows the default connections from the start slide.",
     input: z.strictObject({}),
     output: z.object({ revision, startSlideId: z.string().nullable(), background: z.string(), positions: z.record(z.string(), z.object({ x: z.number(), y: z.number() })), connections: z.array(edgeOutput) }),
@@ -845,6 +867,41 @@ export const TOOLS: readonly Tool[] = [
       const doc = document();
       const { edges, ...rest } = doc.flow;
       return { value: { revision: revisionOf(doc), ...rest, connections: edges } };
+    },
+  }),
+  define({
+    name: "get_flow_preview", title: "Preview flow", permission: "preview", readOnly: true,
+    description: "A picture of the flow canvas: all slides in their places, numbered as in the slide list, with their connections. Default connections are drawn solid, others dashed. The start slide has a thick border.",
+    input: z.strictObject({ width: z.number().int().min(256).max(1920).default(1280), format: z.enum(["png", "webp"]).default("webp") }),
+    output: z.object({ width: z.number() }),
+    run: async ({ width, format }) => {
+      const mimeType = `image/${format}` as const;
+      const data = await flowImage(document(), width, mimeType);
+      if (!data) throw new ToolError("The canvas is not ready yet. Try again shortly.");
+      return { value: { width }, image: { data, mimeType } };
+    },
+  }),
+  define({
+    name: "export_presentation", title: "Export", permission: "export",
+    description: "Exports the presentation. The user chooses the place in a dialog, so this returns at once. Call it with action status to learn how far it is. Only one export runs at a time.",
+    input: z.strictObject({
+      action: z.enum(["start", "status"]).default("start"), format: z.enum(["pdf", "png", "pptx", "mp4", "webm", "gif"]).default("pdf"),
+      slides: z.enum(["all", "current"]).default("all").describe("current: the slide that the user sees"),
+      detail: z.enum(["standard", "high"]).default("standard").describe("Size of the pictures for pdf and png"),
+    }),
+    output: z.object({ state: z.enum(["idle", "running", "done", "failed"]), done: z.number(), total: z.number() }),
+    run: ({ action, format, slides, detail }) => {
+      const { exportJob } = editorStore.getState();
+      if (action === "status") return { value: exportJob };
+      document();
+      if (!platform.hasFiles) throw new ToolError("Files can only be written by the desktop app.");
+      if (exportJob.state === "running" || editorStore.getState().exportOpen) throw new ToolError("An export is already open.");
+      const video = format === "mp4" || format === "webm" || format === "gif";
+      editorStore.setState({
+        exportOpen: true, exportJob: { state: "running", done: 0, total: 0 },
+        exportRequest: { slides, detail, ...(video ? { format: "video", videoFormat: format } : { format }) },
+      });
+      return { value: { state: "running" as const, done: 0, total: 0 } };
     },
   }),
   define({
@@ -942,8 +999,8 @@ export const TOOLS: readonly Tool[] = [
 
 /** Descriptions in the form that MCP uses. */
 export const describeTools = () =>
-  TOOLS.map(({ name, title, description, permission, readOnly, destructive, input, output }) => ({
-    name, title, description, permission, readOnly, destructive,
+  TOOLS.map(({ name, title, description, permission, readOnly, destructive, resource, input, output }) => ({
+    name, title, description, permission, readOnly, destructive, resource,
     inputSchema: z.toJSONSchema(input, { io: "input" }),
     outputSchema: z.toJSONSchema(output, { io: "input" }),
   }));

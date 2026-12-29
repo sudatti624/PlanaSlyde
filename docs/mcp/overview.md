@@ -21,4 +21,4 @@ PlanaSlyde は [Model Context Protocol](https://modelcontextprotocol.io/)(MCP)�
 
 ## まだできないこと
 
-動画・音声、表・グラフ、書き出しは、PlanaSlyde 本体にまだないため操作できません。Claude Desktop など stdio だけに対応するアプリへの接続と、AI アプリの設定の自動化も未対応です。
+動画と音声の追加はできません(利用者が追加したものの再生設定は変えられます)。Codex、Claude Code、Visual Studio Code の設定は、表示された内容を自分で登録してください。

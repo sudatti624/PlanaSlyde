@@ -1,6 +1,6 @@
 import type { MessageKey } from "@/i18n/messages";
 
-export interface Setup { hint: MessageKey; file: string; snippet: (url: string, token: string) => string }
+export interface Setup { hint: MessageKey; file: string; snippet: (url: string, token: string, program: string) => string }
 
 const json = (value: unknown) => JSON.stringify(value, null, 2);
 const entry = (url: string, token: string) => ({ url, headers: { Authorization: `Bearer ${token}` } });
@@ -10,6 +10,11 @@ export const CLIENT_SETUPS: Record<string, Setup> = {
   "Claude Code": {
     hint: "mcpSetupClaude", file: "",
     snippet: (url, token) => `claude mcp add --transport http planaslyde ${url} --header "Authorization: Bearer ${token}"`,
+  },
+  "Claude Desktop": {
+    hint: "mcpSetupFile", file: "%APPDATA%\\Claude\\claude_desktop_config.json",
+    // It only starts programs. This one opens no window and passes everything on.
+    snippet: (_url, token, program) => json({ mcpServers: { planaslyde: { command: program, args: ["--mcp-stdio"], env: { PLANASLYDE_TOKEN: token } } } }),
   },
   Codex: {
     hint: "mcpSetupCodex", file: "~/.codex/config.toml",

@@ -20,7 +20,7 @@
 
 外部の AI アプリから、開いているプレゼンテーションを読み書きする仕組み([mcp/overview.md](mcp/overview.md))。
 
-残り: stdio の中継、AI アプリの設定の自動化、フローのプレビュー、書き出しの操作。
+stdio の中継、Claude Desktop と Cursor の自動設定、Resources、フローのプレビュー、書き出しは 0.21.0 で実装。
 
 ## Phase 3: アニメーション — 0.4.0 で基本機能を実装
 

@@ -28,6 +28,11 @@ fn launch_path() -> Option<PathBuf> {
 }
 
 pub fn run() {
+    if std::env::args().any(|a| a == mcp::relay::FLAG) {
+        let data = std::env::var_os("APPDATA").map(std::path::PathBuf::from).unwrap_or_default();
+        mcp::relay::run(&data.join("org.planaslyde.app").join("mcp.json"));
+        return;
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         // Lets the player read video and audio in parts. Only the editor window may.
@@ -131,6 +136,8 @@ pub fn run() {
             mcp::mcp_set_permissions,
             mcp::mcp_reply,
             mcp::mcp_test,
+            mcp::mcp_setup,
+            mcp::mcp_install,
             live::live_ready,
             live::live_status,
             live::live_configure,

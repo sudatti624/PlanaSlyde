@@ -1,8 +1,10 @@
 //! Model Context Protocol server, so that AI applications on this computer can
 //! edit the open presentation. Off until the user switches it on.
 
+pub mod relay;
 mod server;
 mod settings;
+mod setup;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -176,6 +178,29 @@ pub async fn mcp_reply(mcp: State<'_, Mcp>, id: u64, reply: Reply) -> Result<()>
 }
 
 /// Checks that the server answers, and that it refuses a call without a token.
+#[derive(Serialize)]
+pub struct Setup {
+    program: String,
+    file: Option<String>,
+}
+
+#[tauri::command]
+pub fn mcp_setup(client: String) -> Result<Setup> {
+    let program = std::env::current_exe()?.to_string_lossy().into_owned();
+    let file = setup::file(&client).map(|f| f.to_string_lossy().into_owned());
+    Ok(Setup { program, file })
+}
+
+#[tauri::command(async)]
+pub fn mcp_install(mcp: State<'_, Mcp>, client: String, token: String) -> Result<()> {
+    let port = {
+        let settings = lock(&mcp.hub.settings);
+        settings.authenticate(&token).ok_or(Error::BadRequest)?;
+        settings.port
+    };
+    setup::install(&client, port, &token).map(|_| ())
+}
+
 #[tauri::command]
 pub async fn mcp_test(mcp: State<'_, Mcp>) -> Result<bool> {
     let Some(port) = mcp.running.lock().await.as_ref().map(|r| r.port) else { return Ok(false) };
@@ -249,11 +274,18 @@ mod tests {
                 "readOnly": true, "destructive": false,
                 "inputSchema": { "type": "object" }, "outputSchema": { "type": "object" } })
         };
+        let addressed = |mut tool: Value, resource: &str| {
+            tool["resource"] = json!(resource);
+            tool
+        };
         hub.set_tools(
             serde_json::from_value(json!([
                 tool("look", "read"),
                 tool("link", "flow"),
-                tool("drop", "deleteSlides")
+                tool("drop", "deleteSlides"),
+                addressed(tool("one", "read"), "planaslyde://slides/{slideId}"),
+                addressed(tool("all", "read"), "planaslyde://project"),
+                addressed(tool("ways", "flow"), "planaslyde://flow")
             ]))
             .unwrap(),
         );
@@ -294,7 +326,7 @@ mod tests {
         assert_eq!(s.rpc("initialize", hello).await["serverInfo"]["name"], "planaslyde");
         let tools = s.rpc("tools/list", json!({})).await;
         let names: Vec<_> = tools["tools"].as_array().unwrap().iter().map(|t| &t["name"]).collect();
-        assert_eq!(names, ["look", "drop"]);
+        assert_eq!(names, ["look", "drop", "one", "all"]);
 
         let args = json!({ "text": "日本語" });
         let result = s.rpc("tools/call", json!({ "name": "look", "arguments": args })).await;
@@ -319,6 +351,47 @@ mod tests {
         s.hub.drop_calls(Some(&s.id));
         assert_eq!(call.await.unwrap()["isError"], true);
         assert!(matches!(&lock(&s.events)[1], Event::Cancel { .. }));
+    }
+
+    #[tokio::test]
+    async fn offers_results_as_resources() {
+        let s = start().await;
+        let list = s.rpc("resources/list", json!({})).await;
+        // The connection may not read the flow.
+        assert_eq!(list["resources"].as_array().unwrap().len(), 1);
+        assert_eq!(list["resources"][0]["uri"], "planaslyde://project");
+        let templates = s.rpc("resources/templates/list", json!({})).await;
+        assert_eq!(
+            templates["resourceTemplates"][0]["uriTemplate"],
+            "planaslyde://slides/{slideId}"
+        );
+        let read = |uri: &str| s.rpc("resources/read", json!({ "uri": uri }));
+        let text = read("planaslyde://slides/abc").await["contents"][0]["text"].clone();
+        assert_eq!(text, r#"{"slideId":"abc"}"#);
+        for missing in ["planaslyde://flow", "planaslyde://slides/", "planaslyde://slides/a/b"] {
+            assert_eq!(read(missing).await, Value::Null, "{missing}");
+        }
+        s.running.stop().await;
+    }
+
+    #[tokio::test]
+    async fn relays_standard_input() {
+        let s = start().await;
+        let token = s.auth.trim().rsplit(' ').next().unwrap().to_owned();
+        let hello = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": { "name": "t", "version": "1" } } });
+        let ready = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
+        let call = json!({ "jsonrpc": "2.0", "id": "x", "method": "tools/call",
+            "params": { "name": "look", "arguments": { "a": "é" } } });
+        let answers = relay::tests::talk(s.running.port, &token, &[hello, ready, call]).await;
+        assert_eq!(answers.len(), 2, "{answers:?}");
+        assert_eq!(answers[0]["result"]["serverInfo"]["name"], "planaslyde");
+        assert_eq!(answers[1]["id"], "x");
+        assert_eq!(answers[1]["result"]["structuredContent"], json!({ "a": "é" }));
+        let ask = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" });
+        let refused = relay::tests::talk(s.running.port, "wrong", &[ask]).await;
+        assert!(refused[0]["error"]["message"].as_str().unwrap().contains("set it up again"));
+        s.running.stop().await;
     }
 
     #[tokio::test]
