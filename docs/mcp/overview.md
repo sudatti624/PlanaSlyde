@@ -1,8 +1,8 @@
 # AI 連携(MCP)
 
-PlanaSlyde は [Model Context Protocol](https://modelcontextprotocol.io/)(MCP)のサーバーを内蔵しています。Claude Code などの AI アプリから、開いているプレゼンテーションを読み取り、編集できます。
+Claude Code などの AI アプリに、今開いているスライドの内容を確認したり、編集したりするよう頼めます。接続には、PlanaSlyde に組み込まれた [Model Context Protocol](https://modelcontextprotocol.io/)(MCP)サーバーを使います。
 
-- 初期状態では**無効**です。使わなくても、すべての編集機能を利用できます。
+- 初期設定では連携はオフです。AI アプリを接続しなくても、すべての編集機能を使えます。
 - 追加のインストールやアカウント登録は不要です。AI アプリの利用料金は、そのアプリの契約によります。
 - AI の変更はその場で画面に反映され、普段の操作と同じように元に戻せます。
 
