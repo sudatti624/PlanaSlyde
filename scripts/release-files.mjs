@@ -7,7 +7,7 @@ const { version } = JSON.parse(readFileSync("package.json", "utf8"));
 const tag = process.argv[2] ?? `v${version}`;
 if (tag !== `v${version}`) throw new Error(`The tag ${tag} does not fit version ${version}.`);
 const key = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8")).plugins.updater.pubkey;
-if (!key) throw new Error("There is no public key for updates in tauri.conf.json (see docs/release.md).");
+if (!key) throw new Error("There is no public key for updates in tauri.conf.json.");
 
 // The part of the changelog about this version.
 const [, notes] = readFileSync("CHANGELOG.md", "utf8").split(new RegExp(`^## ${version.replaceAll(".", "\\.")}\\b.*$`, "m"));
