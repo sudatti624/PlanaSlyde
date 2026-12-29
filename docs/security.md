@@ -57,8 +57,12 @@ PowerPoint ファイルは、今回の起動中にダイアログで選んだも
 
 AI 連携([mcp/security.md](mcp/security.md))か OBS 連携([live.md](live.md#安全対策))を有効にした場合だけ、`127.0.0.1` で接続を待ち受けます。ポートとキーは別々です。
 
+## プラグイン
+
+本体から切り離した JavaScript エンジン(WebAssembly)の中で動かし、許可した種類のツールだけを使わせます([plugins/README.md](plugins/README.md))。WebAssembly のために、CSP の `script-src` に `'wasm-unsafe-eval'` を加えています。`eval` は引き続き禁止です。
+
 ## 今後の方針
 
 - 外部連携は、利用者が明示的に有効にした場合だけ動かします。
 - API キーは OS の資格情報ストアに置き、プロジェクトや設定ファイルには保存しません。
-- Web ページの埋め込みとプラグインは、分離方法を決めてから実装します。
+- Web ページの埋め込みは、分離方法を決めてから実装します。

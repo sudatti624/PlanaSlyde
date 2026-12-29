@@ -24,6 +24,8 @@ export default tseslint.config(
     },
   },
   { files: ["scripts/**"], languageOptions: { globals: globals.node } },
+  // PlanaSlyde calls `run`.
+  { files: ["docs/plugins/*.js"], languageOptions: { globals: { plana: "readonly" } }, rules: { "@typescript-eslint/no-unused-vars": ["error", { varsIgnorePattern: "^run$" }] } },
   forbid(["src/engine/**"], ["react", "react-dom", "pixi.js", "zustand", "@tauri-apps/*", "@/renderer/*", "@/editor/*", "@/ui/*", "@/platform/*"]),
   forbid(["src/renderer/**"], ["react", "react-dom", "zustand", "@tauri-apps/*", "@/editor/*", "@/ui/*", "@/platform/*"]),
   forbid(["src/editor/**"], ["react", "react-dom", "@tauri-apps/*", "@/ui/*"]),

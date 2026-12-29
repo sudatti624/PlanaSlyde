@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { checkPlugins } from "./plugin-steps";
 
 let errors: string[];
 test.beforeEach(({ page }) => {
@@ -139,4 +140,17 @@ test("follows links and shows hidden objects while presenting", async ({ page, c
   const popup = context.waitForEvent("page");
   await page.mouse.click(...at(400, 620));
   expect((await popup).url()).toBe("https://localhost/page");
+});
+
+test("runs plugins within their permissions, as one step", async ({ page }) => {
+  await open(page);
+  await checkPlugins(page);
+  // They are still there after a restart.
+  await page.reload();
+  await page.getByRole("button", { name: "パステル" }).click();
+  await page.getByRole("button", { name: /\(1\/1\)$/ }).locator("canvas").waitFor();
+  await page.keyboard.press("Control+k");
+  await search(page).fill("目次");
+  await expect(page.getByRole("option", { name: "目次を作る" })).toBeVisible();
+  errors = errors.filter((e) => !e.includes("ToolError"));
 });

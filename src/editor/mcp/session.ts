@@ -56,7 +56,7 @@ function contextFor(clientId: string): ToolContext {
 }
 
 /** Never changes the document while the user drags something or types. */
-async function untilIdle(): Promise<void> {
+export async function untilIdle(): Promise<void> {
   const busy = () => documentStore.getState().preview !== null || editorStore.getState().editing !== null || editorStore.getState().confirm !== null;
   const end = Date.now() + BUSY_WAIT;
   while (busy()) {

@@ -8,6 +8,9 @@ export default defineConfig({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   clearScreen: false,
   server: { port: 1420, strictPort: true, watch: { ignored: ["**/src-tauri/**"] } },
+  worker: { format: "es" },
+  // Only a worker uses them. Found later, they would make the development server reload the page.
+  optimizeDeps: { include: ["quickjs-emscripten-core", "@jitl/quickjs-wasmfile-release-sync"] },
   build: { target: "es2023", chunkSizeWarningLimit: 1200 },
   test: { include: ["src/**/*.test.ts"], environment: "node" },
 });

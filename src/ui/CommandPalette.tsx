@@ -1,8 +1,10 @@
 import { Search } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useMemo, useState } from "react";
+import { useStore } from "zustand";
 import { COMMANDS, isPossible, keyOf } from "@/editor/commands";
 import { editorStore, setView, showSlide } from "@/editor/editorStore";
+import { pluginStore, runPlugin } from "@/editor/plugins/plugins";
 import { MESSAGES, translate } from "@/i18n/messages";
 import { useDocument, useEditor, useSettings, useT } from "./hooks";
 import { cn } from "./primitives/cn";
@@ -31,6 +33,7 @@ function Palette() {
   const t = useT();
   const doc = useDocument();
   const own = useSettings((s) => s.shortcuts);
+  const plugins = useStore(pluginStore, (s) => s.plugins);
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
   const all = useMemo((): Entry[] => [
@@ -39,11 +42,14 @@ function Palette() {
       id: c.id, label: t(c.label), detail: t(`commands.${c.group}`), key: keyOf(c.id, own), run: c.run,
       words: plain(`${MESSAGES.ja[c.label]} ${MESSAGES.en[c.label]} ${translate("ja", `commands.${c.group}`)}`),
     })),
+    ...(doc ? plugins.filter((p) => p.enabled) : []).flatMap((p) => p.manifest.commands.map((c): Entry => ({
+      id: `plugin:${p.manifest.id}:${c.id}`, label: c.name, detail: p.manifest.name, key: null, words: plain(`${c.name} ${p.manifest.name}`), run: () => void runPlugin(p, c.id),
+    }))),
     ...(doc?.slideOrder ?? []).map((id, i): Entry => {
       const name = doc?.slides[id]?.name ?? "";
       return { id: `slide:${id}`, label: name, detail: `${t("slide")} ${i + 1}`, key: null, words: plain(`${name} ${i + 1}`), run: () => { setView("slide"); showSlide(id); } };
     }),
-  ], [doc, own, t]);
+  ], [doc, own, plugins, t]);
   const words = plain(query).split(/\s+/).filter(Boolean);
   const found = all.filter((e) => (words.length === 0 ? !e.id.startsWith("slide:") : words.every((w) => e.words.includes(w))));
   const index = Math.min(at, found.length - 1);

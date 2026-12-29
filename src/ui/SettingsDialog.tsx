@@ -8,12 +8,13 @@ import { useEditor, useSettings, useT } from "./hooks";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import { LiveDialog } from "./live/LiveDialog";
 import { McpDialog } from "./mcp/McpDialog";
+import { PluginsDialog } from "./plugins/PluginsDialog";
 import { Button } from "./primitives/Button";
 import { Row, Segmented } from "./primitives/Fields";
 import { Modal } from "./primitives/Modal";
 import { Toggle } from "./primitives/Toggle";
 
-const PAGES = { about: AboutDialog, mcp: McpDialog, live: LiveDialog };
+const PAGES = { about: AboutDialog, mcp: McpDialog, live: LiveDialog, plugins: PluginsDialog };
 
 function Connection({ label, hint, onOpen }: { label: string; hint: string; onOpen: () => void }) {
   const t = useT();
@@ -37,7 +38,7 @@ export function SettingsDialog() {
   const open = target !== null;
   const t = useT();
   const settings = useSettings((s) => s);
-  const [page, setPage] = useState<"about" | "mcp" | "live" | null>(null);
+  const [page, setPage] = useState<keyof typeof PAGES | null>(null);
   const Page = page && PAGES[page];
   if (target === "shortcuts") return <ShortcutsDialog open onOpenChange={onOpenChange} />;
   if (Page) return <Page open={open} onOpenChange={(next) => (next ? undefined : setPage(null))} />;
@@ -64,6 +65,7 @@ export function SettingsDialog() {
         <Connection label={t("shortcuts")} hint={t("shortcutsHint")} onOpen={() => editorStore.setState({ settingsOpen: "shortcuts" })} />
         {platform.mcp && <Connection label={t("mcp")} hint={t("mcpHint")} onOpen={() => setPage("mcp")} />}
         {platform.live && <Connection label={t("live")} hint={t("liveHint")} onOpen={() => setPage("live")} />}
+        <Connection label={t("plugins")} hint={t("pluginsHint")} onOpen={() => setPage("plugins")} />
       </div>
       <div className="mt-6 flex justify-between">
         <Button className="-ml-3.5" onClick={() => setPage("about")}>{t("about")}</Button>

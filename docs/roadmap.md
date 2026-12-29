@@ -44,7 +44,7 @@ PowerPoint の読み込みと書き出しは 0.14.0 で実装([pptx.md](pptx.md)
 
 リンクとボタン([links.md](links.md))、コマンドパレット、ショートカットの変更、以前の版は 0.20.0 で実装。
 
-残り: プラグイン。
+プラグインは 0.22.0 で実装([plugins/README.md](plugins/README.md))。
 
 ## 段階をまたぐ課題
 
