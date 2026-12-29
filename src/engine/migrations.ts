@@ -48,6 +48,8 @@ const STEPS: ((doc: RawDocument) => void)[] = [
   },
   // 8: tables. Older files have none.
   () => undefined,
+  // 9: charts. Older files have none.
+  () => undefined,
 ];
 
 export function migrate(doc: RawDocument): RawDocument {

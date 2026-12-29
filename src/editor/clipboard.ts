@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { chartGrid } from "@/engine/chart";
 import { cloneNodes } from "@/engine/commands";
 import { createText, fitTextBox } from "@/engine/factory";
 import { boundsOf, unionBounds, type Point } from "@/engine/geometry";
@@ -23,7 +24,7 @@ function serializeSelection(): { json: string; text: string } | null {
     const info = n.type === "image" ? doc.assets[n.assetId] : undefined;
     if (info) assets[info.id] = info;
   }
-  const text = nodes.flatMap((n) => (n.type === "text" ? [n.text] : n.type === "table" ? [toTabText(n)] : [])).join("\n");
+  const text = nodes.flatMap((n) => (n.type === "text" ? [n.text] : n.type === "table" ? [toTabText(n)] : n.type === "chart" ? [chartGrid(n).map((line) => line.join("\t")).join("\n")] : [])).join("\n");
   return { json: JSON.stringify({ nodes, assets }), text };
 }
 

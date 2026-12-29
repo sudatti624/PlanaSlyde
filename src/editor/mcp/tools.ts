@@ -9,7 +9,8 @@ import { checkSlide } from "@/engine/checks";
 import { DEFAULT_TEXT_STYLE, createImage, createShape, createSlide, createText, solid } from "@/engine/factory";
 import * as flow from "@/engine/flow";
 import { groupNodes, ungroupNodes } from "@/engine/groups";
-import { animationSchema, cellStyleSchema, IMAGE_MIME_TYPES, DEFAULT_PATTERN, LIMITS, paintSchema, patternSchema, tableHeaderSchema, VALIGNS, SHAPE_KINDS, shadowSchema, strokeSchema, textStyleSchema, transitionSchema, type PlanaDocument, type SceneNode, type Slide, type TableNode } from "@/engine/model";
+import { CHART_KINDS, chartSeriesSchema, chartStyleSchema, LEGEND_PLACES, animationSchema, cellStyleSchema, IMAGE_MIME_TYPES, DEFAULT_PATTERN, LIMITS, paintSchema, patternSchema, tableHeaderSchema, VALIGNS, SHAPE_KINDS, shadowSchema, strokeSchema, textStyleSchema, transitionSchema, type PlanaDocument, type SceneNode, type Slide, type ChartNode, type TableNode } from "@/engine/model";
+import { createChart, isValidChart, styleChart } from "@/engine/chart";
 import * as table from "@/engine/table";
 import type { McpPermission } from "@/platform";
 import { loadFonts } from "@/renderer/text";
@@ -98,6 +99,22 @@ const tableOptions = {
   padding: z.number().min(0).max(500).optional().describe("Between text and cell edges"),
   valign: z.enum(VALIGNS).optional(),
 };
+const chartData = {
+  categories: z.array(z.string().max(LIMITS.chartName)).min(1).max(LIMITS.chartCategories),
+  series: z.array(chartSeriesSchema.strict()).min(1).max(LIMITS.chartSeries).describe("Each needs as many values as there are categories. null leaves a gap. Pies and donuts show only the first series"),
+};
+const chartOptions = {
+  kind: z.enum(CHART_KINDS).describe("column: vertical bars, bar: horizontal ones, for long names. line: over time. pie, donut: parts of a whole, at most six"),
+  colors: z.array(color).max(LIMITS.chartCategories).optional().describe("Of the series, or of the categories for pies. The default colors can be told apart by color blind people"),
+  stacked: z.boolean().optional(),
+  legend: z.enum(LEGEND_PLACES).optional().describe("Left out by itself when there is only one series"),
+  labels: z.boolean().optional().describe("Writes the values, or the percentages of pies, next to the marks"),
+  axis: z.boolean().optional().describe("Numbers and lines behind the marks. Default true"),
+  min: z.number().min(-LIMITS.chartValue).max(LIMITS.chartValue).nullable().optional().describe("End of the axis. Default null: from the values"),
+  max: z.number().min(-LIMITS.chartValue).max(LIMITS.chartValue).nullable().optional(),
+};
+const CHART_FIELDS = ["categories", "series", "kind", "colors", "stacked", "legend", "labels", "axis", "min", "max"] as const;
+const chartStyle = chartStyleSchema.partial().describe("For all texts of the chart. Default 28 px");
 type TableOptions = z.infer<z.ZodObject<typeof tableOptions>>;
 
 const objectInput = z.discriminatedUnion("type", [
@@ -111,6 +128,7 @@ const objectInput = z.discriminatedUnion("type", [
     type: z.literal("table"), x: coordinate, y: coordinate, width: length, ...placement, ...tableOptions,
     cells: z.array(z.array(z.string().max(LIMITS.cellText)).min(1).max(LIMITS.tableColumns)).min(1).max(LIMITS.tableRows).describe("Texts, by row and then by column. All rows need the same length. The height follows from the texts"),
   }),
+  z.strictObject({ type: z.literal("chart"), x: coordinate, y: coordinate, width: length, height: length, ...placement, ...chartData, ...chartOptions, style: chartStyle.optional() }),
 ]);
 type ObjectInput = z.infer<typeof objectInput>;
 
@@ -118,7 +136,7 @@ const objectPatch = z.strictObject({
   id,
   x: coordinate.optional(), y: coordinate.optional(), width: length.optional(), height: length.optional().describe("Not for text"),
   visible: z.boolean().optional(), ...placement,
-  text: text.optional(), ...tableOptions, style: style.optional(),
+  text: text.optional(), ...tableOptions, ...z.object({ ...chartData, ...chartOptions }).partial().shape, style: style.optional(),
   cells: z.array(z.strictObject({
     row: z.number().int().min(0), column: z.number().int().min(0), text: z.string().max(LIMITS.cellText).optional(),
     style: cellStyleSchema.optional(), fill: color.nullable().optional(), valign: z.enum(VALIGNS).nullable().optional(),
@@ -159,6 +177,12 @@ const rowsAndColumns = (cells: readonly (readonly string[])[]) => {
   if (cells.length * columns > LIMITS.tableCells) throw new ToolError(`A table can have at most ${LIMITS.tableCells} cells.`);
 };
 
+function checkChart(node: ChartNode): ChartNode {
+  if (!isValidChart(node)) throw new ToolError(`Every series needs ${node.categories.length} values, one for each category.`);
+  if (node.min !== null && node.max !== null && node.min >= node.max) throw new ToolError("min has to be smaller than max.");
+  return node;
+}
+
 function build(input: ObjectInput): SceneNode {
   const { name, rotation = 0, opacity = 1, shadow = null } = input;
   const extra = { rotation, opacity, shadow };
@@ -174,6 +198,12 @@ function build(input: ObjectInput): SceneNode {
     const node = table.createTable(name ?? t("table"), { x: input.x, y: input.y, width: Math.max(1, input.width) }, input.cells, look);
     return { ...fitText(withOptions(node, { ...options, style: undefined, header })), ...extra };
   }
+  if (input.type === "chart") {
+    const { type: _type, name: _name, x, y, width, height, style: own, categories, series, kind, ...options } = input;
+    const { fontFamily, fontWeight, italic, underline, color: ink } = DEFAULT_TEXT_STYLE;
+    const node = createChart(name ?? t("chart"), kind, { x, y, width, height }, { categories, series }, { fontFamily, fontWeight, italic, underline, color: ink, fontSize: 28, ...defined(own ?? {}) });
+    return checkChart({ ...node, ...defined(options), ...extra });
+  }
   const { x, y, width, height, shape } = input;
   return {
     ...createShape(name ?? t(shape), shape, { x, y, width, height }), ...extra,
@@ -184,16 +214,23 @@ function build(input: ObjectInput): SceneNode {
 }
 
 function patchNode(node: SceneNode, patch: ObjectPatch): SceneNode {
-  const { id: _id, text, style, fill, stroke, cornerRadius, fit, height, cells, columnWidths, header, stripe, tableFill, border, padding, valign, ...common } = patch;
+  const { id: _id, text, style, fill, stroke, cornerRadius, fit, height, cells, columnWidths, header, stripe, tableFill, border, padding, valign, categories, series, kind, colors, stacked, legend, labels, axis, min, max, ...common } = patch;
+  const charted = { categories, series, kind, colors, stacked, legend, labels, axis, min, max };
   const options = { columnWidths, header, stripe, tableFill, border, padding, valign };
   const wrong = (field: string) => new ToolError(`"${field}" does not apply to the ${node.type} object ${node.id}.`);
   if (node.type !== "text" && text !== undefined) throw wrong("text");
-  if (node.type !== "text" && node.type !== "table" && style) throw wrong("style");
+  if (node.type !== "text" && node.type !== "table" && node.type !== "chart" && style) throw wrong("style");
+  const foreign = node.type === "chart" ? undefined : CHART_FIELDS.find((key) => charted[key] !== undefined);
+  if (foreign) throw wrong(foreign);
   const stray = node.type === "table" ? undefined : cells ? "cells" : TABLE_FIELDS.find((key) => options[key] !== undefined);
   if (stray) throw wrong(stray);
   if (node.type !== "shape" && (fill !== undefined || stroke !== undefined)) throw wrong(fill !== undefined ? "fill" : "stroke");
   if (node.type !== "image" && fit) throw wrong("fit");
   if (node.type === "text" && (height !== undefined || cornerRadius !== undefined)) throw wrong(height !== undefined ? "height" : "cornerRadius");
+  if (node.type === "chart") {
+    if (cornerRadius !== undefined) throw wrong("cornerRadius");
+    return checkChart({ ...styleChart(node, defined(style ?? {})), ...defined(common), ...defined(charted), height: height ?? node.height });
+  }
   if (node.type === "table") {
     if (cornerRadius !== undefined) throw wrong("cornerRadius");
     const missing = cells?.find((c) => c.row >= node.rows.length || c.column >= node.columns.length);
@@ -270,6 +307,7 @@ type FontInput = { text?: string | undefined; style?: z.infer<typeof style> | un
 /** The cells of a new table, whose first row and column may be bold. */
 const tableFonts = (o: ObjectInput): FontInput[] => {
   if (o.type === "text") return [o];
+  if (o.type === "chart") return [{ text: [...o.categories, ...o.series.map((s) => s.name), "0123456789"].join(""), style: o.style }];
   if (o.type !== "table") return [];
   const words = o.cells.flat().join("");
   return [400, 700].map((fontWeight) => ({ text: words, style: { fontWeight, ...o.style } }));
@@ -445,7 +483,7 @@ export const TOOLS: readonly Tool[] = [
   }),
   define({
     name: "add_objects", title: "Add objects", permission: "objects",
-    description: "Adds texts, shapes and tables on top of a slide, in order. Returns the object ids.",
+    description: "Adds texts, shapes, tables and charts on top of a slide, in order. Returns the object ids.",
     input: z.strictObject({ slideId: id, objects: z.array(objectInput).min(1).max(500), ifRevision }),
     output: changed,
     run: async ({ slideId, objects, ifRevision }, context) => {
@@ -489,7 +527,7 @@ export const TOOLS: readonly Tool[] = [
   }),
   define({
     name: "update_objects", title: "Update objects", permission: "objects",
-    description: "Changes objects of one slide. Only the given properties change; style is merged. For tables, cells changes single cells, and style without cells applies to all of them; use edit_table for rows, columns and merging.",
+    description: "Changes objects of one slide. Only the given properties change; style is merged. For tables, cells changes single cells, and style without cells applies to all of them; use edit_table for rows, columns and merging. For charts, categories and series replace the old ones.",
     input: z.strictObject({ slideId: id, objects: z.array(objectPatch).min(1).max(500), ifRevision }),
     output: changed,
     run: async ({ slideId, objects, ifRevision }, context) => {

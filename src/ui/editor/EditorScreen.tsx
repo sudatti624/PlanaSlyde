@@ -1,13 +1,14 @@
 import { useState } from "react";
 import type { CanvasController } from "@/editor/CanvasController";
 import { updateSettings } from "@/editor/settings";
-import { useEditor, useSettings, useT } from "../hooks";
+import { useEditor, useSelectedNodes, useSettings, useT } from "../hooks";
 import { FlowPanel } from "../panels/FlowPanel";
 import { FormatPanel } from "../panels/FormatPanel";
 import { LayersPanel } from "../panels/LayersPanel";
 import { MotionPanel } from "../panels/MotionPanel";
 import { SlidesPanel } from "../panels/SlidesPanel";
 import { CanvasView } from "./CanvasView";
+import { CHART_DATA_HEIGHT, ChartDataPanel } from "./ChartDataPanel";
 import { NotesPanel } from "./NotesPanel";
 import { SettingsPanel, SidePanel } from "./SidePanel";
 import { StatusBar } from "./StatusBar";
@@ -21,6 +22,9 @@ export function EditorScreen({ dark, onOpenSettings }: { dark: boolean; onOpenSe
   const [controller, setController] = useState<CanvasController | null>(null);
   const flow = useEditor((s) => s.view === "flow");
   const { leftOpen, rightOpen, flowOpen, leftWidth, rightWidth, leftTab, rightTab, timelineOpen, notesOpen } = useSettings((s) => s);
+  const [selected, ...others] = useSelectedNodes();
+  const chartOpen = useEditor((s) => s.chartDataOpen);
+  const chart = chartOpen && !flow && selected?.type === "chart" && others.length === 0 && !selected.locked ? selected : null;
   const resizeRight = (rightWidth: number) => updateSettings({ rightWidth });
   return (
     <div className="flex h-full flex-col px-2.5 pb-2.5">
@@ -41,8 +45,9 @@ export function EditorScreen({ dark, onOpenSettings }: { dark: boolean; onOpenSe
         )}
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-panel border border-line bg-canvas">
           <div className="relative min-h-0 flex-1"><CanvasView dark={dark} controller={controller} onReady={setController} /></div>
-          {timelineOpen && !flow && <div className="shrink-0 border-t border-line" style={{ height: TIMELINE_HEIGHT }}><TimelinePanel /></div>}
-          {notesOpen && !timelineOpen && !flow && <NotesPanel />}
+          {chart && <div className="shrink-0 border-t border-line" style={{ height: CHART_DATA_HEIGHT }}><ChartDataPanel chart={chart} /></div>}
+          {timelineOpen && !flow && !chart && <div className="shrink-0 border-t border-line" style={{ height: TIMELINE_HEIGHT }}><TimelinePanel /></div>}
+          {notesOpen && !timelineOpen && !flow && !chart && <NotesPanel />}
           <StatusBar controller={controller} />
         </main>
         {flow && flowOpen && <SettingsPanel title={t("connections")} width={rightWidth} onWidthChange={resizeRight} onClose={() => updateSettings({ flowOpen: false })}><FlowPanel /></SettingsPanel>}

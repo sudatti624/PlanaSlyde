@@ -49,7 +49,7 @@ export class SlideView {
         this.views.set(node.id, view);
       }
       // Text out of sight stays coarse. Sharp pictures of everything would take gigabytes.
-      const seen = (node.type !== "text" && node.type !== "table") || !options.visible || rectsIntersect(boundsOf(node), options.visible);
+      const seen = (node.type !== "text" && node.type !== "table" && node.type !== "chart") || !options.visible || rectsIntersect(boundsOf(node), options.visible);
       view.update(node, seen ? resolution : Math.min(resolution, 1), options.force);
       if (node.id === options.hiddenNodeId) view.container.visible = false;
       else view.container.visible = node.visible;

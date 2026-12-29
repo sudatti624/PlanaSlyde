@@ -1,5 +1,6 @@
 import { createStore } from "zustand/vanilla";
 import type { Animation, FlowEdge, SceneNode, ShapeKind, Slide, TableNode, TextStyle } from "@/engine/model";
+import { chartTextStyle } from "@/engine/chart";
 import { cellStyle, wholeCells, type CellAddress, type CellRange } from "@/engine/table";
 import type { MessageKey } from "@/i18n/messages";
 import type { RecoverySnapshot } from "@/platform";
@@ -38,6 +39,8 @@ export interface EditorState {
   /** Unsaved work found at startup that the user has not decided on yet. */
   recovery: RecoverySnapshot | null;
   exportOpen: boolean;
+  /** The numbers of the selected chart are shown below the slide. */
+  chartDataOpen: boolean;
 }
 
 export const editorStore = createStore<EditorState>()(() => ({
@@ -58,6 +61,7 @@ export const editorStore = createStore<EditorState>()(() => ({
   confirm: null,
   recovery: null,
   exportOpen: false,
+  chartDataOpen: false,
 }));
 
 const NONE: readonly string[] = [];
@@ -130,6 +134,7 @@ export const cellsIn = (t: TableNode, { cells, selection }: CellState): CellRang
 /** What the tools for text show: the style of the text, of the first selected cell, or of the table. */
 export function textStyleOf(node: SceneNode, state: CellState): TextStyle | null {
   if (node.type === "text") return node.style;
+  if (node.type === "chart") return chartTextStyle(node.style);
   if (node.type !== "table") return null;
   const range = cellsIn(node, state);
   return range ? cellStyle(node, { row: range.top, column: range.left }) : node.style;

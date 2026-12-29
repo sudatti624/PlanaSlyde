@@ -1,4 +1,4 @@
-import { contrastRatio } from "./checks";
+import { contrastRatio } from "./color";
 import { createText } from "./factory";
 import type { Paint, TextNode, TextStyle } from "./model";
 

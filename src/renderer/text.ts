@@ -46,6 +46,16 @@ function measureWith(style: TextStyle): (text: string) => number {
   return (s) => (s ? ctx.measureText(s).width - style.letterSpacing : 0);
 }
 
+/** For texts of a single line. */
+export function textWidth(style: TextStyle): (text: string) => number {
+  const known = new Map<string, number>();
+  return (text) => {
+    let width = known.get(text);
+    if (width === undefined) known.set(text, (width = measureWith(style)(text)));
+    return width;
+  };
+}
+
 interface Line { text: string; marker: string | null }
 interface Layout { lines: Line[]; indent: number; height: number }
 

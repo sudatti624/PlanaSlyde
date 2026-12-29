@@ -5,7 +5,7 @@ ZIP コンテナに JSON と素材を収めます。版は 2 つあります。
 | 版 | 場所 | 現在 | 上げるとき |
 | --- | --- | --- | --- |
 | `containerVersion` | `manifest.json` | 1 | ZIP の構成や manifest を変えたとき |
-| `schemaVersion` | `document.json` | 8 | 文書の構造を変えたとき |
+| `schemaVersion` | `document.json` | 9 | 文書の構造を変えたとき |
 
 ## 構成
 
@@ -59,6 +59,7 @@ JSON の構造は `src/engine/model.ts` の zod スキーマが定義です。Ty
 | 6 | オブジェクトに影(`shadow`)、テキストの `style` に背景(`background`)と縁取り(`outline`)を追加。どれも `null` で「なし」 |
 | 7 | テキストの `style` に斜体(`italic`)、下線(`underline`)、箇条書き(`list`: `none` / `bullet` / `number`)を追加。行頭の印は `text` に含まない |
 | 8 | オブジェクトに表(`type: "table"`)を追加。列の幅、行の高さ、行ごとのセル、見出し、しま模様、罫線を持つ。結合したセルは左上が `rowSpan` と `colSpan` を持ち、隠れたセルも残る |
+| 9 | オブジェクトにグラフ(`type: "chart"`)を追加。種類、項目、系列(項目と同じ数の値。`null` は空き)、色、凡例、目盛りの範囲を持つ |
 
 ## クラッシュ復旧
 

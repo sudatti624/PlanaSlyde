@@ -1,5 +1,6 @@
 import { Eye, EyeOff, Image, Lock, LockOpen, Type, ChevronDown, ChevronRight, Table } from "lucide-react";
 import { useState } from "react";
+import { CHART_ICONS } from "../editor/ChartTools";
 import { moveLayer, updateNodes } from "@/editor/actions";
 import { editorStore, select } from "@/editor/editorStore";
 import type { SceneNode } from "@/engine/model";
@@ -14,6 +15,10 @@ function NodeIcon({ node }: { node: SceneNode }) {
   if (node.type === "text") return <Type aria-hidden className={style} />;
   if (node.type === "image") return <Image aria-hidden className={style} />;
   if (node.type === "table") return <Table aria-hidden className={style} />;
+  if (node.type === "chart") {
+    const { icon: Kind } = CHART_ICONS[node.kind];
+    return <Kind aria-hidden className={style} />;
+  }
   const { icon: Icon } = SHAPE_TOOLS[node.shape];
   return <Icon aria-hidden className={style} />;
 }

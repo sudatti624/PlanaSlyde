@@ -1,4 +1,5 @@
 import * as actions from "./actions";
+import { openChartData } from "./chartActions";
 import { removeAnimation } from "./animationActions";
 import { animationPreview, stopAnimationPreview } from "./animationPreview";
 import { handleCopy, handlePaste } from "./clipboard";
@@ -79,6 +80,10 @@ function plain(key: string, e: KeyboardEvent, canvas: CanvasCommands): boolean {
       if (flow || (e.target instanceof HTMLElement && e.target.closest("button, a, summary, [role=button]"))) return false;
       const [node, ...others] = selectedNodes();
       if (node?.type === "table" && others.length === 0) return editSelectedCell();
+      if (node?.type === "chart" && others.length === 0 && !node.locked) {
+        openChartData(node.id);
+        return true;
+      }
       if (node?.type !== "text" || node.locked || others.length > 0) return false;
       actions.startTextEditing(node);
       return true;

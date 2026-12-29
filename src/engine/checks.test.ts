@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { checkSlide, contrastRatio } from "./checks";
+import { checkSlide } from "./checks";
+import { contrastRatio } from "./color";
 import { addNodes, updateSlide } from "./commands";
 import { createDocument, createShape, createText, solid } from "./factory";
 import type { SceneNode } from "./model";

@@ -44,7 +44,7 @@ export function TableMenu({ table }: { table: TableNode }) {
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
-        <Button className="gap-1 px-2" aria-label={t("tableMenu")} title={t("tableMenu")}><Table aria-hidden /><ChevronDown className="!size-3.5 text-ink-soft max-[1100px]:hidden" aria-hidden /></Button>
+        <Button className="gap-1 px-2" aria-label={t("tableMenu")} title={t("tableMenu")}><Table aria-hidden /><ChevronDown className="!size-3.5 text-ink-soft max-[1140px]:hidden" aria-hidden /></Button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content align="start" sideOffset={6} className={menuContent} onCloseAutoFocus={(e) => e.preventDefault()}><TableItems table={table} menu="dropdown" /></DropdownMenu.Content>

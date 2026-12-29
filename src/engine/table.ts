@@ -3,6 +3,7 @@
  * content is empty. Row heights are stored as measured, so that everything except
  * `fitTable` works without measuring text.
  */
+import { chartTextStyle, chartWords } from "./chart";
 import { createId } from "./id";
 import { toLocal, type Point, type Rect } from "./geometry";
 import { LIMITS, type CellStyle, type SceneNode, type TableCell, type TableNode, type TextNode, type TextStyle } from "./model";
@@ -158,9 +159,9 @@ export function cellText(t: TableNode, at: CellAddress): TextNode {
   };
 }
 
-/** Everything that needs a font: texts, and the cells of tables. */
+/** Everything that needs a font: texts, the cells of tables, and charts. */
 export const textsOf = (nodes: Iterable<SceneNode>): Pick<TextNode, "text" | "style">[] =>
-  [...nodes].flatMap((n) => (n.type === "text" ? [n] : n.type === "table" ? visibleCells(n).filter((a) => cellOf(n, a).text !== "").map((a) => ({ text: cellOf(n, a).text, style: cellStyle(n, a) })) : []));
+  [...nodes].flatMap((n) => (n.type === "text" ? [n] : n.type === "chart" ? [{ text: chartWords(n), style: chartTextStyle(n.style) }] : n.type === "table" ? visibleCells(n).filter((a) => cellOf(n, a).text !== "").map((a) => ({ text: cellOf(n, a).text, style: cellStyle(n, a) })) : []));
 
 export interface Segment { x1: number; y1: number; x2: number; y2: number }
 /** The lines between the cells and around them. None inside of merged cells. */

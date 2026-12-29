@@ -1,8 +1,9 @@
 import { Container, Graphics, Rectangle, Sprite, Text, Texture, type FillGradient } from "pixi.js";
 import { toRadians } from "@/engine/geometry";
 import { REST, type Pose } from "@/engine/animation";
-import type { ImageNode, SceneNode, Shadow, ShapeNode, TableNode, TextNode } from "@/engine/model";
+import type { ChartNode, ImageNode, SceneNode, Shadow, ShapeNode, TableNode, TextNode } from "@/engine/model";
 import { applyFill, roundedRect, shapePath } from "./paint";
+import { paintChart } from "./chart";
 import { CanvasPath, castShadow, softEdge } from "./shadow";
 import { borderAreas, cellAreas, fontFamilies, layoutText, measureLines, paintCells, paintLetters, textBackdrop, underlines } from "./text";
 import type { TextureStore } from "./TextureStore";
@@ -24,7 +25,7 @@ export class NodeView {
 
   update(node: SceneNode, resolution: number, force = false): void {
     const previous = this.node;
-    const rescaled = (node.type === "text" || node.type === "table") && resolution !== this.resolution;
+    const rescaled = (node.type === "text" || node.type === "table" || node.type === "chart") && resolution !== this.resolution;
     if (node === previous && !rescaled && !force) return;
     this.node = node;
     this.resolution = resolution;
@@ -42,6 +43,7 @@ export class NodeView {
     if (node.type === "shape") this.drawShape(node);
     else if (node.type === "text") this.drawText(node);
     else if (node.type === "table") this.drawTable(node);
+    else if (node.type === "chart") this.drawChart(node);
     else this.drawImage(node);
   }
 
@@ -216,15 +218,28 @@ export class NodeView {
     }
     if (node.cells.every((line) => line.every((c) => c.text === ""))) return;
     // One picture for all cells. A texture for each of them would cost far more.
-    const scale = Math.min(this.resolution, MAX_TEXT_TEXTURE / Math.max(node.width, node.height, 1));
-    const canvas = Object.assign(document.createElement("canvas"), { width: Math.max(1, Math.ceil(node.width * scale)), height: Math.max(1, Math.ceil(node.height * scale)) });
+    this.addPicture(node, 0, (ctx) => paintCells(ctx, node, true));
+  }
+
+  private drawChart(node: ChartNode): void {
+    this.drawShadow(node, (ctx) => paintChart(ctx, node, false));
+    this.addPicture(node, bleed(node), (ctx) => paintChart(ctx, node, true));
+  }
+
+  /** What `paint` draws in the coordinates of the object, with some room around it. */
+  private addPicture(node: SceneNode, margin: number, paint: (ctx: CanvasRenderingContext2D) => void): void {
+    const [w, h] = [node.width + margin * 2, node.height + margin * 2];
+    const scale = Math.min(this.resolution, MAX_TEXT_TEXTURE / Math.max(w, h, 1));
+    const canvas = Object.assign(document.createElement("canvas"), { width: Math.max(1, Math.ceil(w * scale)), height: Math.max(1, Math.ceil(h * scale)) });
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     ctx.scale(scale, scale);
-    paintCells(ctx, node, true);
+    ctx.translate(margin, margin);
+    paint(ctx);
     this.letters = Texture.from(canvas, true);
     const sprite = new Sprite(this.letters);
     sprite.setSize(canvas.width / scale, canvas.height / scale);
+    sprite.position.set(-margin, -margin);
     this.container.addChild(sprite);
   }
 
@@ -289,6 +304,7 @@ function bleed(node: SceneNode): number {
   if (node.type === "image") return 0;
   if (node.type === "shape") return node.stroke?.width ?? 0;
   if (node.type === "table") return (node.border?.width ?? 0) / 2;
+  if (node.type === "chart") return node.style.fontSize * 0.5;
   const { fontSize, background, outline } = node.style;
   return Math.max(fontSize * 0.25, background?.padding ?? 0, outline?.width ?? 0);
 }
@@ -309,6 +325,9 @@ function sameContent(a: SceneNode, b: SceneNode): boolean {
   if (a.type === "table" && b.type === "table")
     return a.columns === b.columns && a.rows === b.rows && a.cells === b.cells && a.style === b.style && a.padding === b.padding
       && a.valign === b.valign && a.fill === b.fill && a.stripe === b.stripe && a.border === b.border && a.header === b.header;
+  if (a.type === "chart" && b.type === "chart")
+    return a.kind === b.kind && a.categories === b.categories && a.series === b.series && a.colors === b.colors && a.stacked === b.stacked && a.legend === b.legend
+      && a.labels === b.labels && a.axis === b.axis && a.min === b.min && a.max === b.max && a.style === b.style;
   if (a.type === "image" && b.type === "image")
     return a.assetId === b.assetId && a.fit === b.fit && a.cornerRadii === b.cornerRadii;
   return false;

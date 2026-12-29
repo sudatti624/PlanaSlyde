@@ -20,6 +20,7 @@ import { animationPreview, stopAnimationPreview } from "./animationPreview";
 import { t, updateSettings } from "./settings";
 import { addSlideToFlow } from "./flowActions";
 import { beginFlowGesture, flowHitAt } from "./flowGestures";
+import { openChartData } from "./chartActions";
 import { cellsGesture, createGesture, dividerGesture, marqueeGesture, moveGesture, resizeGesture, rotateGesture, type Feedback, type Gesture, type PointerInput } from "./gestures";
 
 const DRAG_THRESHOLD = 3;
@@ -443,6 +444,9 @@ export class CanvasController {
       } else if (hit.type === "table") {
         if (hit.groups.length > 0) select([hit.id], hit.groups);
         startCellEditing(hit.id, cellAt(hit, this.worldAt(e.clientX, e.clientY)));
+      } else if (hit.type === "chart") {
+        select([hit.id], hit.groups);
+        openChartData(hit.id);
       } else if (hit.groups.length > 0) {
         const inner = pickUnit(slide.nodes, hit, hit.groups.slice(0, Math.min(hit.groups.length, editorStore.getState().scope.length + 1)));
         const { selection } = editorStore.getState();

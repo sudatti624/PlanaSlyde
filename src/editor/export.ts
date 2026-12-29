@@ -3,6 +3,7 @@ import type { PlanaDocument, Slide, TextNode } from "@/engine/model";
 import { centerOf, rotatePoint, type Frame } from "@/engine/geometry";
 import { PdfWriter, type TextRun } from "@/engine/pdf";
 import { platform } from "@/platform";
+import { placeChartTexts } from "@/renderer/chart";
 import { measureLines, placeCells } from "@/renderer/text";
 import { currentDocument, documentStore } from "./documentStore";
 import { editorStore } from "./editorStore";
@@ -25,6 +26,7 @@ const decode = (dataUrl: string) => Uint8Array.from(atob(dataUrl.slice(dataUrl.i
 function textRuns(slide: Slide): TextRun[] {
   return slide.nodes.filter((n) => n.visible).flatMap((n) => {
     if (n.type === "text") return runsOf(n, 0, 0, n);
+    if (n.type === "chart") return placeChartTexts(n).flatMap((text) => runsOf(text, n.x, n.y, n));
     return n.type === "table" ? placeCells(n).flatMap((cell) => runsOf(cell, n.x, n.y, n)) : [];
   });
 }

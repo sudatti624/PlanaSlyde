@@ -2,6 +2,7 @@
  * Maps a document to the files of a .plana container and back. The container
  * itself (ZIP, manifest, checksums, atomic writes) is handled by the Rust backend.
  */
+import { isValidChart } from "./chart";
 import { usedAssetIds } from "./commands";
 import { migrate, type RawDocument } from "./migrations";
 import { ownersOf } from "./table";
@@ -84,6 +85,7 @@ export function deserializeDocument(files: Files): { doc: PlanaDocument; assets:
     for (const n of slide.nodes)
       if (n.type === "table" && (n.cells.length !== n.rows.length || n.cells.some((line) => line.length !== n.columns.length) || n.rows.length * n.columns.length > LIMITS.tableCells || !ownersOf(n.cells)))
         throw new DocumentFormatError(`Invalid table: ${path}`);
+    if (slide.nodes.some((n) => n.type === "chart" && !isValidChart(n))) throw new DocumentFormatError(`Invalid chart: ${path}`);
     const nodeIds = new Set(slide.nodes.map((n) => n.id));
     if (slide.animations.some((a) => !nodeIds.has(a.nodeId)) || new Set(slide.animations.map((a) => a.id)).size !== slide.animations.length)
       throw new DocumentFormatError(`Invalid animations: ${path}`);

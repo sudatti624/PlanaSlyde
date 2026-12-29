@@ -1,10 +1,14 @@
 import { AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Bold, Italic, List, ListOrdered, Minus, Underline } from "lucide-react";
+import { useState } from "react";
 import { isBold, styleText as setText, toggleText, updateBackground, updatePattern, updateSelection } from "@/editor/actions";
 import { textStyleOf } from "@/editor/editorStore";
 import { changeSelectedCells, changeTable } from "@/editor/tableActions";
 import { cellOf } from "@/engine/table";
-import { PATTERN_TYPES, VALIGNS, type TableNode, type CornerRadii, type ImageNode, type ListType, type Paint, type SceneNode, type ShapeNode, type Slide, type SlidePattern, type TextStyle } from "@/engine/model";
+import { changeChart, openChartData } from "@/editor/chartActions";
+import { isRound, parseNumber } from "@/engine/chart";
+import { CHART_KINDS, LEGEND_PLACES, PATTERN_TYPES, VALIGNS, type ChartNode, type TableNode, type CornerRadii, type ImageNode, type ListType, type Paint, type SceneNode, type ShapeNode, type Slide, type SlidePattern, type TextStyle } from "@/engine/model";
 import type { MessageKey } from "@/i18n/messages";
+import { CHART_ICONS, setChartKind } from "../editor/ChartTools";
 import { useCells } from "../editor/TableTools";
 import { useEditor, useSelectedNodes, useSlide, useT } from "../hooks";
 import { Button } from "../primitives/Button";
@@ -81,7 +85,61 @@ function TableSections({ node }: { node: TableNode }) {
   );
 }
 
-function TextSection({ style, presets }: { style: TextStyle; presets: boolean }) {
+const LEGENDS = { none: "none", top: "legendTop", right: "legendRight", bottom: "legendBottom" } as const;
+
+/** An end of the axis. Left empty, it follows the values. */
+function AxisEnd({ label, value, onChange }: { label: string; value: number | null; onChange: (value: number | null) => void }) {
+  const t = useT();
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <label className="grid gap-1 text-xs text-ink-soft">
+      {label}
+      <input aria-label={label} inputMode="decimal" placeholder={t("automatic")} value={draft ?? value ?? ""} onChange={(e) => setDraft(e.target.value)}
+        onBlur={(e) => { if (draft !== null) onChange(parseNumber(e.target.value)); setDraft(null); }}
+        onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur(); }}
+        className="h-8 w-full min-w-0 rounded-[9px] bg-field px-2.5 text-sm text-ink tabular-nums outline-none transition-colors select-text hover:bg-hover focus:ring-2 focus:ring-selection" />
+    </label>
+  );
+}
+
+function ChartSections({ node }: { node: ChartNode }) {
+  const t = useT();
+  const round = isRound(node.kind);
+  const set = (change: Partial<ChartNode>) => changeChart((n) => ({ ...n, ...change }));
+  const toggle = (label: MessageKey, active: boolean, onClick: () => void) => (
+    <Button variant="soft" className="px-2 data-[active=true]:bg-active data-[active=true]:text-accent-ink" aria-pressed={active} data-active={active} onClick={onClick}>{t(label)}</Button>
+  );
+  return (
+    <Section title={t("chart")}>
+      <div role="group" aria-label={t("chartKind")} className="grid grid-cols-3 gap-1.5">
+        {CHART_KINDS.map((kind) => {
+          const { icon: Icon, label } = CHART_ICONS[kind];
+          return <Button key={kind} variant="soft" className="h-14 flex-col gap-1 px-1 text-xs data-[active=true]:bg-active data-[active=true]:text-accent-ink" aria-pressed={kind === node.kind} data-active={kind === node.kind} onClick={() => setChartKind(kind)}><Icon aria-hidden />{t(label)}</Button>;
+        })}
+      </div>
+      <Button variant="soft" onClick={() => openChartData(node.id)}>{t("chartEditData")}</Button>
+      {round && node.series.length > 1 && <p className="text-xs leading-relaxed text-ink-soft">{t("chartFirstSeries")}</p>}
+      <div className="grid grid-cols-2 gap-1.5">
+        {toggle("chartLabels", node.labels, () => set({ labels: !node.labels }))}
+        {!round && toggle("chartAxis", node.axis, () => set({ axis: !node.axis }))}
+        {!round && node.kind !== "line" && toggle("chartStacked", node.stacked, () => set({ stacked: !node.stacked }))}
+      </div>
+      <Row label={t("legend")}>
+        <Segmented label={t("legend")} value={node.legend} onChange={(legend) => set({ legend })} options={LEGEND_PLACES.map((value) => ({ value, label: t(LEGENDS[value]) }))} />
+      </Row>
+      {!round && (
+        <Advanced>
+          <div className="grid grid-cols-2 gap-1.5">
+            <AxisEnd label={t("axisMin")} value={node.min} onChange={(min) => set({ min })} />
+            <AxisEnd label={t("axisMax")} value={node.max} onChange={(max) => set({ max })} />
+          </div>
+        </Advanced>
+      )}
+    </Section>
+  );
+}
+
+function TextSection({ style, presets, flowing }: { style: TextStyle; presets: boolean; flowing: boolean }) {
   const t = useT();
   return (
     <Section title={t("text")}>
@@ -104,7 +162,7 @@ function TextSection({ style, presets }: { style: TextStyle; presets: boolean })
           return <Button key={id} variant="soft" className="px-2 data-[active=true]:bg-active data-[active=true]:text-accent-ink" aria-label={t(label)} title={t(label)} aria-pressed={active} data-active={active} onClick={() => toggleText(id)}><Icon aria-hidden /></Button>;
         })}
       </div>
-      <Row label={t("list")}>
+      {flowing && <Row label={t("list")}>
         <Segmented<ListType>
           label={t("list")}
           value={style.list}
@@ -115,12 +173,12 @@ function TextSection({ style, presets }: { style: TextStyle; presets: boolean })
             { value: "number", label: <ListOrdered aria-hidden />, title: t("listNumber") },
           ]}
         />
-      </Row>
+      </Row>}
       <Advanced>
         <SliderRow label={t("fontWeight")} value={style.fontWeight} min={100} max={900} step={100} onChange={(v) => setText({ fontWeight: Math.min(900, Math.round(v)) }, "weight")} />
         <ColorRow label={t("color")} value={style.color} onChange={(color) => setText({ color }, "color")} />
-        <SliderRow label={t("lineHeight")} value={style.lineHeight} min={0.8} max={3} step={0.05} onChange={(v) => setText({ lineHeight: Math.min(5, v) }, "line")} />
-        <SliderRow label={t("letterSpacing")} value={style.letterSpacing} min={-20} max={60} step={0.5} onChange={(v) => setText({ letterSpacing: Math.min(500, v) }, "letter")} />
+        {flowing && <SliderRow label={t("lineHeight")} value={style.lineHeight} min={0.8} max={3} step={0.05} onChange={(v) => setText({ lineHeight: Math.min(5, v) }, "line")} />}
+        {flowing && <SliderRow label={t("letterSpacing")} value={style.letterSpacing} min={-20} max={60} step={0.5} onChange={(v) => setText({ letterSpacing: Math.min(500, v) }, "letter")} />}
       </Advanced>
     </Section>
   );
@@ -223,7 +281,8 @@ export function DesignPanel() {
   }
   const text = nodes.find(isType("text"));
   const table = nodes.find(isType("table"));
-  const styled = text ?? table;
+  const chart = nodes.find(isType("chart"));
+  const styled = text ?? table ?? chart;
   const style = styled ? textStyleOf(styled, { cells, selection }) : null;
   const shape = nodes.find(isType("shape"));
   const image = nodes.find(isType("image"));
@@ -231,7 +290,8 @@ export function DesignPanel() {
     <>
       {nodes.length > 1 && <p className="px-4 pb-2 text-ink-soft">{t("selectedCount", { n: nodes.length })}</p>}
       {table && nodes.length === 1 && <TableSections node={table} />}
-      {style && <TextSection style={style} presets={text !== undefined} />}
+      {chart && nodes.length === 1 && <ChartSections node={chart} />}
+      {style && <TextSection style={style} presets={text !== undefined} flowing={text !== undefined || table !== undefined} />}
       {text && <Section title={t("textBackground")}><TextBackgroundEditor node={text} /></Section>}
       {shape && <ShapeSections node={shape} />}
       {image && (

@@ -131,6 +131,18 @@ test("lets an AI application build, check, preview and undo", async () => {
     const sheet = await call("get_slide_preview", { slideId: summary, width: 1280, format: "png" });
     writeFileSync("test-results/mcp-table.png", Buffer.from(sheet.content.find((c) => c.type === "image")?.data ?? "", "base64"));
 
+    // Charts.
+    const { ids: [chartId] } = await ok("add_objects", { slideId: summary, objects: [
+      { type: "chart", kind: "column", x: 200, y: 640, width: 1200, height: 400, categories: ["春", "夏"], series: [{ name: "今年", values: [3, 5] }, { name: "昨年", values: [2, null] }] },
+    ] });
+    await ok("update_objects", { slideId: summary, objects: [{ id: chartId, kind: "bar", labels: true, style: { fontSize: 24 } }] });
+    const { objects: drawn } = (await ok("get_slide", { slideId: summary })) as unknown as { objects: { id: string }[] };
+    expect(drawn.find((o) => o.id === chartId)).toMatchObject({ kind: "bar", labels: true, legend: "top", style: { fontSize: 24, fontFamily: "sans" } });
+    expect((await call("update_objects", { slideId: summary, objects: [{ id: chartId, categories: ["春"] }] })).content[0]?.text).toContain("Every series needs 1 values");
+    expect((await call("update_objects", { slideId: summary, objects: [{ id: tableId, kind: "bar" }] })).content[0]?.text).toContain("does not apply");
+    const graph = await call("get_slide_preview", { slideId: summary, width: 1280, format: "png" });
+    writeFileSync("test-results/mcp-chart.png", Buffer.from(graph.content.find((c) => c.type === "image")?.data ?? "", "base64"));
+
     // Mistakes are explained and change nothing.
     const stale = await call("update_slide", { slideId: intro, name: "x", ifRevision: added.revision });
     expect(stale).toMatchObject({ isError: true });

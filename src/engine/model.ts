@@ -7,7 +7,7 @@ import { z } from "zod";
 // The JIT mode of zod relies on `new Function`, which our CSP forbids.
 z.config({ jitless: true });
 
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 export const LIMITS = {
   slides: 2_000,
@@ -19,6 +19,10 @@ export const LIMITS = {
   tableColumns: 50,
   tableCells: 2_000,
   cellText: 10_000,
+  chartSeries: 12,
+  chartCategories: 200,
+  chartName: 200,
+  chartValue: 1e15,
   coordinate: 1_000_000,
   slideSize: { min: 64, max: 8192 },
 } as const;
@@ -154,7 +158,37 @@ const tableNode = z.object({
   header: tableHeaderSchema,
 });
 
-const sceneNode = z.discriminatedUnion("type", [textNode, shapeNode, imageNode, tableNode]);
+export const CHART_KINDS = ["column", "bar", "line", "area", "pie", "donut"] as const;
+export const LEGEND_PLACES = ["none", "top", "right", "bottom"] as const;
+export const chartStyleSchema = textStyleSchema.pick({ fontFamily: true, fontSize: true, fontWeight: true, italic: true, underline: true, color: true });
+export const chartSeriesSchema = z.object({
+  name: z.string().max(LIMITS.chartName),
+  /** One for each category. Null leaves a gap. */
+  values: z.array(z.number().min(-LIMITS.chartValue).max(LIMITS.chartValue).nullable()).max(LIMITS.chartCategories),
+});
+
+const chartNode = z.object({
+  ...nodeBase,
+  type: z.literal("chart"),
+  kind: z.enum(CHART_KINDS),
+  categories: z.array(z.string().max(LIMITS.chartName)).min(1).max(LIMITS.chartCategories),
+  /** Pies show the first one. */
+  series: z.array(chartSeriesSchema).min(1).max(LIMITS.chartSeries),
+  /** Of the series, or of the categories for pies. */
+  colors: z.array(color).max(LIMITS.chartCategories),
+  stacked: z.boolean(),
+  legend: z.enum(LEGEND_PLACES),
+  /** Writes the values next to the marks. */
+  labels: z.boolean(),
+  /** The numbers and lines behind the marks. */
+  axis: z.boolean(),
+  /** Ends of the axis. Null: from the values. */
+  min: z.number().min(-LIMITS.chartValue).max(LIMITS.chartValue).nullable(),
+  max: z.number().min(-LIMITS.chartValue).max(LIMITS.chartValue).nullable(),
+  style: chartStyleSchema,
+});
+
+const sceneNode = z.discriminatedUnion("type", [textNode, shapeNode, imageNode, tableNode, chartNode]);
 
 const curveValue = z.number().min(-3).max(4);
 /** Control points of a cubic Bezier curve. */
@@ -295,6 +329,9 @@ export type ImageNode = z.infer<typeof imageNode>;
 export type TableNode = z.infer<typeof tableNode>;
 export type TableCell = z.infer<typeof tableCellSchema>;
 export type CellStyle = z.infer<typeof cellStyleSchema>;
+export type ChartNode = z.infer<typeof chartNode>;
+export type ChartKind = ChartNode["kind"];
+export type ChartStyle = z.infer<typeof chartStyleSchema>;
 export type SceneNode = z.infer<typeof sceneNode>;
 export type SlidePattern = z.infer<typeof patternSchema>;
 export type Slide = z.infer<typeof slideSchema>;

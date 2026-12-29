@@ -1,4 +1,5 @@
 /** User actions. Everything the UI, the shortcuts and the canvas trigger goes through here. */
+import { styleChart } from "@/engine/chart";
 import * as commands from "@/engine/commands";
 import { createImage, createSlide } from "@/engine/factory";
 import { layoutNodes, type SlideLayout } from "@/engine/layouts";
@@ -54,6 +55,7 @@ export function styleText(style: Partial<TextStyle>, mergeKey: string | null = n
   const change = (n: SceneNode): SceneNode => {
     if (n.locked) return n;
     if (n.type === "text") return { ...n, style: { ...n.style, ...style } };
+    if (n.type === "chart") return styleChart(n, style);
     if (n.type !== "table") return n;
     return styleCells(n, editing?.cell ? cellRange(n, editing.cell) : cellsIn(n, editorStore.getState()), style);
   };
