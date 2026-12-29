@@ -55,3 +55,22 @@ test("keeps earlier versions of a saved file and opens them", async () => {
     await app.close();
   }
 });
+
+test("offers updates, but does not look for them on its own", async () => {
+  const file = join(folder, "updates.plana");
+  writeFileSync(file, createPlanaFile({ slides: 1, nodesPerSlide: 1 }));
+  const app = await launch(file, 9372);
+  try {
+    const { page } = app;
+    await page.getByRole("button", { name: "設定", exact: true }).click();
+    await page.getByRole("button", { name: "PlanaSlyde について" }).click();
+    const about = page.getByRole("dialog", { name: "PlanaSlyde について" });
+    await expect(about.getByRole("button", { name: "更新を確認" })).toBeEnabled();
+    await expect(about.getByRole("status")).toHaveText("更新");
+    await expect(about.getByRole("switch", { name: "起動時に確認する" })).not.toBeChecked();
+    await page.screenshot({ path: "test-results/updates.png" });
+    expect(app.errors).toEqual([]);
+  } finally {
+    await app.close();
+  }
+});
