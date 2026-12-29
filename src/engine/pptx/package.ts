@@ -2,6 +2,9 @@
 import type { Files } from "../serialize";
 import { parseXml, type XmlNode } from "./xml";
 
+/** What PowerPoint calls the ways to go. */
+export const JUMPS = { next: "nextslide", previous: "previousslide", first: "firstslide", last: "lastslide", end: "endshow" } as const;
+
 export class OfficeFormatError extends Error {
   override name = "OfficeFormatError";
 }

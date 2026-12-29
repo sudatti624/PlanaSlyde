@@ -23,10 +23,10 @@ export function StatusBar({ controller }: { controller: CanvasController | null 
         </Button>
       )}
       <div className="ml-auto flex shrink-0 items-center">
-        <IconButton side="top" size="small" icon={Minus} label={t("zoomOut")} shortcut="Ctrl+-" onClick={() => controller?.zoomBy(0.8)} />
+        <IconButton side="top" size="small" icon={Minus} label={t("zoomOut")} command="zoomOut" onClick={() => controller?.zoomBy(0.8)} />
         <span className="w-11 text-center text-xs tabular-nums">{zoom}%</span>
-        <IconButton side="top" size="small" icon={Plus} label={t("zoomIn")} shortcut="Ctrl++" onClick={() => controller?.zoomBy(1.25)} />
-        <IconButton side="top" size="small" icon={Maximize} label={t("zoomFit")} shortcut="Ctrl+0" onClick={() => controller?.fit()} />
+        <IconButton side="top" size="small" icon={Plus} label={t("zoomIn")} command="zoomIn" onClick={() => controller?.zoomBy(1.25)} />
+        <IconButton side="top" size="small" icon={Maximize} label={t("zoomFit")} command="zoomFit" onClick={() => controller?.fit()} />
       </div>
     </div>
   );

@@ -2,6 +2,9 @@ import { Tooltip } from "radix-ui";
 import { useEffect, useState } from "react";
 import { hasUnsavedChanges } from "@/editor/documentStore";
 import { platform } from "@/platform";
+import { editorStore } from "@/editor/editorStore";
+import { CommandPalette } from "./CommandPalette";
+import { VersionsDialog } from "./VersionsDialog";
 import { EditorScreen } from "./editor/EditorScreen";
 import { ExportDialog } from "./ExportDialog";
 import { HomeScreen } from "./home/HomeScreen";
@@ -41,18 +44,21 @@ function useWindowTitle() {
   useEffect(() => platform.setTitle(title === undefined ? "PlanaSlyde" : `${unsaved ? "● " : ""}${title} — PlanaSlyde`), [title, unsaved, t]);
 }
 
+const openSettings = () => editorStore.setState({ settingsOpen: "main" });
+
 export function App() {
   const screen = useEditor((s) => s.screen);
   const dark = useAppearance();
-  const [settingsOpen, setSettingsOpen] = useState(false);
   useWindowTitle();
   return (
     <Tooltip.Provider delayDuration={450}>
       <div className="mesh h-full">
-        {screen === "home" ? <div className="dots h-full"><HomeScreen onOpenSettings={() => setSettingsOpen(true)} /></div> : <EditorScreen dark={dark} onOpenSettings={() => setSettingsOpen(true)} />}
+        {screen === "home" ? <div className="dots h-full"><HomeScreen onOpenSettings={openSettings} /></div> : <EditorScreen dark={dark} onOpenSettings={openSettings} />}
       </div>
       <Presentation />
-      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+      <SettingsDialog />
+      {screen === "editor" && <CommandPalette />}
+      <VersionsDialog />
       <ExportDialog />
       <UnsavedDialog />
       <RecoveryDialog />

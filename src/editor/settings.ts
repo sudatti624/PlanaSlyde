@@ -23,6 +23,8 @@ export interface Settings {
   timelineOpen: boolean;
   /** The user's own. They are kept with the app, not with the presentation. */
   motionPresets: MotionPreset[];
+  /** Only what differs from the usual keys. Null: no key. */
+  shortcuts: Record<string, string | null>;
   /** Shares its place with the timeline, which goes first. */
   notesOpen: boolean;
   /** Opens the window for the presenter with every presentation. */
@@ -53,6 +55,7 @@ export const settingsStore = createStore<Settings>()(
       rightTab: "format",
       timelineOpen: false,
       motionPresets: [],
+      shortcuts: {},
       notesOpen: false,
       presenterView: false,
       liveTransparent: false,

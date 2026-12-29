@@ -202,12 +202,14 @@ function Stage({ presenting, doc }: { presenting: PresentingState; doc: PlanaDoc
       onPointerMove={(e) => {
         if (e.movementX === 0 && e.movementY === 0) return;
         wake();
-        e.currentTarget.style.cursor = player.current?.mediaAt(e.clientX, e.clientY) ? "pointer" : "";
+        e.currentTarget.style.cursor = !edgeId && player.current?.targetAt(e.clientX, e.clientY) ? "pointer" : "";
       }}
       onClick={(e) => {
-        const media = player.current?.mediaAt(e.clientX, e.clientY);
-        if (media) player.current?.toggleMedia(media);
-        else next();
+        const target = edgeId ? null : player.current?.targetAt(e.clientX, e.clientY);
+        if (!target) next();
+        else if ("media" in target) player.current?.toggleMedia(target.media);
+        else if (target.action.type === "url") platform.openUrl(target.action.url).catch(() => notify("errLink", "errLinkDetail"));
+        else if (!player.current?.act(target.action)) exit();
       }}
       onContextMenu={(e) => {
         e.preventDefault();

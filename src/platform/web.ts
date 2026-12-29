@@ -95,6 +95,11 @@ export const webPlatform: Platform = {
   findRecovery: () => Promise.resolve(null),
   readRecovery: unavailable,
   discardRecovery: () => Promise.resolve(),
+  versions: { list: () => Promise.resolve([]), read: unavailable, keep: unavailable, clear: () => Promise.resolve() },
+  openUrl: (url) => {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return Promise.resolve();
+  },
   setTitle: (title) => {
     document.title = title;
   },

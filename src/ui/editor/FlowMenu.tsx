@@ -1,5 +1,6 @@
 import { Copy, Flag, LayoutGrid, Maximize, Pencil, Play, Plus, Route, Trash2 } from "lucide-react";
 import { ContextMenu } from "radix-ui";
+import { keyOf } from "@/editor/commands";
 import { duplicateSlide } from "@/editor/actions";
 import type { CanvasController } from "@/editor/CanvasController";
 import { present, setView } from "@/editor/editorStore";
@@ -29,7 +30,7 @@ export function FlowMenu({ controller }: { controller: CanvasController | null }
             {selected.length === 1 && (
               <>
                 <ContextMenu.Item className={menuItem} onSelect={() => setView("slide")}><Pencil aria-hidden />{t("editSlide")}</ContextMenu.Item>
-                <ContextMenu.Item className={menuItem} onSelect={() => present(slideId)}><Play aria-hidden />{t("presentFromHere")}<span className={menuShortcut}>Shift+F5</span></ContextMenu.Item>
+                <ContextMenu.Item className={menuItem} onSelect={() => present(slideId)}><Play aria-hidden />{t("presentFromHere")}<span className={menuShortcut}>{keyOf("presentHere")}</span></ContextMenu.Item>
                 <ContextMenu.Item className={menuItem} onSelect={() => setStartSlide(slideId)}><Flag aria-hidden />{t("makeStart")}</ContextMenu.Item>
                 <ContextMenu.Item className={menuItem} onSelect={() => duplicateSlide(slideId)}><Copy aria-hidden />{t("duplicate")}</ContextMenu.Item>
                 <ContextMenu.Separator className={menuSeparator} />
@@ -41,7 +42,7 @@ export function FlowMenu({ controller }: { controller: CanvasController | null }
           <>
             <ContextMenu.Item className={menuItem} onSelect={() => controller?.addSlideAtMenu()}><Plus aria-hidden />{t("addSlide")}</ContextMenu.Item>
             <ContextMenu.Item className={menuItem} onSelect={arrangeFlow}><LayoutGrid aria-hidden />{t("autoArrange")}</ContextMenu.Item>
-            <ContextMenu.Item className={menuItem} onSelect={() => controller?.fit()}><Maximize aria-hidden />{t("zoomFit")}<span className={menuShortcut}>Ctrl+0</span></ContextMenu.Item>
+            <ContextMenu.Item className={menuItem} onSelect={() => controller?.fit()}><Maximize aria-hidden />{t("zoomFit")}<span className={menuShortcut}>{keyOf("zoomFit")}</span></ContextMenu.Item>
           </>
         )}
       </ContextMenu.Content>

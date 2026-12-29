@@ -3,7 +3,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { z } from "zod";
 import { decodeFrame, encodeFrame } from "./frame";
-import { PlatformError, type LiveBridge, type LiveCommand, type LiveStatus, type McpBridge, type McpEvent, type McpStatus, type Platform, type PlatformErrorCode, type Presentation, type RecentProject, type RecoverySnapshot, type SourceFile } from "./types";
+import { PlatformError, type LiveBridge, type LiveCommand, type LiveStatus, type McpBridge, type McpEvent, type McpStatus, type Platform, type PlatformErrorCode, type Presentation, type ProjectVersion, type RecentProject, type RecoverySnapshot, type SourceFile } from "./types";
 
 async function call<T>(command: string, args?: InvokeArgs, options?: InvokeOptions): Promise<T> {
   try {
@@ -119,6 +119,13 @@ export const tauriPlatform: Platform = {
   findRecovery: () => call<RecoverySnapshot | null>("find_recovery"),
   readRecovery: async (id) => decodeFrame(await call<ArrayBuffer>("read_recovery", { id })),
   discardRecovery: (id) => call("discard_recovery", { id }),
+  versions: {
+    list: (path) => call<ProjectVersion[]>("list_versions", { path }),
+    read: async (path, id) => decodeFrame(await call<ArrayBuffer>("read_version", { path, id })),
+    keep: (path) => call("keep_version", { path }),
+    clear: (path) => call("clear_versions", { path }),
+  },
+  openUrl: (url) => call("open_url", { url }),
   setTitle: (title) => quietly(getCurrentWindow().setTitle(title)),
   setFullscreen: (on) => getCurrentWindow().setFullscreen(on),
   setTheme: (theme) => quietly(getCurrentWindow().setTheme(theme)),

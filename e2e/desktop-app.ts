@@ -1,4 +1,5 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -38,6 +39,9 @@ export async function launch(file: string, port: number): Promise<App> {
     async close() {
       await invoke(page, "clear_recovery", {}).catch(() => undefined);
       await crash();
+      // The versions of the test file, in a folder that is named like in versions.rs.
+      const versions = createHash("sha256").update(file.toLowerCase()).digest("hex").slice(0, 32);
+      rmSync(join(globalThis.process.env.APPDATA ?? "", "org.planaslyde.app", "versions", versions), { recursive: true, force: true });
       // It may have been writing one just then. The names end with the id of the process.
       const folder = join(globalThis.process.env.APPDATA ?? "", "org.planaslyde.app", "recovery");
       for (const name of existsSync(folder) ? readdirSync(folder) : []) if (name.includes(`-${process.pid}.`)) rmSync(join(folder, name), { recursive: true, force: true });

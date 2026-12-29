@@ -75,6 +75,14 @@ const STEPS: ((doc: RawDocument) => void)[] = [
       if (Array.isArray(slide.animations))
         slide.animations = slide.animations.map((a: unknown) => (isObject(a) ? { ...a, unit: "object", stagger: 0.15, color: "#8068F5" } : a));
   },
+  // 14: links and buttons.
+  ({ meta, slides }) => {
+    const add = (owner: unknown) => {
+      if (isObject(owner) && Array.isArray(owner.nodes)) owner.nodes = owner.nodes.map((n: unknown) => (isObject(n) ? { ...n, action: null } : n));
+    };
+    for (const slide of slides.values()) add(slide);
+    if (isObject(meta.components)) Object.values(meta.components).forEach(add);
+  },
 ];
 
 export function migrate(doc: RawDocument): RawDocument {

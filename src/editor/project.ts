@@ -7,7 +7,7 @@ import { LOSSES } from "@/engine/pptx/read";
 import { deserializeDocument, DocumentFormatError, mediaPaths, serializeDocument } from "@/engine/serialize";
 import { textsOf } from "@/engine/table";
 import type { MessageKey } from "@/i18n/messages";
-import { platform, PlatformError, type Presentation, type StoredProject } from "@/platform";
+import { platform, PlatformError, type Presentation, type ProjectVersion, type StoredProject } from "@/platform";
 import { loadFonts } from "@/renderer/text";
 import { finishTextEditing, fitText } from "./actions";
 import { assetBytes, registerAsset, registerMedia } from "./assets";
@@ -140,6 +140,34 @@ export async function saveProject(saveAs = false): Promise<boolean> {
   } finally {
     documentStore.setState({ saving: false });
   }
+}
+
+export async function listVersions(): Promise<readonly ProjectVersion[]> {
+  const { path } = documentStore.getState();
+  if (!path) return [];
+  return platform.versions.list(path).catch((e: unknown) => {
+    notify("versions", errorKey(e));
+    return [];
+  });
+}
+
+/** Opens it as a copy without a place, so that saving cannot replace the newer file by accident. */
+export async function openVersion(id: number): Promise<void> {
+  const { path } = documentStore.getState();
+  if (!path || !(await mayDiscard())) return;
+  if (await openFiles(() => platform.versions.read(path, id), null)) documentStore.setState({ saved: null });
+}
+
+/** Saves, and keeps that state as a version. */
+export async function keepVersion(): Promise<void> {
+  if (hasUnsavedChanges(documentStore.getState()) && !(await saveProject())) return;
+  const { path } = documentStore.getState();
+  if (path) await platform.versions.keep(path).catch((e: unknown) => notify("versions", errorKey(e)));
+}
+
+export async function clearVersions(): Promise<void> {
+  const { path } = documentStore.getState();
+  if (path) await platform.versions.clear(path).catch((e: unknown) => notify("versions", errorKey(e)));
 }
 
 /** Asks what to do with unsaved changes. Returns false to stay in the project. */

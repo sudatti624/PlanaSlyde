@@ -9,7 +9,7 @@ export const Modal = ({ open, onOpenChange, title, description, wide = false, ch
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-40 bg-[#20123f]/25 backdrop-blur-[2px]" />
       <Dialog.Content
-        className={cn("fixed top-1/2 left-1/2 z-40 max-w-[calc(100vw-32px)] -translate-1/2 rounded-[24px] border border-line bg-popover p-6 shadow-float outline-none", wide ? "w-[720px]" : "w-[440px]")}
+        className={cn("fixed top-1/2 left-1/2 z-40 max-w-[calc(100vw-32px)] -translate-1/2 rounded-[24px] border border-line bg-popover p-6 shadow-float backdrop-blur-xl outline-none", wide ? "w-[720px]" : "w-[440px]")}
         {...(!description && { "aria-describedby": undefined })}
       >
         <Dialog.Title className="text-lg font-semibold tracking-tight">{title}</Dialog.Title>

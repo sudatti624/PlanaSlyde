@@ -13,6 +13,7 @@ export const cueSchema = z.object({
   edgeId: z.string().nullable(),
   skips: z.number().int(),
   media: z.record(z.string(), z.object({ state: z.enum(["waiting", "playing", "paused", "ended"]), time })),
+  toggles: z.record(z.string(), z.boolean()).default({}),
   at: time,
 });
 

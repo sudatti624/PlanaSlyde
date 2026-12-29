@@ -5,13 +5,13 @@ import {
 } from "lucide-react";
 import { DropdownMenu, Popover } from "radix-ui";
 import { useRef } from "react";
+import { keyOf } from "@/editor/commands";
 import { addSlide, alignSelection, distributeSelection, groupSelection, insertFiles, isBold, pickFiles, restackSelection, styleText, toggleText, ungroupSelection, updateSelection } from "@/editor/actions";
 import { redoChange, sealHistory, undoChange } from "@/editor/documentStore";
 import { cellsIn, editorStore, textStyleOf, type Tool } from "@/editor/editorStore";
 import { editPoints, endPathEditing, finishPen } from "@/editor/pathTools";
 import { openCrop } from "@/editor/pictureActions";
 import { updateSettings, type RightTab } from "@/editor/settings";
-import { shortcutOf } from "@/editor/shortcuts";
 import type { Alignment, StackMove } from "@/engine/commands";
 import { styleChart } from "@/engine/chart";
 import { styleCells } from "@/engine/table";
@@ -41,11 +41,11 @@ const ALIGNMENTS: [Alignment, LucideIcon, MessageKey][] = [
   ["middle", AlignCenterHorizontal, "alignMiddle"],
   ["bottom", AlignEndHorizontal, "alignBottom"],
 ];
-const ORDER: [StackMove, LucideIcon, MessageKey, string][] = [
-  ["front", ArrowUpToLine, "toFront", "Ctrl+Shift+]"],
-  ["forward", ArrowUp, "forward", "Ctrl+]"],
-  ["backward", ArrowDown, "backward", "Ctrl+["],
-  ["back", ArrowDownToLine, "toBack", "Ctrl+Shift+["],
+const ORDER: [StackMove, LucideIcon, "toFront" | "forward" | "backward" | "toBack"][] = [
+  ["front", ArrowUpToLine, "toFront"],
+  ["forward", ArrowUp, "forward"],
+  ["backward", ArrowDown, "backward"],
+  ["back", ArrowDownToLine, "toBack"],
 ];
 
 const setTool = (tool: Tool) => {
@@ -103,8 +103,8 @@ function Insert() {
   const ShapeIcon = tool === "pen" ? PenTool : tool === "pencil" ? Pencil : SHAPE_TOOLS[isShape(tool) ? tool : "rectangle"].icon;
   return (
     <>
-      <IconButton icon={MousePointer2} label={t("toolSelect")} shortcut={shortcutOf("select")} active={tool === "select"} onClick={() => setTool("select")} />
-      <Tip label={t("toolText")} shortcut={shortcutOf("text")}>
+      <IconButton icon={MousePointer2} label={t("toolSelect")} command="tool.select" active={tool === "select"} onClick={() => setTool("select")} />
+      <Tip label={t("toolText")} command="tool.text">
         <Button className="px-2.5" aria-label={t("toolText")} aria-pressed={tool === "text"} data-active={tool === "text"} onClick={() => setTool("text")}><Type aria-hidden /><span className={widest}>{t("toolText")}</span></Button>
       </Tip>
       <Tip label={t("toolMediaHint")}>
@@ -118,11 +118,11 @@ function Insert() {
           <DropdownMenu.Content align="start" sideOffset={6} className={menuContent} onCloseAutoFocus={(e) => e.preventDefault()}>
             {SHAPE_KINDS.map((kind) => {
               const { icon: Icon, label } = SHAPE_TOOLS[kind];
-              return <DropdownMenu.Item key={kind} className={menuItem} onSelect={() => setTool(kind)}><Icon aria-hidden />{t(label)}<span className={menuShortcut}>{shortcutOf(kind)}</span></DropdownMenu.Item>;
+              return <DropdownMenu.Item key={kind} className={menuItem} onSelect={() => setTool(kind)}><Icon aria-hidden />{t(label)}<span className={menuShortcut}>{keyOf(`tool.${kind}`)}</span></DropdownMenu.Item>;
             })}
             <DropdownMenu.Separator className={menuSeparator} />
-            <DropdownMenu.Item className={menuItem} onSelect={() => setTool("pen")}><PenTool aria-hidden />{t("pen")}<span className={menuShortcut}>{shortcutOf("pen")}</span></DropdownMenu.Item>
-            <DropdownMenu.Item className={menuItem} onSelect={() => setTool("pencil")}><Pencil aria-hidden />{t("pencil")}<span className={menuShortcut}>{shortcutOf("pencil")}</span></DropdownMenu.Item>
+            <DropdownMenu.Item className={menuItem} onSelect={() => setTool("pen")}><PenTool aria-hidden />{t("pen")}<span className={menuShortcut}>{keyOf("tool.pen")}</span></DropdownMenu.Item>
+            <DropdownMenu.Item className={menuItem} onSelect={() => setTool("pencil")}><Pencil aria-hidden />{t("pencil")}<span className={menuShortcut}>{keyOf("tool.pencil")}</span></DropdownMenu.Item>
             <DropdownMenu.Separator className={menuSeparator} />
             <DropdownMenu.Item className={menuItem} onSelect={() => editorStore.setState({ iconsOpen: true })}><Smile aria-hidden />{t("icons")}</DropdownMenu.Item>
           </DropdownMenu.Content>
@@ -291,10 +291,10 @@ function ArrangeMenu({ ids }: { ids: string[] }) {
             </>
           )}
           <DropdownMenu.Separator className={menuSeparator} />
-          {ORDER.map(([id, Icon, label, keys]) => <DropdownMenu.Item key={id} className={menuItem} onSelect={() => restackSelection(id)}><Icon aria-hidden />{t(label)}<span className={menuShortcut}>{keys}</span></DropdownMenu.Item>)}
+          {ORDER.map(([id, Icon, label]) => <DropdownMenu.Item key={id} className={menuItem} onSelect={() => restackSelection(id)}><Icon aria-hidden />{t(label)}<span className={menuShortcut}>{keyOf(label)}</span></DropdownMenu.Item>)}
           {(canGroup(slide.nodes, ids) || canUngroup(slide.nodes, ids)) && <DropdownMenu.Separator className={menuSeparator} />}
-          {canGroup(slide.nodes, ids) && <DropdownMenu.Item className={menuItem} onSelect={groupSelection}><Group aria-hidden />{t("group")}<span className={menuShortcut}>Ctrl+G</span></DropdownMenu.Item>}
-          {canUngroup(slide.nodes, ids) && <DropdownMenu.Item className={menuItem} onSelect={ungroupSelection}><Ungroup aria-hidden />{t("ungroup")}<span className={menuShortcut}>Ctrl+Shift+G</span></DropdownMenu.Item>}
+          {canGroup(slide.nodes, ids) && <DropdownMenu.Item className={menuItem} onSelect={groupSelection}><Group aria-hidden />{t("group")}<span className={menuShortcut}>{keyOf("group")}</span></DropdownMenu.Item>}
+          {canUngroup(slide.nodes, ids) && <DropdownMenu.Item className={menuItem} onSelect={ungroupSelection}><Ungroup aria-hidden />{t("ungroup")}<span className={menuShortcut}>{keyOf("ungroup")}</span></DropdownMenu.Item>}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
@@ -329,9 +329,9 @@ function SelectionTools() {
           <IconButton size="small" className={spare} icon={Minus} label={t("fontSmaller")} onClick={() => resizeText(false)} />
           <NumberInput label={t("fontSize")} value={style.fontSize} min={1} max={2000} className="w-14 flex-none [&_input]:px-1 [&_input]:text-center" onChange={(fontSize) => styleText({ fontSize }, "size")} />
           <IconButton size="small" className={spare} icon={Plus} label={t("fontLarger")} onClick={() => resizeText(true)} />
-          <IconButton icon={Bold} label={t("toggleBold")} shortcut="Ctrl+B" active={isBold(style)} onClick={() => toggleText("bold")} />
-          <IconButton className={roomy} icon={Italic} label={t("toggleItalic")} shortcut="Ctrl+I" active={style.italic} onClick={() => toggleText("italic")} />
-          <IconButton className={roomy} icon={Underline} label={t("toggleUnderline")} shortcut="Ctrl+U" active={style.underline} onClick={() => toggleText("underline")} />
+          <IconButton icon={Bold} label={t("toggleBold")} command="bold" active={isBold(style)} onClick={() => toggleText("bold")} />
+          <IconButton className={roomy} icon={Italic} label={t("toggleItalic")} command="italic" active={style.italic} onClick={() => toggleText("italic")} />
+          <IconButton className={roomy} icon={Underline} label={t("toggleUnderline")} command="underline" active={style.underline} onClick={() => toggleText("underline")} />
         </>
       )}
       {nodes.length === 1 && (first?.type === "image" || first?.type === "video") && <Button className="px-2.5" aria-label={t("crop")} title={t("crop")} onClick={openCrop}><Crop aria-hidden /><span className={wide}>{t("crop")}</span></Button>}
@@ -366,8 +366,8 @@ export function ToolBar() {
       <Tip label={t("addSlide")}><Button className="px-2.5" aria-label={t("addSlide")} onClick={() => addSlide()}><Plus aria-hidden /><span className="max-[1140px]:hidden">{t("slide")}</span></Button></Tip>
       <LayoutMenu />
       <Divider />
-      <IconButton icon={Undo2} label={describe(t("undo"), undoLabel)} shortcut="Ctrl+Z" disabled={!undoLabel} onClick={undoChange} />
-      <IconButton icon={Redo2} label={describe(t("redo"), redoLabel)} shortcut="Ctrl+Shift+Z" disabled={!redoLabel} onClick={redoChange} />
+      <IconButton icon={Undo2} label={describe(t("undo"), undoLabel)} command="undo" disabled={!undoLabel} onClick={undoChange} />
+      <IconButton icon={Redo2} label={describe(t("redo"), redoLabel)} command="redo" disabled={!redoLabel} onClick={redoChange} />
       {!flow && <><Divider /><Insert /><Divider /><SelectionTools /></>}
       <div className="ml-auto flex items-center gap-0.5">
         {flow

@@ -7,7 +7,7 @@ import { z } from "zod";
 // The JIT mode of zod relies on `new Function`, which our CSP forbids.
 z.config({ jitless: true });
 
-export const SCHEMA_VERSION = 14;
+export const SCHEMA_VERSION = 15;
 
 export const LIMITS = {
   slides: 2_000,
@@ -75,6 +75,17 @@ export const strokeSchema = z.object({ color, opacity: unit, width: z.number().m
 /** Unrotated frame in slide coordinates. Rotation is applied around its centre. */
 const frame = { x: finite, y: finite, width: size, height: size, rotation: finite };
 
+export const GO_TARGETS = ["next", "previous", "first", "last", "end"] as const;
+/** What a click does during a presentation. Only addresses that open in a browser or mail program. */
+export const actionSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("url"), url: z.string().max(2000).regex(/^(https?:\/\/|mailto:)\S+$/i) }),
+  z.object({ type: z.literal("slide"), slide: id }),
+  z.object({ type: z.literal("go"), to: z.enum(GO_TARGETS) }),
+  /** Shows and hides objects of the same slide. */
+  z.object({ type: z.literal("toggle"), nodes: z.array(id).min(1).max(500) }),
+]);
+export type NodeAction = z.infer<typeof actionSchema>;
+
 const nodeBase = {
   id,
   name,
@@ -89,6 +100,7 @@ const nodeBase = {
   shadow: shadowSchema.nullable(),
   blur: blurSchema.nullable(),
   blend: z.enum(BLEND_MODES),
+  action: actionSchema.nullable(),
 };
 
 export const LIST_TYPES = ["none", "bullet", "number"] as const;

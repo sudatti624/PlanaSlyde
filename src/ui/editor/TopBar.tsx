@@ -1,6 +1,7 @@
-import { Check, ChevronDown, FileOutput, FolderOpen, Home, Play, Save, SaveAll, Settings, SkipForward } from "lucide-react";
+import { Check, ChevronDown, FileOutput, FolderOpen, History, Home, Search, Play, Save, SaveAll, Settings, SkipForward } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useState } from "react";
+import { keyOf } from "@/editor/commands";
 import { finishTextEditing, renameProject } from "@/editor/actions";
 import { hasUnsavedChanges } from "@/editor/documentStore";
 import { editorStore, present, setView } from "@/editor/editorStore";
@@ -30,19 +31,25 @@ function AppMenu() {
             <>
               <DropdownMenu.Separator className={menuSeparator} />
               <DropdownMenu.Item className={menuItem} onSelect={() => void openWithDialog()}>
-                <FolderOpen aria-hidden />{t("openFile")}<span className={menuShortcut}>Ctrl+O</span>
+                <FolderOpen aria-hidden />{t("openFile")}<span className={menuShortcut}>{keyOf("open")}</span>
               </DropdownMenu.Item>
               <DropdownMenu.Item className={menuItem} onSelect={() => void saveProject()}>
-                <Save aria-hidden />{t("save")}<span className={menuShortcut}>Ctrl+S</span>
+                <Save aria-hidden />{t("save")}<span className={menuShortcut}>{keyOf("save")}</span>
               </DropdownMenu.Item>
               <DropdownMenu.Item className={menuItem} onSelect={() => void saveProject(true)}>
-                <SaveAll aria-hidden />{t("saveAs")}<span className={menuShortcut}>Ctrl+Shift+S</span>
+                <SaveAll aria-hidden />{t("saveAs")}<span className={menuShortcut}>{keyOf("saveAs")}</span>
+              </DropdownMenu.Item>
+              <DropdownMenu.Item className={menuItem} onSelect={() => editorStore.setState({ versionsOpen: true })}>
+                <History aria-hidden />{t("versions")}
               </DropdownMenu.Item>
             </>
           )}
           <DropdownMenu.Separator className={menuSeparator} />
+          <DropdownMenu.Item className={menuItem} onSelect={() => editorStore.setState({ paletteOpen: true })}>
+            <Search aria-hidden />{t("palette")}<span className={menuShortcut}>{keyOf("palette")}</span>
+          </DropdownMenu.Item>
           <DropdownMenu.Item className={menuItem} onSelect={() => editorStore.setState({ exportOpen: true })}>
-            <FileOutput aria-hidden />{t("exportMenu")}<span className={menuShortcut}>Ctrl+E</span>
+            <FileOutput aria-hidden />{t("exportMenu")}<span className={menuShortcut}>{keyOf("export")}</span>
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
@@ -59,15 +66,15 @@ function PresentButton() {
   };
   return (
     <div className="flex">
-      <Button variant="primary" className="rounded-r-none pr-2.5" title="F5" onClick={() => start(null)}><Play aria-hidden />{t("present")}</Button>
+      <Button variant="primary" className="rounded-r-none pr-2.5" title={keyOf("present") ?? undefined} onClick={() => start(null)}><Play aria-hidden />{t("present")}</Button>
       <DropdownMenu.Root>
         <DropdownMenu.Trigger asChild>
           <Button variant="primary" className="w-8 rounded-l-none border-l border-canvas/25 px-0" aria-label={t("presentOptions")}><ChevronDown className="!size-3.5" aria-hidden /></Button>
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content align="end" sideOffset={6} className={menuContent}>
-            <DropdownMenu.Item className={menuItem} onSelect={() => start(null)}><Play aria-hidden />{t("presentFromStart")}<span className={menuShortcut}>F5</span></DropdownMenu.Item>
-            <DropdownMenu.Item className={menuItem} onSelect={() => start(editorStore.getState().slideId)}><SkipForward aria-hidden />{t("presentFromHere")}<span className={menuShortcut}>Shift+F5</span></DropdownMenu.Item>
+            <DropdownMenu.Item className={menuItem} onSelect={() => start(null)}><Play aria-hidden />{t("presentFromStart")}<span className={menuShortcut}>{keyOf("present")}</span></DropdownMenu.Item>
+            <DropdownMenu.Item className={menuItem} onSelect={() => start(editorStore.getState().slideId)}><SkipForward aria-hidden />{t("presentFromHere")}<span className={menuShortcut}>{keyOf("presentHere")}</span></DropdownMenu.Item>
             <DropdownMenu.Separator className={menuSeparator} />
             <DropdownMenu.CheckboxItem className={menuItem} checked={presenterView} onCheckedChange={(on) => updateSettings({ presenterView: on })} onSelect={(e) => e.preventDefault()}>
               <span className="grid size-4 place-items-center"><DropdownMenu.ItemIndicator><Check aria-hidden /></DropdownMenu.ItemIndicator></span>{t("presenterUse")}

@@ -8,6 +8,7 @@ use crate::error::{Error, Result};
 use crate::media::{Media, Picked, PickedFile};
 use crate::office;
 use crate::recovery::{Recovery, Snapshot};
+use crate::versions::{Version, Versions};
 
 /// The project passed on the command line, e.g. by double-clicking a file.
 pub struct LaunchFile(pub Option<String>);
@@ -123,13 +124,75 @@ pub fn parse_presentation(media: State<'_, Media>, request: Request<'_>) -> Resu
 pub fn write_project(
     access: State<'_, Access>,
     media: State<'_, Media>,
+    versions: State<'_, Versions>,
     request: Request<'_>,
 ) -> Result<()> {
     let (path, project) = container::decode_frame(body(&request)?)?;
     let path = access.check(&path.ok_or(Error::BadRequest)?)?;
+    // Saving matters more than the copy.
+    if let Err(e) = versions.keep(&path, false) {
+        eprintln!("No version was kept: {e}");
+    }
     container::write_file(&path, &project, &LIMITS, &media)?;
     let _ = access.remember(&path);
     Ok(())
+}
+
+#[tauri::command(async)]
+pub fn list_versions(
+    access: State<'_, Access>,
+    versions: State<'_, Versions>,
+    path: String,
+) -> Result<Vec<Version>> {
+    versions.list(&access.check(&path)?)
+}
+
+#[tauri::command(async)]
+pub fn read_version(
+    access: State<'_, Access>,
+    versions: State<'_, Versions>,
+    media: State<'_, Media>,
+    path: String,
+    id: u64,
+) -> Result<Response> {
+    let file = versions.file(&access.check(&path)?, id);
+    let project = container::read_file(&file, &LIMITS, Some(&media))?;
+    container::encode_frame(&project).map(Response::new)
+}
+
+#[tauri::command(async)]
+pub fn keep_version(
+    access: State<'_, Access>,
+    versions: State<'_, Versions>,
+    path: String,
+) -> Result<()> {
+    versions.keep(&access.check(&path)?, true)
+}
+
+#[tauri::command(async)]
+pub fn clear_versions(
+    access: State<'_, Access>,
+    versions: State<'_, Versions>,
+    path: String,
+) -> Result<()> {
+    versions.clear(&access.check(&path)?)
+}
+
+/// Links come from files of other people, so only pages and mail may be opened.
+fn is_link(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    url.len() <= 2000
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"')
+        && ["https://", "http://", "mailto:"].iter().any(|s| lower.starts_with(s))
+}
+
+#[tauri::command(async)]
+pub fn open_url(url: String) -> Result<()> {
+    if !is_link(&url) {
+        return Err(Error::BadRequest);
+    }
+    tauri_plugin_opener::open_url(url, None::<&str>)
+        .map_err(|e| Error::Io(std::io::Error::other(e)))
 }
 
 #[tauri::command]
@@ -251,4 +314,21 @@ pub fn cancel_media(media: State<'_, Media>) {
 #[tauri::command(async)]
 pub fn discard_recovery(recovery: State<'_, RecoveryState>, id: String) -> Result<()> {
     recovery.get()?.discard(&id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_link;
+
+    #[test]
+    fn only_pages_and_mail_are_links() {
+        for good in ["https://example.com/a?b=1", "HTTP://example.com", "mailto:a@example.com"] {
+            assert!(is_link(good), "{good}");
+        }
+        for bad in
+            ["file:///C:/a.exe", "C:\\a.exe", "ms-settings:", "https://a b", "https://a\" -x", ""]
+        {
+            assert!(!is_link(bad), "{bad}");
+        }
+    }
 }

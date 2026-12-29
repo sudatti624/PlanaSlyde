@@ -5,7 +5,7 @@ import { parsePath } from "../path";
 import { createDocument, createPath, createShape, createSlide, createText, solid } from "../factory";
 import { insertSlide } from "../commands";
 import { updateEdge } from "../flow";
-import { documentMetaSchema, flowSchema, slideSchema, type AssetInfo, type ImageAsset, type PlanaDocument, type SceneNode } from "../model";
+import { documentMetaSchema, flowSchema, slideSchema, type AssetInfo, type ImageAsset, type NodeAction, type PlanaDocument, type SceneNode } from "../model";
 import { createTable } from "../table";
 import { readPptx, type PptxInput } from "./read";
 import { writePptx, type PptxPicture } from "./write";
@@ -21,7 +21,7 @@ const measure: PptxInput["measure"] = ({ text, style, width }) => {
   return { width: Math.min(width, Math.max(...lines.map((l) => l.length * style.fontSize))), height: lines.length * style.fontSize * style.lineHeight };
 };
 
-const base = { rotation: 0, opacity: 1, visible: true, locked: false, groups: [], part: null, shadow: null, blur: null, blend: "normal" as const };
+const base = { rotation: 0, opacity: 1, visible: true, locked: false, groups: [], part: null, action: null, shadow: null, blur: null, blend: "normal" as const };
 
 export function sample(): PlanaDocument {
   let doc = createDocument("A & B", "One");
@@ -92,6 +92,17 @@ describe("PowerPoint", () => {
     }
   });
 
+  it("keeps links", () => {
+    const doc = sample();
+    const [first, second] = doc.slideOrder.map((id) => doc.slides[id]);
+    if (!first || !second) throw new Error("no slides");
+    const actions: NodeAction[] = [{ type: "url", url: "https://example.com/?a=1&b=2" }, { type: "slide", slide: second.id }, { type: "go", to: "end" }];
+    first.nodes = first.nodes.slice(0, 3).map((n, i) => ({ ...n, action: actions[i] ?? null }));
+    first.animations = [];
+    const { result } = roundTrip(doc);
+    const [a, b] = result.doc.slideOrder;
+    expect(result.doc.slides[a ?? ""]?.nodes.map((n) => n.action)).toEqual([actions[0], { type: "slide", slide: b }, actions[2]]);
+  });
   it("reads back what it wrote", () => {
     const doc = sample();
     const { result: { doc: copy, losses } } = roundTrip(doc);

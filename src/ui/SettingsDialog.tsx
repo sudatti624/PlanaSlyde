@@ -1,9 +1,11 @@
+import { editorStore } from "@/editor/editorStore";
 import { updateSettings, type Theme } from "@/editor/settings";
 import type { Language } from "@/i18n/messages";
 import { platform } from "@/platform";
 import { useState } from "react";
 import { AboutDialog } from "./AboutDialog";
-import { useSettings, useT } from "./hooks";
+import { useEditor, useSettings, useT } from "./hooks";
+import { ShortcutsDialog } from "./ShortcutsDialog";
 import { LiveDialog } from "./live/LiveDialog";
 import { McpDialog } from "./mcp/McpDialog";
 import { Button } from "./primitives/Button";
@@ -26,11 +28,18 @@ function Connection({ label, hint, onOpen }: { label: string; hint: string; onOp
   );
 }
 
-export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+const onOpenChange = (open: boolean) => {
+  if (!open) editorStore.setState({ settingsOpen: null });
+};
+
+export function SettingsDialog() {
+  const target = useEditor((s) => s.settingsOpen);
+  const open = target !== null;
   const t = useT();
   const settings = useSettings((s) => s);
   const [page, setPage] = useState<"about" | "mcp" | "live" | null>(null);
   const Page = page && PAGES[page];
+  if (target === "shortcuts") return <ShortcutsDialog open onOpenChange={onOpenChange} />;
   if (Page) return <Page open={open} onOpenChange={(next) => (next ? undefined : setPage(null))} />;
   return (
     <Modal open={open} onOpenChange={onOpenChange} title={t("settings")}>
@@ -52,6 +61,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
           />
         </Row>
         <Toggle label={t("effects")} hint={t("effectsHint")} checked={settings.effects} onChange={(effects) => updateSettings({ effects })} />
+        <Connection label={t("shortcuts")} hint={t("shortcutsHint")} onOpen={() => editorStore.setState({ settingsOpen: "shortcuts" })} />
         {platform.mcp && <Connection label={t("mcp")} hint={t("mcpHint")} onOpen={() => setPage("mcp")} />}
         {platform.live && <Connection label={t("live")} hint={t("liveHint")} onOpen={() => setPage("live")} />}
       </div>

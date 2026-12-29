@@ -52,6 +52,9 @@ export interface EditorState {
   /** The path that is being drawn point by point, in slide coordinates. */
   pen: SubPath["points"] | null;
   iconsOpen: boolean;
+  paletteOpen: boolean;
+  versionsOpen: boolean;
+  settingsOpen: "main" | "shortcuts" | null;
   copiedMotion: readonly Animation[];
 }
 
@@ -79,6 +82,9 @@ export const editorStore = createStore<EditorState>()(() => ({
   pathEdit: null,
   pen: null,
   iconsOpen: false,
+  paletteOpen: false,
+  versionsOpen: false,
+  settingsOpen: null,
   copiedMotion: [],
 }));
 

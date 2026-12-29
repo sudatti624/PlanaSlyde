@@ -1,8 +1,9 @@
 /** Plays a presentation. Runs outside of React and draws only while something moves. */
 import { buildTimeline, evaluate, isMoving, type Poses, type Timeline } from "@/engine/animation";
+import { edgeById, lastSlide, linkEdge, withHidden, withToggles } from "@/engine/links";
 import { defaultEdge } from "@/engine/flow";
 import { slideRect } from "@/engine/flowGeometry";
-import type { FlowEdge, PlanaDocument, Transition } from "@/engine/model";
+import type { FlowEdge, NodeAction, PlanaDocument, Transition } from "@/engine/model";
 import { textsOf } from "@/engine/table";
 import { evaluateTransition } from "@/engine/transition";
 import { usedAssetIds } from "@/engine/commands";
@@ -46,6 +47,8 @@ export interface Cue {
   /** Counts how often something was cut short. */
   skips: number;
   media: Record<string, ClipState>;
+  /** What buttons have shown and hidden. */
+  toggles: Record<string, boolean>;
   /** Milliseconds since the epoch. */
   at: number;
 }
@@ -60,6 +63,10 @@ export interface PlayerOptions {
 export const localSources: MediaSources = { urlOf: mediaUrl, bytesOf: assetBytes };
 
 export class Player {
+  private readonly doc: PlanaDocument;
+  private readonly waiting: ReadonlyMap<string, ReadonlySet<string>>;
+  /** What buttons have shown and hidden on the current slide. */
+  private toggles = new Map<string, boolean>();
   private current: string;
   private readonly media: MediaStage | null = null;
   private poses: Poses = new Map();
@@ -82,16 +89,19 @@ export class Player {
 
   constructor(
     private readonly renderer: PlayerRenderer,
-    private readonly doc: PlanaDocument,
+    doc: PlanaDocument,
     start: string,
     private readonly onChange: (state: PlayerState) => void,
     { reducedMotion, sources = localSources, transparent = false }: PlayerOptions,
   ) {
+    const { doc: played, waiting } = withHidden(doc);
+    this.doc = played;
+    this.waiting = waiting;
     this.current = start;
     this.reducedMotion = reducedMotion;
     this.transparent = transparent;
     if (!sources) return;
-    this.media = new MediaStage(doc, sources);
+    this.media = new MediaStage(this.doc, sources);
     this.media.onFrame = () => renderer.invalidate();
     this.media.onChange = () => {
       if (!this.entering) this.onChange(this.state);
@@ -184,16 +194,47 @@ export class Player {
     if (edge) this.follow(edge);
   }
 
-  /** The video or audio button at a place in the window. */
-  mediaAt(x: number, y: number): string | null {
-    if (this.running || this.ended || !this.media) return null;
+  /** What a click at a place in the window would do. */
+  targetAt(x: number, y: number): { media: string } | { action: NodeAction } | null {
+    if (this.running || this.ended) return null;
     const p = this.renderer.slidePoint(x, y);
     const hit = this.doc.slides[this.current]?.nodes.findLast((n) => {
-      if (!isMediaNode(n) || !n.visible || (n.type === "audio" && n.hidden) || this.poses.get(n.id)?.visible === false) return false;
+      const plays = this.media !== null && isMediaNode(n) && !(n.type === "audio" && n.hidden);
+      if (!(n.action || plays) || !n.visible || this.poses.get(n.id)?.visible === false) return false;
       const { x: lx, y: ly } = toLocal(p, n);
       return lx >= n.x && ly >= n.y && lx <= n.x + n.width && ly <= n.y + n.height;
     });
-    return hit?.id ?? null;
+    return !hit ? null : hit.action ? { action: hit.action } : { media: hit.id };
+  }
+
+  /** Returns false when the presentation is over. Addresses are up to the caller. */
+  act(action: NodeAction): boolean {
+    if (this.running || this.ended) return true;
+    if (action.type === "toggle") {
+      const nodes = new Map(this.doc.slides[this.current]?.nodes.map((n) => [n.id, n]));
+      for (const id of action.nodes) {
+        const node = nodes.get(id);
+        if (node) this.toggles.set(id, !(node.visible && this.poses.get(id)?.visible !== false));
+      }
+      this.play();
+    } else if (action.type === "slide") this.linkTo(action.slide);
+    else if (action.type === "go") {
+      if (action.to === "end") return false;
+      if (action.to === "first") this.linkTo(this.doc.flow.startSlideId);
+      else if (action.to === "last") this.linkTo(lastSlide(this.doc));
+      else if (action.to === "next") {
+        const edge = defaultEdge(this.doc.flow, this.current);
+        if (!edge) return false;
+        this.follow(edge);
+      } else this.leaveBack();
+    }
+    return true;
+  }
+
+  private linkTo(slideId: string | null): void {
+    const edge = slideId === null ? null : linkEdge(this.doc, this.current, slideId);
+    if (edge) this.follow(edge);
+    else if (slideId === this.current) this.enter(false);
   }
 
   /** Plays or pauses one object, or everything on the slide. */
@@ -217,6 +258,11 @@ export class Player {
       this.starts.pop();
       return this.skipStep();
     }
+    this.leaveBack();
+  }
+
+  /** To the end of the slide before. */
+  private leaveBack(): void {
     const previous = this.visited.pop();
     if (previous === undefined) return;
     this.current = previous;
@@ -266,7 +312,7 @@ export class Player {
       doc: this.doc,
       current: from,
       // The next slide waits in its first state until it has arrived.
-      poses: new Map([[to, evaluate(this.timeline(to), [], 0)], [from, evaluate(this.timeline(from), this.starts, clock)]]),
+      poses: new Map([[to, withToggles(evaluate(this.timeline(to), [], 0), new Map([...(this.waiting.get(to) ?? [])].map((id) => [id, false])))], [from, withToggles(evaluate(this.timeline(from), this.starts, clock), this.toggles)]]),
       transition: { from, to, frame: evaluateTransition(run.transition, slideRect(this.doc, from), slideRect(this.doc, to), time, this.transparent) },
     });
     this.frame = requestAnimationFrame(this.step);
@@ -295,6 +341,7 @@ export class Player {
     this.entering = true;
     this.media?.enter(this.current, this.doc.flow.edges.filter((e) => e.from === this.current).map((e) => e.to));
     this.entering = false;
+    this.toggles = new Map([...(this.waiting.get(this.current) ?? [])].map((id) => [id, false]));
     this.starts = this.startsOf(count, finished, now);
     if (this.reducedMotion) return this.skipStep();
     this.play();
@@ -307,7 +354,7 @@ export class Player {
   get cue(): Cue {
     return {
       entry: this.entry, slideId: this.current, steps: this.starts.length, settled: this.settled, ended: this.ended,
-      edgeId: this.running?.edge.id ?? null, skips: this.skips, media: this.media?.states ?? {}, at: Date.now(),
+      edgeId: this.running?.edge.id ?? null, skips: this.skips, media: this.media?.states ?? {}, toggles: Object.fromEntries(this.toggles), at: Date.now(),
     };
   }
 
@@ -335,6 +382,11 @@ export class Player {
       this.starts = this.startsOf(cue.steps, true);
       this.play();
     } else if (skipped && !this.settled) this.skipStep();
+    const toggles = Object.entries(cue.toggles);
+    if (toggles.length !== this.toggles.size || toggles.some(([id, visible]) => this.toggles.get(id) !== visible)) {
+      this.toggles = new Map(toggles);
+      this.play();
+    }
     if (cue.ended !== this.ended) {
       this.ended = cue.ended;
       if (!cue.ended) this.play();
@@ -343,7 +395,7 @@ export class Player {
       this.media?.stop();
       return this.onChange(this.state);
     }
-    const edge = this.doc.flow.edges.find((e) => e.id === cue.edgeId);
+    const edge = edgeById(this.doc, cue.edgeId);
     if (edge) this.follow(edge);
     else this.media?.match(cue.media, Math.max(0, Date.now() - cue.at));
   }
@@ -373,7 +425,7 @@ export class Player {
     this.lastFrame = performance.now();
     const timeline = this.timeline(this.current);
     const { starts } = this;
-    const poses: Poses = evaluate(timeline, starts, now);
+    const poses = withToggles(evaluate(timeline, starts, now), this.toggles);
     this.poses = poses;
     this.renderer.draw({ doc: this.doc, current: this.current, transition: null, poses: new Map([[this.current, poses]]) });
     this.media?.sync(poses);

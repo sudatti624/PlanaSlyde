@@ -2,6 +2,9 @@ import type { Files } from "@/engine/serialize";
 
 export interface RecentProject { path: string; title: string; openedAt: number }
 
+/** An earlier state of a saved project. The id is the time when it was replaced. */
+export interface ProjectVersion { id: number; size: number }
+
 export interface RecoverySnapshot { id: string; path: string | null; savedAt: number }
 
 export type PlatformErrorCode =
@@ -153,6 +156,16 @@ export interface Platform {
   findRecovery(): Promise<RecoverySnapshot | null>;
   readRecovery(id: string): Promise<StoredProject>;
   discardRecovery(id: string): Promise<void>;
+  /** Earlier states of a project that is saved at a path. */
+  readonly versions: {
+    list(path: string): Promise<ProjectVersion[]>;
+    read(path: string, id: number): Promise<StoredProject>;
+    /** Keeps the file as it is now. */
+    keep(path: string): Promise<void>;
+    clear(path: string): Promise<void>;
+  };
+  /** Shows a web page or a new mail in the program for it. */
+  openUrl(url: string): Promise<void>;
   setTitle(title: string): void;
   setFullscreen(on: boolean): Promise<void>;
   setTheme(theme: "light" | "dark" | null): void;

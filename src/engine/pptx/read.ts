@@ -10,13 +10,14 @@ import { centerOf, clamp, normalizeDegrees, rotatePoint, toDegrees, type Frame }
 import { createId } from "../id";
 import { DEFAULT_PLAYBACK, isImageAsset, isMediaAsset } from "../media";
 import { closeLoop, mapPath, polygonPath } from "../path";
+import { readAddress } from "../links";
 import { MIN_CROP } from "../picture";
 import {
-  DEFAULT_TRANSITION, LIMITS, SCHEMA_VERSION,
-  type Animation, type AssetInfo, type ChartNode, type Flow, type ImageAsset, type ImageNode, type PlanaDocument, type SceneNode, type ShapeKind, type Slide, type Stroke, type TableCell, type TableNode, type Transition, type SubPath } from "../model";
+  DEFAULT_TRANSITION, GO_TARGETS, LIMITS, SCHEMA_VERSION,
+  type Animation, type AssetInfo, type ChartNode, type Flow, type ImageAsset, type ImageNode, type NodeAction, type PlanaDocument, type SceneNode, type ShapeKind, type Slide, type Stroke, type TableCell, type TableNode, type Transition, type SubPath } from "../model";
 import type { Files } from "../serialize";
 import { EMPTY_CELL, fitTable, ownersOf } from "../table";
-import { OfficeFormatError, Package } from "./package";
+import { JUMPS, OfficeFormatError, Package } from "./package";
 import { placeBlocks, readText, type MeasureText, type TextContext } from "./readText";
 import { colorIn, fillElement, paintOf, readTheme, shadowOf, strokeOf, type Palette } from "./style";
 import { all, find, flag, num, walk, type XmlNode } from "./xml";
@@ -52,6 +53,14 @@ export function readPptx(input: PptxInput): PptxResult {
   return new Reader(input).read();
 }
 
+const deep = (node: XmlNode | null, name: string): XmlNode | null => {
+  for (const c of node?.children ?? []) {
+    const found = c.name === name ? c : deep(c, name);
+    if (found) return found;
+  }
+  return null;
+};
+
 class Reader {
   private readonly pack: Package;
   private readonly losses = new Map<Loss, number>();
@@ -68,6 +77,7 @@ class Reader {
     const path = this.pack.related("", "officeDocument") ?? "ppt/presentation.xml";
     const root = this.pack.part(path);
     if (root?.name !== "presentation") throw new OfficeFormatError("This is not a presentation");
+    const ids = new Map<string, string>();
     const cx = Math.max(1, num(find(root, "sldSz"), "cx", 9_144_000));
     const cy = Math.max(1, num(find(root, "sldSz"), "cy", 6_858_000));
     // The longer side gets the usual number of pixels.
@@ -81,10 +91,18 @@ class Reader {
       const target = this.pack.target(path, attrs["r:id"]);
       const node = this.pack.part(target);
       if (!target || !node) continue;
-      slides.push({ slide: this.slide(target, node, slides.length + 1), hidden: flag(node, "show") === false, transition: this.transition(node) });
+      const slide = this.slide(target, node, slides.length + 1);
+      ids.set(target, slide.id);
+      slides.push({ slide, hidden: flag(node, "show") === false, transition: this.transition(node) });
     }
     const [first] = slides;
     if (!first) throw new OfficeFormatError("There are no slides");
+    for (const { slide } of slides)
+      slide.nodes = slide.nodes.map((n) => {
+        if (n.action?.type !== "slide") return n;
+        const target = ids.get(n.action.slide);
+        return { ...n, action: target ? { type: "slide", slide: target } : null };
+      });
     let flow: Flow = { background: "#EDE8FB", startSlideId: null, positions: {}, edges: [] };
     let previous: string | null = null;
     slides.forEach(({ slide, hidden, transition }, i) => {
@@ -105,6 +123,21 @@ class Reader {
       },
       losses: this.losses,
     };
+  }
+
+  private click(link: XmlNode | null, sheet: Sheet): NodeAction | null {
+    if (!link) return null;
+    const { action = "", "r:id": id } = link.attrs;
+    const jump = /^ppaction:\/\/hlinkshowjump\?jump=(\w+)$/.exec(action)?.[1];
+    if (jump) {
+      const to = GO_TARGETS.find((x) => JUMPS[x] === jump);
+      return to ? { type: "go", to } : null;
+    }
+    const relation = id ? this.pack.relationsOf(sheet.path).get(id) : undefined;
+    // The slides do not have their ids yet.
+    if (action === "ppaction://hlinksldjump") return relation && !relation.external ? { type: "slide", slide: relation.target } : null;
+    const url = action === "" && relation?.external ? readAddress(relation.target) : null;
+    return url ? { type: "url", url } : null;
   }
 
   private lose(what: Loss): void {
@@ -206,6 +239,8 @@ class Reader {
         const own = nodes.length > 1 && groups.length < 8 ? [...groups, createId()] : groups;
         nodes = nodes.map((n) => ({ ...n, groups: own }));
       }
+      const action = element.name === "grpSp" ? null : this.click(find(properties, "hlinkClick") ?? deep(find(element, "txBody"), "hlinkClick"), sheet);
+      if (action) nodes = nodes.map((n) => ({ ...n, action }));
       if (flag(properties, "hidden")) nodes = nodes.map((n) => ({ ...n, visible: false }));
       if (properties?.attrs.id) made.ids.set(properties.attrs.id, nodes.map((n) => n.id));
       made.nodes.push(...nodes);
@@ -342,7 +377,7 @@ class Reader {
     this.used.set(found.info.id, found.info);
     const opacity = clamp(num(find(blip, "alphaModFix"), "amt", 100_000) / 100_000, 0, 1);
     return {
-      id: createId(), name, ...frame, rotation: normalizeDegrees(frame.rotation), opacity, visible: true, locked: false, groups: [], part: null, shadow: null, blur: null, blend: "normal",
+      id: createId(), name, ...frame, rotation: normalizeDegrees(frame.rotation), opacity, visible: true, locked: false, groups: [], part: null, action: null, shadow: null, blur: null, blend: "normal",
       type: "image", assetId: found.info.id, fit: "fill", crop, cornerRadii: [0, 0, 0, 0],
     };
   }
@@ -365,7 +400,7 @@ class Reader {
       const found = this.asset(sheet.path, embedded) ?? this.asset(sheet.path, linked);
       if (found && isMediaAsset(found.info)) {
         this.used.set(found.info.id, found.info);
-        const base = { id: createId(), name, ...frame, rotation: normalizeDegrees(frame.rotation), opacity: 1, visible: true, locked: false, groups: [], part: null, shadow, blur: null, blend: "normal" as const, assetId: found.info.id, playback: { ...DEFAULT_PLAYBACK, start: "click" as const } };
+        const base = { id: createId(), name, ...frame, rotation: normalizeDegrees(frame.rotation), opacity: 1, visible: true, locked: false, groups: [], part: null, action: null, shadow, blur: null, blend: "normal" as const, assetId: found.info.id, playback: { ...DEFAULT_PLAYBACK, start: "click" as const } };
         if (found.info.mime.startsWith("audio/")) return [{ ...base, type: "audio", color: "#8068F5", across: false, hidden: false }];
         if (!picture && found.poster) this.used.set(found.poster.id, found.poster);
         return [{ ...base, type: "video", posterId: picture?.assetId ?? found.poster?.id ?? null, fit: "cover", crop: picture?.crop ?? null, cornerRadii }];
@@ -434,7 +469,7 @@ class Reader {
     const usual = styles.find((s) => JSON.stringify(s) === usualKey) ?? createText("", "", frame).style;
     const heights = lines.map((tr) => Math.max(1, num(tr, "h", 0) * this.scale));
     const node: TableNode = {
-      id: createId(), name, ...frame, width: widths.reduce((a, b) => a + b, 0), height: heights.reduce((a, b) => a + b, 0), rotation: 0, opacity: 1, visible: true, locked: false, groups: [], part: null, shadow: null, blur: null, blend: "normal",
+      id: createId(), name, ...frame, width: widths.reduce((a, b) => a + b, 0), height: heights.reduce((a, b) => a + b, 0), rotation: 0, opacity: 1, visible: true, locked: false, groups: [], part: null, action: null, shadow: null, blur: null, blend: "normal",
       type: "table", columns: widths, rows: heights.map((h) => ({ min: h, height: h })), style: { ...usual, list: "none" }, padding: Math.min(500, padding ?? 7), valign: "top",
       fill: styled ? tint(20_000) : null, stripe: styled && flag(props, "bandRow") ? tint(40_000) : null,
       border: this.tableBorder(tbl, palette) ?? (styled ? { color: "#FFFFFF", opacity: 1, width: 2 } : { color: "#000000", opacity: 1, width: 1 }), header,
@@ -495,7 +530,7 @@ class Reader {
       return value === null || Math.abs(value) > LIMITS.chartValue ? null : value;
     };
     return {
-      id: createId(), name, ...frame, rotation: 0, opacity: 1, visible: true, locked: false, groups: [], part: null, shadow: null, blur: null, blend: "normal", type: "chart", kind,
+      id: createId(), name, ...frame, rotation: 0, opacity: 1, visible: true, locked: false, groups: [], part: null, action: null, shadow: null, blur: null, blend: "normal", type: "chart", kind,
       categories: Array.from({ length: count }, (_, i) => (first?.categories.list.get(i) ?? String(i + 1)).slice(0, LIMITS.chartName)),
       series: series.map((s) => ({ name: s.name.slice(0, LIMITS.chartName), values: Array.from({ length: count }, (_, i) => {
         const v = s.values.list.get(i);

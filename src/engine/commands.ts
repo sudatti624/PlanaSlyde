@@ -3,6 +3,7 @@ import { connect, defaultRoute, insertAfter, moveInFlow, removeFromFlow } from "
 import { boundsOf, unionBounds, type Rect } from "./geometry";
 import { copyGroups, selectionUnits } from "./groups";
 import { createId } from "./id";
+import { copyAction } from "./links";
 import { assetsOf } from "./media";
 import type { AssetInfo, PlanaDocument, SceneNode, Slide, Stack } from "./model";
 import { arrangeStacks, copyStacks } from "./stack";
@@ -51,7 +52,8 @@ export function removeNodes(doc: PlanaDocument, slideId: string, ids: Iterable<s
 /** `all`: the objects of the slide the copies stay on, to tell complete groups from single members. */
 export function cloneNodes(nodes: readonly SceneNode[], offset = 0, all: readonly SceneNode[] = nodes): SceneNode[] {
   const groups = copyGroups(nodes, all);
-  return nodes.map((n) => ({ ...n, id: createId(), x: n.x + offset, y: n.y + offset, groups: groups(n.groups) }));
+  const ids = new Map(nodes.map((n) => [n.id, createId()]));
+  return nodes.map((n) => ({ ...n, id: ids.get(n.id) ?? n.id, x: n.x + offset, y: n.y + offset, groups: groups(n.groups), action: copyAction(n.action, ids) }));
 }
 
 export type StackMove = "front" | "forward" | "backward" | "back";
@@ -169,7 +171,9 @@ export function cloneSlide(slide: Slide, name: string): Slide {
 /** The last remaining slide cannot be removed. */
 export function removeSlide(doc: PlanaDocument, slideId: string): PlanaDocument {
   if (!doc.slideOrder.includes(slideId) || doc.slideOrder.length <= 1) return doc;
-  const { [slideId]: _removed, ...slides } = doc.slides;
+  const { [slideId]: _removed, ...rest } = doc.slides;
+  const leads = (n: SceneNode) => n.action?.type === "slide" && n.action.slide === slideId;
+  const slides = Object.fromEntries(Object.entries(rest).map(([id, s]) => [id, s.nodes.some(leads) ? { ...s, nodes: s.nodes.map((n) => (leads(n) ? { ...n, action: null } : n)) } : s]));
   return { ...doc, slides, slideOrder: doc.slideOrder.filter((s) => s !== slideId), flow: removeFromFlow(doc.flow, slideId) };
 }
 

@@ -1,9 +1,14 @@
 import { Tooltip } from "radix-ui";
 import type { ReactNode } from "react";
+import { keyOf } from "@/editor/commands";
+import { useSettings } from "../hooks";
 
-interface TipProps { label: string; shortcut?: string | undefined; side?: "top" | "bottom" | "left" | "right" | undefined; children: ReactNode }
+/** `command`: its key is shown next to the name. */
+interface TipProps { label: string; command?: string | undefined; side?: "top" | "bottom" | "left" | "right" | undefined; children: ReactNode }
 
-export const Tip = ({ label, shortcut, side = "bottom", children }: TipProps) => (
+export const Tip = ({ label, command, side = "bottom", children }: TipProps) => {
+  const shortcut = useSettings((s) => (command ? keyOf(command, s.shortcuts) : null));
+  return (
   <Tooltip.Root>
     <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
     <Tooltip.Portal>
@@ -13,4 +18,5 @@ export const Tip = ({ label, shortcut, side = "bottom", children }: TipProps) =>
       </Tooltip.Content>
     </Tooltip.Portal>
   </Tooltip.Root>
-);
+  );
+};

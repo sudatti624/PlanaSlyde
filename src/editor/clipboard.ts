@@ -90,9 +90,12 @@ function pasteNodes(json: string, at?: Point): void {
   const available = nodes.filter((n) => assetsOf(n).every((id) => isAvailable(assets[id], id)));
   const bounds = at && unionBounds(available.map(boundsOf));
   const copies = cloneNodes(available, bounds ? 0 : 32).map((n) => (n.part && !components[n.part.component] ? { ...n, part: null } : n));
+  const slides = currentDocument(documentStore.getState())?.slides ?? {};
+  // It may come from another presentation.
+  const linked = copies.map((n) => (n.action?.type === "slide" && !slides[n.action.slide] ? { ...n, action: null } : n));
   const placed = bounds
-    ? copies.map((n) => ({ ...n, x: n.x + at.x - bounds.x - bounds.width / 2, y: n.y + at.y - bounds.y - bounds.height / 2 }))
-    : copies;
+    ? linked.map((n) => ({ ...n, x: n.x + at.x - bounds.x - bounds.width / 2, y: n.y + at.y - bounds.y - bounds.height / 2 }))
+    : linked;
   addNodes(placed, "paste", Object.values(assets).filter((a) => hasAsset(a.id)), copyStacks(stacks, available, copies));
 }
 
@@ -127,7 +130,7 @@ function pasteText(content: string, at?: Point): void {
 const sameText = (a: string, b: string) => a.replaceAll("\r\n", "\n") === b.replaceAll("\r\n", "\n");
 
 /** Pastes at a place on the slide. Our own objects win while the clipboard still holds what was copied with them. */
-export async function pasteAt(at: Point): Promise<void> {
+export async function pasteAt(at?: Point): Promise<void> {
   let text = "";
   let html = "";
   const images: File[] = [];

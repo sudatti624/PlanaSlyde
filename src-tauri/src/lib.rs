@@ -11,6 +11,7 @@ mod media;
 mod office;
 mod presenter;
 mod recovery;
+mod versions;
 
 use std::path::PathBuf;
 
@@ -54,6 +55,7 @@ pub fn run() {
                 Recovery::media_folder,
             );
             app.manage(Media::new(folder));
+            app.manage(versions::Versions::new(app.path().app_data_dir()?.join("versions")));
             app.manage(media::Picked::default());
             app.manage(RecoveryState(recovery));
             app.manage(mcp::Mcp::new(
@@ -90,6 +92,11 @@ pub fn run() {
             commands::read_project,
             commands::parse_project,
             commands::write_project,
+            commands::list_versions,
+            commands::read_version,
+            commands::keep_version,
+            commands::clear_versions,
+            commands::open_url,
             commands::list_recent,
             commands::remove_recent,
             commands::recent_thumbnail,

@@ -153,7 +153,7 @@ export function cellFill(t: TableNode, at: CellAddress): string | null {
 export function cellText(t: TableNode, at: CellAddress): TextNode {
   const box = rangeRect(t, cellRange(t, at));
   return {
-    id: t.id, name: t.name, type: "text", rotation: 0, opacity: 1, visible: true, locked: false, groups: [], part: null, shadow: null, blur: null, blend: "normal",
+    id: t.id, name: t.name, type: "text", rotation: 0, opacity: 1, visible: true, locked: false, groups: [], part: null, action: null, shadow: null, blur: null, blend: "normal",
     x: box.x + t.padding, y: box.y + t.padding, width: Math.max(1, box.width - t.padding * 2), height: Math.max(0, box.height - t.padding * 2),
     text: cellOf(t, at).text, style: cellStyle(t, at),
   };
@@ -351,7 +351,7 @@ export function createTable(name: string, rect: Omit<Rect, "height">, texts: rea
   const padding = Math.round(style.fontSize * 0.5);
   const height = style.fontSize * style.lineHeight + padding * 2;
   return {
-    id: createId(), name, ...rect, height: height * rows, rotation: 0, opacity: 1, visible: true, locked: false, groups: [], part: null, shadow: null, blur: null, blend: "normal",
+    id: createId(), name, ...rect, height: height * rows, rotation: 0, opacity: 1, visible: true, locked: false, groups: [], part: null, action: null, shadow: null, blur: null, blend: "normal",
     type: "table",
     columns: Array.from({ length: columns }, () => rect.width / columns),
     rows: Array.from({ length: rows }, () => ({ min: height, height })),

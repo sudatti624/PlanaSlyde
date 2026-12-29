@@ -1,4 +1,5 @@
 /** Writes PowerPoint files. Objects stay objects, so that they can be edited there. */
+import { JUMPS } from "./package";
 import { boundsOf, unionBounds, type Frame } from "../geometry";
 import { isMediaNode } from "../media";
 import type { Animation, FlowEdge, ImageMime, PlanaDocument, SceneNode, Shadow, Slide, Stroke, Paint, TableNode, TextNode, TextStyle } from "../model";
@@ -42,12 +43,12 @@ export const writePptx = (source: PptxSource): PptxOutput => new Writer(source).
 const fontOf = (name: string) => (name === "sans" ? APP_FONT : name);
 
 class Relations {
-  private readonly list: { type: string; target: string }[] = [];
-  add(type: string, target: string): string {
+  private readonly list: { type: string; target: string; external: boolean }[] = [];
+  add(type: string, target: string, external = false): string {
     const known = this.list.findIndex((r) => r.type === type && r.target === target);
-    return `rId${known >= 0 ? known + 1 : this.list.push({ type, target })}`;
+    return `rId${known >= 0 ? known + 1 : this.list.push({ type, target, external })}`;
   }
-  file = () => xmlFile(xml("Relationships", { xmlns: REL }, ...this.list.map((r, i) => xml("Relationship", { Id: `rId${i + 1}`, Type: r.type.includes(":") ? r.type : `${R}/${r.type}`, Target: r.target }))));
+  file = () => xmlFile(xml("Relationships", { xmlns: REL }, ...this.list.map((r, i) => xml("Relationship", { Id: `rId${i + 1}`, Type: r.type.includes(":") ? r.type : `${R}/${r.type}`, Target: r.target, TargetMode: r.external ? "External" : null }))));
 }
 
 class Writer {
@@ -204,11 +205,24 @@ class Writer {
     return xml(name, { rot: turn || null }, xml("a:off", { x: x ?? 0, y: y ?? 0 }), xml("a:ext", { cx: cx ?? 0, cy: cy ?? 0 }), children && xml("a:chOff", { x: x ?? 0, y: y ?? 0 }), children && xml("a:chExt", { cx: cx ?? 0, cy: cy ?? 0 }));
   }
 
+  private click(action: SceneNode["action"]): string | null {
+    if (!action) return null;
+    if (action.type === "toggle") {
+      this.lose("animation");
+      return null;
+    }
+    if (action.type === "url") return xml("a:hlinkClick", { "r:id": this.rels.add("hyperlink", action.url, true) });
+    if (action.type === "go") return xml("a:hlinkClick", { "r:id": "", action: `ppaction://hlinkshowjump?jump=${JUMPS[action.to]}` });
+    const number = this.doc.slideOrder.indexOf(action.slide) + 1;
+    return number > 0 ? xml("a:hlinkClick", { "r:id": this.rels.add("slide", `slide${number}.xml`), action: "ppaction://hlinksldjump" }) : null;
+  }
+
   private object(n: SceneNode): string {
     const id = this.nextId++;
     this.ids.set(n.id, id);
     if (n.blur || n.blend !== "normal") this.lose("effect");
-    const about = (extra: string | null = null) => xml("p:cNvPr", { id, name: n.name || `Object ${id}`, hidden: n.visible ? null : 1 }, extra);
+    const click = this.click(n.action);
+    const about = (extra: string | null = click) => xml("p:cNvPr", { id, name: n.name || `Object ${id}`, hidden: n.visible ? null : 1 }, extra);
     switch (n.type) {
       case "text":
         return this.text(n, about());

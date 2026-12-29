@@ -18,7 +18,7 @@ export type SlideSizePreset = keyof typeof SLIDE_SIZES;
 export const solid = (color: string, opacity = 1): Paint => ({ type: "solid", color, opacity });
 
 const base = (name: string, rect: Rect) => ({
-  id: createId(), name, ...rect, rotation: 0, opacity: 1, visible: true, locked: false, groups: [], part: null, shadow: null, blur: null, blend: "normal" as const,
+  id: createId(), name, ...rect, rotation: 0, opacity: 1, visible: true, locked: false, groups: [], part: null, action: null, shadow: null, blur: null, blend: "normal" as const,
 });
 
 export const DEFAULT_TEXT_STYLE: TextStyle = {

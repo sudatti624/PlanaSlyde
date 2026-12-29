@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Crop, Group, Lock, Maximize, Scissors, SlidersHorizontal, Component, PanelsTopLeft, RefreshCw, Rows3, Spline, SquareDashedMousePointer, Trash2, Ungroup } from "lucide-react";
 import { ContextMenu } from "radix-ui";
+import { keyOf } from "@/editor/commands";
 import { deleteSelection, duplicateSelection, groupSelection, restackSelection, selectAll, ungroupSelection, updateSelection } from "@/editor/actions";
 import { copySelection, pasteAt } from "@/editor/clipboard";
 import type { CanvasController } from "@/editor/CanvasController";
@@ -33,7 +34,7 @@ export function CanvasMenu({ controller }: { controller: CanvasController | null
             <ContextMenu.Item className={menuItem} onSelect={() => copySelection(true)}><Scissors aria-hidden />{t("cut")}<span className={menuShortcut}>Ctrl+X</span></ContextMenu.Item>
             <ContextMenu.Item className={menuItem} onSelect={() => copySelection()}><Copy aria-hidden />{t("copy")}<span className={menuShortcut}>Ctrl+C</span></ContextMenu.Item>
             {paste}
-            <ContextMenu.Item className={menuItem} onSelect={duplicateSelection}><CopyPlus aria-hidden />{t("duplicate")}<span className={menuShortcut}>Ctrl+D</span></ContextMenu.Item>
+            <ContextMenu.Item className={menuItem} onSelect={duplicateSelection}><CopyPlus aria-hidden />{t("duplicate")}<span className={menuShortcut}>{keyOf("duplicate")}</span></ContextMenu.Item>
             <ContextMenu.Item className={menuItem} onSelect={() => updateSettings({ rightOpen: true, rightTab: "format" })}><SlidersHorizontal aria-hidden />{t("details")}{!editsText && <span className={menuShortcut}>{t("doubleClick")}</span>}</ContextMenu.Item>
             <ContextMenu.Separator className={menuSeparator} />
             {selection.length === 1 && (first?.type === "image" || first?.type === "video") && !first.locked && (
@@ -50,17 +51,17 @@ export function CanvasMenu({ controller }: { controller: CanvasController | null
             )}
             {table && <TableItems table={table} menu="context" />}
             {table && <ContextMenu.Separator className={menuSeparator} />}
-            <ContextMenu.Item className={menuItem} onSelect={() => restackSelection("front")}><ArrowUpToLine aria-hidden />{t("toFront")}<span className={menuShortcut}>Ctrl+Shift+]</span></ContextMenu.Item>
-            <ContextMenu.Item className={menuItem} onSelect={() => restackSelection("forward")}><ArrowUp aria-hidden />{t("forward")}<span className={menuShortcut}>Ctrl+]</span></ContextMenu.Item>
-            <ContextMenu.Item className={menuItem} onSelect={() => restackSelection("backward")}><ArrowDown aria-hidden />{t("backward")}<span className={menuShortcut}>Ctrl+[</span></ContextMenu.Item>
-            <ContextMenu.Item className={menuItem} onSelect={() => restackSelection("back")}><ArrowDownToLine aria-hidden />{t("toBack")}<span className={menuShortcut}>Ctrl+Shift+[</span></ContextMenu.Item>
-            {slide && canGroup(slide.nodes, selection) && <ContextMenu.Item className={menuItem} onSelect={groupSelection}><Group aria-hidden />{t("group")}<span className={menuShortcut}>Ctrl+G</span></ContextMenu.Item>}
-            {slide && canUngroup(slide.nodes, selection) && <ContextMenu.Item className={menuItem} onSelect={ungroupSelection}><Ungroup aria-hidden />{t("ungroup")}<span className={menuShortcut}>Ctrl+Shift+G</span></ContextMenu.Item>}
-            {slide && (selectedGroup(slide.nodes, selection) !== null || canGroup(slide.nodes, selection)) && <ContextMenu.Item className={menuItem} onSelect={toggleStack}><Rows3 aria-hidden />{t(slide.stacks.some((s) => s.group === selectedGroup(slide.nodes, selection)) ? "stackOff" : "stack")}<span className={menuShortcut}>Shift+A</span></ContextMenu.Item>}
+            <ContextMenu.Item className={menuItem} onSelect={() => restackSelection("front")}><ArrowUpToLine aria-hidden />{t("toFront")}<span className={menuShortcut}>{keyOf("toFront")}</span></ContextMenu.Item>
+            <ContextMenu.Item className={menuItem} onSelect={() => restackSelection("forward")}><ArrowUp aria-hidden />{t("forward")}<span className={menuShortcut}>{keyOf("forward")}</span></ContextMenu.Item>
+            <ContextMenu.Item className={menuItem} onSelect={() => restackSelection("backward")}><ArrowDown aria-hidden />{t("backward")}<span className={menuShortcut}>{keyOf("backward")}</span></ContextMenu.Item>
+            <ContextMenu.Item className={menuItem} onSelect={() => restackSelection("back")}><ArrowDownToLine aria-hidden />{t("toBack")}<span className={menuShortcut}>{keyOf("toBack")}</span></ContextMenu.Item>
+            {slide && canGroup(slide.nodes, selection) && <ContextMenu.Item className={menuItem} onSelect={groupSelection}><Group aria-hidden />{t("group")}<span className={menuShortcut}>{keyOf("group")}</span></ContextMenu.Item>}
+            {slide && canUngroup(slide.nodes, selection) && <ContextMenu.Item className={menuItem} onSelect={ungroupSelection}><Ungroup aria-hidden />{t("ungroup")}<span className={menuShortcut}>{keyOf("ungroup")}</span></ContextMenu.Item>}
+            {slide && (selectedGroup(slide.nodes, selection) !== null || canGroup(slide.nodes, selection)) && <ContextMenu.Item className={menuItem} onSelect={toggleStack}><Rows3 aria-hidden />{t(slide.stacks.some((s) => s.group === selectedGroup(slide.nodes, selection)) ? "stackOff" : "stack")}<span className={menuShortcut}>{keyOf("autoLayout")}</span></ContextMenu.Item>}
             <ContextMenu.Separator className={menuSeparator} />
             {doc && slide && instanceOf(doc, slide, selection)
               ? <ContextMenu.Item className={menuItem} onSelect={updateComponent}><RefreshCw aria-hidden />{t("updateComponentAll")}</ContextMenu.Item>
-              : <ContextMenu.Item className={menuItem} onSelect={createComponent}><Component aria-hidden />{t("makeComponent")}<span className={menuShortcut}>Ctrl+Shift+K</span></ContextMenu.Item>}
+              : <ContextMenu.Item className={menuItem} onSelect={createComponent}><Component aria-hidden />{t("makeComponent")}<span className={menuShortcut}>{keyOf("component")}</span></ContextMenu.Item>}
             {doc && slide && !doc.masters.includes(slide.id) && <ContextMenu.Item className={menuItem} onSelect={moveToMaster}><PanelsTopLeft aria-hidden />{t("moveToMaster")}</ContextMenu.Item>}
             <ContextMenu.Separator className={menuSeparator} />
             <ContextMenu.Item className={menuItem} onSelect={() => updateSelection("hVisibility", (n) => ({ ...n, locked: true }))}><Lock aria-hidden />{t("lock")}</ContextMenu.Item>
@@ -70,8 +71,8 @@ export function CanvasMenu({ controller }: { controller: CanvasController | null
         ) : (
           <>
             {paste}
-            <ContextMenu.Item className={menuItem} onSelect={selectAll}><SquareDashedMousePointer aria-hidden />{t("selectAll")}<span className={menuShortcut}>Ctrl+A</span></ContextMenu.Item>
-            <ContextMenu.Item className={menuItem} onSelect={() => controller?.fit()}><Maximize aria-hidden />{t("zoomFit")}<span className={menuShortcut}>Ctrl+0</span></ContextMenu.Item>
+            <ContextMenu.Item className={menuItem} onSelect={selectAll}><SquareDashedMousePointer aria-hidden />{t("selectAll")}<span className={menuShortcut}>{keyOf("selectAll")}</span></ContextMenu.Item>
+            <ContextMenu.Item className={menuItem} onSelect={() => controller?.fit()}><Maximize aria-hidden />{t("zoomFit")}<span className={menuShortcut}>{keyOf("zoomFit")}</span></ContextMenu.Item>
           </>
         )}
       </ContextMenu.Content>

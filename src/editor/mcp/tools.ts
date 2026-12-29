@@ -16,7 +16,7 @@ import { suggestStack, withStack } from "@/engine/stack";
 import { fitChanged, selectedGroup } from "../reuseActions";
 import { localPath, parsePath, pathData } from "@/engine/path";
 import { createIcon, findIcons, iconNamed, loadIcons, type Icon } from "../icons";
-import { BLEND_MODES, blurSchema, cropSchema, CHART_KINDS, chartSeriesSchema, chartStyleSchema, LEGEND_PLACES, animationSchema, cellStyleSchema, playbackSchema, IMAGE_MIME_TYPES, DEFAULT_PATTERN, LIMITS, STACK_DIRECTIONS, stackSchema, paintSchema, patternSchema, tableHeaderSchema, VALIGNS, SHAPE_KINDS, shadowSchema, strokeSchema, textStyleSchema, transitionSchema, type PlanaDocument, type SceneNode, type Slide, type ChartNode, type TableNode } from "@/engine/model";
+import { BLEND_MODES, blurSchema, cropSchema, CHART_KINDS, chartSeriesSchema, chartStyleSchema, LEGEND_PLACES, actionSchema, animationSchema, cellStyleSchema, playbackSchema, IMAGE_MIME_TYPES, DEFAULT_PATTERN, LIMITS, STACK_DIRECTIONS, stackSchema, paintSchema, patternSchema, tableHeaderSchema, VALIGNS, SHAPE_KINDS, shadowSchema, strokeSchema, textStyleSchema, transitionSchema, type PlanaDocument, type SceneNode, type Slide, type ChartNode, type TableNode } from "@/engine/model";
 import { createChart, isValidChart, styleChart } from "@/engine/chart";
 import * as table from "@/engine/table";
 import type { McpPermission } from "@/platform";
@@ -90,6 +90,7 @@ const placement = {
   opacity: unit.optional(),
   shadow: shadowSchema.nullable().optional().describe("Offsets and blur in pixels. x 0 and y 0 make a glow. null removes it"),
   blur: blurSchema.nullable().optional().describe("radius in pixels. target object blurs the object itself. target behind makes shapes look like frosted glass: give them a fill with an opacity of about 0.3, and leave blend at normal"),
+  action: actionSchema.nullable().optional().describe("What a click does during the presentation. url opens a page, slide goes to a slide by id, go moves to the next, previous, first or last slide or ends, toggle shows and hides other objects of the slide by id. Objects with visible false wait hidden until their button shows them"),
   blend: z.enum(BLEND_MODES).optional().describe("How the object is mixed with what is behind it. Default normal"),
 };
 const style = textStyleSchema.partial().describe("fontFamily is \"sans\", the font of the app, or the exact name of a font installed on this computer. Defaults: sans, 48 px, weight 400, #202020, left, line height 1.5, not italic, not underlined, list \"none\", no background, no outline. The padding of a background reaches over the text box. A list puts a marker in front of every line of the text that is not empty, so do not type bullets or numbers yourself");
@@ -202,8 +203,8 @@ function checkChart(node: ChartNode): ChartNode {
 }
 
 function build(input: ObjectInput, icons: ReadonlyMap<string, Icon> | null = null): SceneNode {
-  const { name, rotation = 0, opacity = 1, shadow = null, blur = null, blend = "normal" } = input;
-  const extra = { rotation, opacity, shadow, blur, blend };
+  const { name, rotation = 0, opacity = 1, shadow = null, blur = null, blend = "normal", action = null } = input;
+  const extra = { rotation, opacity, shadow, blur, blend, action };
   if (input.type === "text") {
     const node = createText(name ?? t("text"), input.text, { x: input.x, y: input.y, width: Math.max(1, input.width), height: 0 }, defined(input.style ?? {}));
     // Rotation turns around the centre, so the height has to be known first.

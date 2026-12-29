@@ -5,6 +5,7 @@
  */
 import { boundsOf, centerOf, rotatePoint, unionBounds, type Frame, type Point } from "./geometry";
 import { createId } from "./id";
+import { copyAction } from "./links";
 import { copyGroups, selectionUnits, ungroupNodes } from "./groups";
 import type { Component, PlanaDocument, SceneNode, Slide, Stack } from "./model";
 import { copyStacks } from "./stack";
@@ -49,7 +50,7 @@ function define(id: string, name: string, nodes: readonly SceneNode[], stacks: r
     used.add(part);
     parts.set(n.id, part);
   }
-  const inner = nodes.map((n) => ({ ...n, id: parts.get(n.id) ?? n.id, part: null, groups: group === null ? [] : n.groups.slice(n.groups.indexOf(group) + 1) }));
+  const inner = nodes.map((n) => ({ ...n, id: parts.get(n.id) ?? n.id, part: null, action: copyAction(n.action, parts), groups: group === null ? [] : n.groups.slice(n.groups.indexOf(group) + 1) }));
   const groups = new Set(group === null ? [] : [group, ...inner.flatMap((n) => n.groups)]);
   return { component: { id, name, nodes: inner, group, stacks: stacks.filter((s) => groups.has(s.group)) }, parts };
 }
@@ -77,8 +78,9 @@ export function placeComponent(component: Component, at: Point): { nodes: SceneN
   const outer = component.group === null || component.nodes.length < 2 ? [] : [component.group];
   const originals = component.nodes.map((n) => ({ ...n, groups: [...outer, ...n.groups] }));
   const groups = copyGroups(originals, originals);
+  const ids = new Map(originals.map((n) => [n.id, createId()]));
   const nodes = originals.map((n) => ({
-    ...n, id: createId(), x: n.x + at.x - middle.x, y: n.y + at.y - middle.y, groups: groups(n.groups), part: { component: component.id, node: n.id },
+    ...n, id: ids.get(n.id) ?? n.id, action: copyAction(n.action, ids), x: n.x + at.x - middle.x, y: n.y + at.y - middle.y, groups: groups(n.groups), part: { component: component.id, node: n.id },
   }));
   return { nodes, stacks: copyStacks(component.stacks, originals, nodes) };
 }
@@ -170,6 +172,11 @@ function rebuild(slide: Slide, instance: Instance, old: Component, next: Compone
     const link = { component: next.id, node: part.id };
     if (own && base && !reset) return { ...updatePart(own, base, part, place, place), groups, part: link };
     return { ...part, ...place(part), id: own?.id ?? createId(), groups, part: link };
+  });
+  // In the definition, buttons name the parts.
+  const placed = new Map(fresh.map((n) => [n.part?.node ?? "", n.id]));
+  fresh.forEach((n, i) => {
+    fresh[i] = { ...n, action: copyAction(n.action, placed) };
   });
   // Things that somebody put into this one only.
   const kept = instance.nodes.filter((n) => n.part?.component !== old.id || (mine.get(n.part.node) !== n && after.has(n.part.node)));

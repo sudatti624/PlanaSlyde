@@ -29,13 +29,14 @@ export const Button = ({ className, variant, size, ...props }: ButtonProps) => (
 interface IconButtonProps extends ButtonProps {
   icon: LucideIcon;
   label: string;
-  shortcut?: string | undefined;
+  /** Its key is shown next to the name. */
+  command?: string | undefined;
   active?: boolean;
   side?: "top" | "bottom" | "left" | "right";
 }
 
-export const IconButton = ({ icon: Icon, label, shortcut, active, side, size = "icon", ...props }: IconButtonProps) => (
-  <Tip label={label} shortcut={shortcut} side={side}>
+export const IconButton = ({ icon: Icon, label, command, active, side, size = "icon", ...props }: IconButtonProps) => (
+  <Tip label={label} command={command} side={side}>
     <Button size={size} aria-label={label} aria-pressed={active} data-active={active} {...props}>
       <Icon aria-hidden />
     </Button>
