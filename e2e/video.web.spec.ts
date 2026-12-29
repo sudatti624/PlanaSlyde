@@ -2,6 +2,9 @@ import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { addFile } from "./media";
 
+/** Every picture is drawn and encoded without a GPU on CI machines: over a minute and a half for five seconds of film even on a fast computer. */
+const PATIENCE = process.env.CI ? 420_000 : 90_000;
+
 let errors: string[];
 test.beforeEach(async ({ page }) => {
   errors = [];
@@ -32,7 +35,7 @@ async function start(page: Page, format: string, size: RegExp) {
 }
 
 async function save(page: Page, name: string): Promise<string> {
-  const download = page.waitForEvent("download", { timeout: 90_000 });
+  const download = page.waitForEvent("download", { timeout: PATIENCE });
   await page.getByRole("button", { name: "保存先を選ぶ…" }).click();
   await (await download).saveAs(`test-results/${name}`);
   await expect(page.getByRole("status").filter({ hasText: "書き出しました" })).toBeVisible();
@@ -68,7 +71,7 @@ const look = (page: Page, data: string, mime: string, moments: number[]) => page
 }, [data, mime, moments] as const);
 
 test("exports a WebM video with the video and the next slide", async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(PATIENCE + 30_000);
   await add(page, "colors.mp4");
   await page.getByRole("button", { name: "スライドを追加" }).click();
   const dialog = await start(page, "WebM", /1280/);
@@ -82,7 +85,7 @@ test("exports a WebM video with the video and the next slide", async ({ page }) 
 });
 
 test("exports MP4 with the sound of a file", async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(PATIENCE + 30_000);
   test.skip(!(await page.evaluate(async () => (await VideoEncoder.isConfigSupported({ codec: "avc1.640028", width: 1280, height: 720 })).supported)), "no encoder for H.264");
   await add(page, "colors.webm", "tone.mp3");
   await start(page, "MP4", /1280/);
@@ -92,14 +95,14 @@ test("exports MP4 with the sound of a file", async ({ page }) => {
 });
 
 test("exports WebM without the background", async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(PATIENCE + 30_000);
   const dialog = await start(page, "WebM", /1280/);
   await dialog.getByRole("switch", { name: /背景を透過/ }).click();
   expect((await look(page, await save(page, "clear.webm"), "video/webm", [0.2])).colors).toEqual(["clear"]);
 });
 
 test("exports a GIF, and stops when told", async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(PATIENCE + 30_000);
   await add(page, "colors.mp4");
   await start(page, "GIF", /480/);
   const data = await save(page, "film.gif");
