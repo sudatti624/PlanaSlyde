@@ -2,7 +2,8 @@
 import { buildTimeline, evaluate, isMoving, type Poses, type Timeline } from "@/engine/animation";
 import { defaultEdge } from "@/engine/flow";
 import { slideRect } from "@/engine/flowGeometry";
-import type { FlowEdge, PlanaDocument, TextNode, Transition } from "@/engine/model";
+import type { FlowEdge, PlanaDocument, Transition } from "@/engine/model";
+import { textsOf } from "@/engine/table";
 import { evaluateTransition } from "@/engine/transition";
 import { usedAssetIds } from "@/engine/commands";
 import type { PlayerRenderer } from "@/renderer/PlayerRenderer";
@@ -56,7 +57,7 @@ export class Player {
       const bytes = assetBytes(id);
       return info && bytes ? this.renderer.loadTexture(id, bytes, info.mime) : undefined;
     });
-    const texts = Object.values(this.doc.slides).flatMap((s) => s.nodes.filter((n): n is TextNode => n.type === "text"));
+    const texts = Object.values(this.doc.slides).flatMap((s) => textsOf(s.nodes));
     await Promise.all([loadFonts(texts), ...images]);
     this.enter(finished);
   }

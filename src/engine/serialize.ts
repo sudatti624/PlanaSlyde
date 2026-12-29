@@ -4,7 +4,8 @@
  */
 import { usedAssetIds } from "./commands";
 import { migrate, type RawDocument } from "./migrations";
-import { documentMetaSchema, flowSchema, slideSchema, type AssetInfo, type ImageMime, type PlanaDocument, type Slide } from "./model";
+import { ownersOf } from "./table";
+import { documentMetaSchema, flowSchema, LIMITS, slideSchema, type AssetInfo, type ImageMime, type PlanaDocument, type Slide } from "./model";
 
 export type Files = Map<string, Uint8Array>;
 
@@ -80,6 +81,9 @@ export function deserializeDocument(files: Files): { doc: PlanaDocument; assets:
     const slide = parse(slideSchema, raw.slides.get(id), path);
     if (slide.id !== id) throw new DocumentFormatError(`Slide id mismatch: ${path}`);
     if (new Set(slide.nodes.map((n) => n.id)).size !== slide.nodes.length) throw new DocumentFormatError(`Duplicate object id: ${path}`);
+    for (const n of slide.nodes)
+      if (n.type === "table" && (n.cells.length !== n.rows.length || n.cells.some((line) => line.length !== n.columns.length) || n.rows.length * n.columns.length > LIMITS.tableCells || !ownersOf(n.cells)))
+        throw new DocumentFormatError(`Invalid table: ${path}`);
     const nodeIds = new Set(slide.nodes.map((n) => n.id));
     if (slide.animations.some((a) => !nodeIds.has(a.nodeId)) || new Set(slide.animations.map((a) => a.id)).size !== slide.animations.length)
       throw new DocumentFormatError(`Invalid animations: ${path}`);

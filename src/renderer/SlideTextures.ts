@@ -1,5 +1,6 @@
 import { Rectangle, type Renderer, type Texture } from "pixi.js";
-import type { Slide, TextNode } from "@/engine/model";
+import type { Slide } from "@/engine/model";
+import { textsOf } from "@/engine/table";
 import { SlideView, type Size } from "./SlideView";
 import { fontsReady, loadFonts } from "./text";
 import type { TextureStore } from "./TextureStore";
@@ -35,7 +36,7 @@ export class SlideTextures {
       return entry?.texture ?? null;
     }
     this.budget--;
-    const texts = slide.nodes.filter((n): n is TextNode => n.type === "text");
+    const texts = textsOf(slide.nodes);
     const complete = texts.every(fontsReady);
     if (!complete) void loadFonts(texts).then(() => this.invalidate(slide.id));
     // An incomplete picture is replaced once its fonts have arrived, not on every frame.

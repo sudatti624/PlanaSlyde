@@ -7,12 +7,13 @@ import { DropdownMenu, Popover } from "radix-ui";
 import { useRef } from "react";
 import { addSlide, alignSelection, distributeSelection, groupSelection, insertImages, isBold, restackSelection, styleText, toggleText, ungroupSelection, updateSelection } from "@/editor/actions";
 import { redoChange, sealHistory, undoChange } from "@/editor/documentStore";
-import { editorStore, type Tool } from "@/editor/editorStore";
+import { cellsIn, editorStore, textStyleOf, type Tool } from "@/editor/editorStore";
 import { updateSettings, type RightTab } from "@/editor/settings";
 import { shortcutOf } from "@/editor/shortcuts";
 import type { Alignment, StackMove } from "@/engine/commands";
+import { styleCells } from "@/engine/table";
 import { canGroup, canUngroup, selectionUnits } from "@/engine/groups";
-import { IMAGE_MIME_TYPES, SHAPE_KINDS, type ListType, type SceneNode, type ShapeKind, type TextNode } from "@/engine/model";
+import { IMAGE_MIME_TYPES, SHAPE_KINDS, type ListType, type SceneNode, type ShapeKind, type TableNode, type TextNode, type TextStyle } from "@/engine/model";
 import type { MessageKey } from "@/i18n/messages";
 import { useDocumentState, useEditor, useSelectedNodes, useSettings, useSlide, useT } from "../hooks";
 import { Button, IconButton } from "../primitives/Button";
@@ -22,6 +23,7 @@ import { Tip } from "../primitives/Tip";
 import { Corners, hasCorners, type CornerNode } from "../panels/Corners";
 import { MARKERS, setTextBackground, ShadowPresets } from "../panels/Effects";
 import { FontPicker } from "./FontPicker";
+import { CellFillButton, InsertTable, TableMenu } from "./TableTools";
 import { LayoutMenu } from "./LayoutMenu";
 import { SHAPE_TOOLS } from "./tools";
 
@@ -45,16 +47,20 @@ const ORDER: [StackMove, LucideIcon, MessageKey, string][] = [
 const setTool = (tool: Tool) => editorStore.setState({ tool });
 const isShape = (tool: Tool): tool is ShapeKind => (SHAPE_KINDS as readonly string[]).includes(tool);
 
+/** Every text goes to its own next size. The cells of a table get the same one. */
 const resizeText = (up: boolean) =>
   updateSelection("hStyle", (n) => {
-    if (n.type !== "text") return n;
-    const { fontSize } = n.style;
-    const next = up ? SIZES.find((s) => s > fontSize + 0.01) : SIZES.findLast((s) => s < fontSize - 0.01);
-    return next === undefined ? n : { ...n, style: { ...n.style, fontSize: next } };
+    const state = editorStore.getState();
+    const style = textStyleOf(n, state);
+    if (!style) return n;
+    const fontSize = up ? SIZES.find((s) => s > style.fontSize + 0.01) : SIZES.findLast((s) => s < style.fontSize - 0.01);
+    if (fontSize === undefined) return n;
+    if (n.type === "table") return styleCells(n, cellsIn(n, state), { fontSize });
+    return n.type === "text" ? { ...n, style: { ...n.style, fontSize } } : n;
   });
 
 function colorOf(n: SceneNode): string | null {
-  if (n.type === "text") return n.style.color;
+  if (n.type === "text" || n.type === "table") return textStyleOf(n, editorStore.getState())?.color ?? null;
   if (n.type === "image") return null;
   if (n.shape === "line") return n.stroke?.color ?? null;
   return n.fill?.type === "solid" ? n.fill.color : (n.fill?.stops[0]?.color ?? "#FFFFFF");
@@ -62,6 +68,7 @@ function colorOf(n: SceneNode): string | null {
 const setColor = (color: string) =>
   updateSelection("hStyle", (n) => {
     if (n.type === "text") return { ...n, style: { ...n.style, color } };
+    if (n.type === "table") return styleCells(n, cellsIn(n, editorStore.getState()), { color });
     if (n.type === "image") return n;
     if (n.shape === "line") return { ...n, stroke: { opacity: 1, width: 6, ...n.stroke, color } };
     return { ...n, fill: { type: "solid", color, opacity: n.fill?.opacity ?? 1 } };
@@ -70,8 +77,12 @@ const setColor = (color: string) =>
 const Divider = () => <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-line" />;
 /** Names next to the icons, as long as the window has room for them. */
 const wide = "max-[1440px]:hidden";
+/** Everyone knows the pictures for these. */
+const widest = "max-[1640px]:hidden";
 /** The panel and the keyboard offer these as well, so they are the first to go. */
-const roomy = "max-[1140px]:hidden";
+const roomy = "max-[1220px]:hidden";
+/** The field between them can be changed with the arrow keys. */
+const spare = "max-[1100px]:hidden";
 
 function Insert() {
   const t = useT();
@@ -83,14 +94,14 @@ function Insert() {
     <>
       <IconButton icon={MousePointer2} label={t("toolSelect")} shortcut={shortcutOf("select")} active={tool === "select"} onClick={() => setTool("select")} />
       <Tip label={t("toolText")} shortcut={shortcutOf("text")}>
-        <Button className="px-2.5" aria-label={t("toolText")} aria-pressed={tool === "text"} data-active={tool === "text"} onClick={() => setTool("text")}><Type aria-hidden /><span className={wide}>{t("toolText")}</span></Button>
+        <Button className="px-2.5" aria-label={t("toolText")} aria-pressed={tool === "text"} data-active={tool === "text"} onClick={() => setTool("text")}><Type aria-hidden /><span className={widest}>{t("toolText")}</span></Button>
       </Tip>
       <Tip label={t("toolImage")}>
-        <Button className="px-2.5" aria-label={t("toolImage")} onClick={() => files.current?.click()}><Image aria-hidden /><span className={wide}>{t("toolImage")}</span></Button>
+        <Button className="px-2.5" aria-label={t("toolImage")} onClick={() => files.current?.click()}><Image aria-hidden /><span className={widest}>{t("toolImage")}</span></Button>
       </Tip>
       <DropdownMenu.Root>
         <DropdownMenu.Trigger asChild>
-          <Button className="gap-1.5 px-2.5" aria-label={t("toolShape")} title={t("toolShape")} data-active={shape !== null}><ShapeIcon aria-hidden /><span className={wide}>{t("toolShape")}</span><ChevronDown className="!size-3.5 text-ink-soft" aria-hidden /></Button>
+          <Button className="gap-1.5 px-2.5" aria-label={t("toolShape")} title={t("toolShape")} data-active={shape !== null}><ShapeIcon aria-hidden /><span className={widest}>{t("toolShape")}</span><ChevronDown className="!size-3.5 text-ink-soft" aria-hidden /></Button>
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content align="start" sideOffset={6} className={menuContent} onCloseAutoFocus={(e) => e.preventDefault()}>
@@ -101,6 +112,7 @@ function Insert() {
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
+      <InsertTable labelClass={widest} />
       <input
         ref={files}
         type="file"
@@ -188,7 +200,7 @@ function ShadowButton({ node }: { node: SceneNode }) {
   return (
     <Popover.Root onOpenChange={sealHistory}>
       <Popover.Trigger asChild>
-        <Button className="px-2.5" aria-label={t("shadow")} title={t("shadow")}><Blend aria-hidden />{node.type !== "text" && <span className={wide}>{t("shadow")}</span>}</Button>
+        <Button className="px-2.5" aria-label={t("shadow")} title={t("shadow")}><Blend aria-hidden />{node.type !== "text" && node.type !== "table" && <span className={wide}>{t("shadow")}</span>}</Button>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content align="start" sideOffset={6} className={`${menuContent} w-72 p-3`} onCloseAutoFocus={(e) => e.preventDefault()}><ShadowPresets node={node} /></Popover.Content>
@@ -275,28 +287,35 @@ function ArrangeMenu({ ids }: { ids: string[] }) {
 function SelectionTools() {
   const t = useT();
   const nodes = useSelectedNodes();
+  const cells = useEditor((s) => s.cells);
+  const selection = useEditor((s) => s.selection);
   if (nodes.length === 0)
     return <Button className="px-2.5" onClick={() => updateSettings({ rightTab: "format", rightOpen: true })}>{t("background")}</Button>;
   if (nodes.some((n) => n.locked)) return null;
-  const text = nodes.every((n) => n.type === "text") ? (nodes[0] as TextNode) : null;
+  const [first] = nodes;
+  const style: TextStyle | null = first && nodes.every((n) => n.type === "text" || n.type === "table") ? textStyleOf(first, { cells, selection }) : null;
+  const text = nodes.every((n) => n.type === "text") ? (first as TextNode) : null;
+  const table = nodes.length === 1 && first?.type === "table" ? (first satisfies TableNode) : null;
   const color = nodes.map(colorOf).find((c) => c !== null) ?? null;
   return (
     <div role="group" aria-label={t("selectionBar")} className="flex items-center gap-0.5">
-      {text && (
+      {table && <TableMenu table={table} />}
+      {style && (
         <>
-          <FontPicker value={text.style.fontFamily} onChange={(fontFamily) => styleText({ fontFamily })} />
-          <IconButton size="small" icon={Minus} label={t("fontSmaller")} onClick={() => resizeText(false)} />
-          <NumberInput label={t("fontSize")} value={text.style.fontSize} min={1} max={2000} className="w-14 flex-none [&_input]:px-1 [&_input]:text-center" onChange={(fontSize) => styleText({ fontSize }, "size")} />
-          <IconButton size="small" icon={Plus} label={t("fontLarger")} onClick={() => resizeText(true)} />
-          <IconButton icon={Bold} label={t("toggleBold")} shortcut="Ctrl+B" active={isBold(text.style)} onClick={() => toggleText("bold")} />
-          <IconButton className={roomy} icon={Italic} label={t("toggleItalic")} shortcut="Ctrl+I" active={text.style.italic} onClick={() => toggleText("italic")} />
-          <IconButton className={roomy} icon={Underline} label={t("toggleUnderline")} shortcut="Ctrl+U" active={text.style.underline} onClick={() => toggleText("underline")} />
+          <FontPicker value={style.fontFamily} onChange={(fontFamily) => styleText({ fontFamily })} />
+          <IconButton size="small" className={spare} icon={Minus} label={t("fontSmaller")} onClick={() => resizeText(false)} />
+          <NumberInput label={t("fontSize")} value={style.fontSize} min={1} max={2000} className="w-14 flex-none [&_input]:px-1 [&_input]:text-center" onChange={(fontSize) => styleText({ fontSize }, "size")} />
+          <IconButton size="small" className={spare} icon={Plus} label={t("fontLarger")} onClick={() => resizeText(true)} />
+          <IconButton icon={Bold} label={t("toggleBold")} shortcut="Ctrl+B" active={isBold(style)} onClick={() => toggleText("bold")} />
+          <IconButton className={roomy} icon={Italic} label={t("toggleItalic")} shortcut="Ctrl+I" active={style.italic} onClick={() => toggleText("italic")} />
+          <IconButton className={roomy} icon={Underline} label={t("toggleUnderline")} shortcut="Ctrl+U" active={style.underline} onClick={() => toggleText("underline")} />
         </>
       )}
-      {color && <ColorButton color={color} icon={text ? Baseline : PaintBucket} />}
+      {color && <ColorButton color={color} icon={style ? Baseline : PaintBucket} />}
       {text && <MarkerButton color={text.style.background?.color ?? null} />}
-      {text && <AlignMenu value={text.style.align} />}
-      {text && <ListMenu value={text.style.list} />}
+      {table && <CellFillButton table={table} />}
+      {style && <AlignMenu value={style.align} />}
+      {style && <ListMenu value={style.list} />}
       {nodes.every(hasCorners) && nodes[0] && <CornerButton node={nodes[0] as CornerNode} />}
       {nodes[0] && <ShadowButton node={nodes[0]} />}
       <ArrangeMenu ids={nodes.map((n) => n.id)} />
@@ -319,7 +338,7 @@ export function ToolBar() {
   const describe = (action: string, label: string | undefined) => (label ? `${action}: ${t(label as MessageKey)}` : action);
   return (
     <div role="toolbar" aria-label={t("tools")} className="flex h-12 shrink-0 items-center gap-0.5 rounded-[16px] border border-line bg-panel px-1.5">
-      <Tip label={t("addSlide")}><Button className="px-2.5" aria-label={t("addSlide")} onClick={() => addSlide()}><Plus aria-hidden /><span className="max-[1040px]:hidden">{t("slide")}</span></Button></Tip>
+      <Tip label={t("addSlide")}><Button className="px-2.5" aria-label={t("addSlide")} onClick={() => addSlide()}><Plus aria-hidden /><span className="max-[1100px]:hidden">{t("slide")}</span></Button></Tip>
       <LayoutMenu />
       <Divider />
       <IconButton icon={Undo2} label={describe(t("undo"), undoLabel)} shortcut="Ctrl+Z" disabled={!undoLabel} onClick={undoChange} />

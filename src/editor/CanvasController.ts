@@ -2,28 +2,30 @@
 import { createText, fitTextBox } from "@/engine/factory";
 import { defaultRoute } from "@/engine/flow";
 import { flowBounds } from "@/engine/flowGeometry";
-import { toDegrees, unionBounds, type Point } from "@/engine/geometry";
+import { centerOf, cornersOf, rotatePoint, toDegrees, unionBounds, type Point } from "@/engine/geometry";
 import { hitTest } from "@/engine/hitTest";
 import { pickUnit } from "@/engine/groups";
-import type { Flow, PlanaDocument } from "@/engine/model";
+import type { Flow, PlanaDocument, Slide } from "@/engine/model";
+import { cellAt, cellRange, changeCells, dividerAt, rangeRect, textsOf, type CellAddress } from "@/engine/table";
 import { HANDLES, handleAtPoint, handleDirection, selectionFrame, type Handle } from "@/engine/transform";
 import { fitRect, toWorld, zoomAt, type Insets, type Viewport } from "@/engine/viewport";
 import { EMPTY_OVERLAY, rotateHandlePosition, type OverlayState } from "@/renderer/Overlay";
 import type { SceneRenderer } from "@/renderer/SceneRenderer";
 import { cssFontFamily, loadFonts } from "@/renderer/text";
-import { finishTextEditing, startTextEditing } from "./actions";
+import { finishTextEditing, startCellEditing, startTextEditing } from "./actions";
 import { assetBytes, onAssetRegistered } from "./assets";
 import { currentDocument, documentStore } from "./documentStore";
-import { currentSlide, editorStore, select, selectedNodes, selectEdge, selectSlides, setView, type View } from "./editorStore";
+import { cellsIn, currentSlide, editorStore, select, selectCells, selectedNodes, selectedTable, selectEdge, selectSlides, setView, type View } from "./editorStore";
 import { animationPreview, stopAnimationPreview } from "./animationPreview";
 import { t, updateSettings } from "./settings";
 import { addSlideToFlow } from "./flowActions";
 import { beginFlowGesture, flowHitAt } from "./flowGestures";
-import { createGesture, marqueeGesture, moveGesture, resizeGesture, rotateGesture, type Feedback, type Gesture, type PointerInput } from "./gestures";
+import { cellsGesture, createGesture, dividerGesture, marqueeGesture, moveGesture, resizeGesture, rotateGesture, type Feedback, type Gesture, type PointerInput } from "./gestures";
 
 const DRAG_THRESHOLD = 3;
 const HANDLE_RADIUS = 14;
 const HIT_TOLERANCE = 4;
+const DIVIDER_REACH = 4;
 /** Keeps a flow of few slides from filling the whole canvas. */
 const MAX_FLOW_FIT = 0.3;
 const FLOW_TEXT = { light: { textColor: "#2B2735", mutedColor: "#8C869B" }, dark: { textColor: "#F2EFFA", mutedColor: "#8F88A3" } };
@@ -169,8 +171,14 @@ export class CanvasController {
     }
     const slide = currentSlide();
     const hit = slide && hitTest(slide, this.worldAt(clientX, clientY), HIT_TOLERANCE / this.viewport.zoom);
+    const table = selectedTable();
     if (!hit) select([]);
-    else if (!editorStore.getState().selection.includes(hit.id)) {
+    else if (table && hit.id === table.id) {
+      // Keeps the selected cells when the menu was opened on one of them.
+      const at = cellAt(table, this.menuPoint);
+      const range = cellsIn(table, editorStore.getState());
+      if (!range || at.row < range.top || at.row > range.bottom || at.column < range.left || at.column > range.right) selectCells(table.id, at);
+    } else if (!editorStore.getState().selection.includes(hit.id)) {
       const unit = pickUnit(slide.nodes, hit, editorStore.getState().scope);
       select(unit.ids, unit.scope);
     }
@@ -203,11 +211,23 @@ export class CanvasController {
       return;
     }
     const { editing } = editorStore.getState();
-    this.renderer.setScene({ slide, size: doc.slideSize, hiddenNodeId: editing?.nodeId ?? null });
-    this.requestFonts(slide.nodes.filter((n) => n.type === "text"));
+    const shown = editing?.cell ? this.withoutCell(slide, editing.nodeId, editing.cell) : slide;
+    this.renderer.setScene({ slide: shown, size: doc.slideSize, hiddenNodeId: editing && !editing.cell ? editing.nodeId : null });
+    this.requestFonts(textsOf(slide.nodes));
     this.updateOverlay();
     this.updateCursor(null);
   };
+
+  private emptied: { slide: Slide; cell: CellAddress; result: Slide } | null = null;
+  /** The text of the edited cell is shown by the field for typing. */
+  private withoutCell(slide: Slide, nodeId: string, cell: CellAddress): Slide {
+    if (this.emptied?.slide !== slide || this.emptied.cell !== cell)
+      this.emptied = {
+        slide, cell,
+        result: { ...slide, nodes: slide.nodes.map((n) => (n.id === nodeId && n.type === "table" ? changeCells(n, cellRange(n, cell), (c) => ({ ...c, text: "" })) : n)) },
+      };
+    return this.emptied.result;
+  }
 
   private syncFlow(doc: PlanaDocument): void {
     const { flowSelection, edgeId } = editorStore.getState();
@@ -250,6 +270,9 @@ export class CanvasController {
     const hover = this.hoverId && !selection.includes(this.hoverId) ? currentSlide()?.nodes.find((n) => n.id === this.hoverId) : undefined;
     const around = hover && pickUnit(currentSlide()?.nodes ?? [], hover, scope).ids;
     const hoverFrame = around ? selectionFrame(currentSlide()?.nodes.filter((n) => around.includes(n.id)) ?? []) : null;
+    const table = selectedTable();
+    const range = table && cellsIn(table, editorStore.getState());
+    const area = table && range && rangeRect(table, range);
     const state: OverlayState = {
       ...EMPTY_OVERLAY,
       outlines: nodes.length > 1 ? nodes : [],
@@ -258,6 +281,7 @@ export class CanvasController {
       hover: hoverFrame,
       marquee: this.feedback.marquee ?? null,
       guides: this.feedback.guides ?? [],
+      cells: table && area && cornersOf({ ...area, x: area.x + table.x, y: area.y + table.y, rotation: 0 }).map((p) => rotatePoint(p, table.rotation, centerOf(table))),
     };
     this.renderer.setOverlay(state);
   }
@@ -324,6 +348,16 @@ export class CanvasController {
 
     const hit = hitTest(slide, input.world, HIT_TOLERANCE / this.viewport.zoom);
     if (!hit) return marqueeGesture(input);
+    const table = selectedTable();
+    if (table && hit.id === table.id) {
+      const from = editorStore.getState().cells?.from;
+      if (input.shift && from && cellsIn(table, editorStore.getState())) return cellsGesture(input, table, from);
+      const edit = () => startCellEditing(table.id, cellAt(table, input.world));
+      if (!input.shift && !input.alt) {
+        const divider = dividerAt(table, input.world, DIVIDER_REACH / this.viewport.zoom);
+        return divider ? dividerGesture(input, table, divider.axis, divider.index, edit) : moveGesture(input, slide, doc.slideSize, this.viewport.zoom, edit);
+      }
+    }
     const unit = pickUnit(slide.nodes, hit, editorStore.getState().scope);
     const wasOnly = selection.length === unit.ids.length && unit.ids.every((id) => selection.includes(id));
     let onClick: (() => void) | undefined;
@@ -406,6 +440,9 @@ export class CanvasController {
       if (hit.type === "text") {
         select([hit.id], hit.groups);
         startTextEditing(hit);
+      } else if (hit.type === "table") {
+        if (hit.groups.length > 0) select([hit.id], hit.groups);
+        startCellEditing(hit.id, cellAt(hit, this.worldAt(e.clientX, e.clientY)));
       } else if (hit.groups.length > 0) {
         const inner = pickUnit(slide.nodes, hit, hit.groups.slice(0, Math.min(hit.groups.length, editorStore.getState().scope.length + 1)));
         const { selection } = editorStore.getState();
@@ -469,7 +506,13 @@ export class CanvasController {
       const handle = this.handleAt(screen);
       if (handle === "rotate") cursor = "alias";
       else if (handle) cursor = resizeCursor(handle, selectionFrame(selectedNodes())?.rotation ?? 0);
-      else if (this.hoverId) cursor = "move";
+      else {
+        const table = selectedTable();
+        const divider = table && !table.locked && this.hoverId === table.id && dividerAt(table, toWorld(screen, this.viewport), DIVIDER_REACH / this.viewport.zoom);
+        if (divider) cursor = resizeCursor(divider.axis === "row" ? "s" : "e", table.rotation);
+        else if (table && this.hoverId === table.id) cursor = "text";
+        else if (this.hoverId) cursor = "move";
+      }
     }
     this.host.style.cursor = cursor;
   }

@@ -1,6 +1,7 @@
 /** Finds things on a slide that a viewer would notice. Used to review generated slides. */
 import { boundsOf, type Rect } from "./geometry";
 import type { Paint, PlanaDocument, SceneNode, TextNode } from "./model";
+import { cellFill, cellOf, cellStyle, visibleCells } from "./table";
 
 export type SlideIssue =
   | { kind: "outside"; objectId: string; detail: string }
@@ -78,8 +79,25 @@ export function checkSlide(doc: PlanaDocument, slideId: string): SlideIssue[] {
         issues.push({ kind: "overlap", objectId: a.id, otherId: b.id, detail: "Two texts overlap." });
     }
   });
+  for (const n of nodes) {
+    if (n.type !== "table") continue;
+    const b = boundsOf(n);
+    if (!contains(frame, b))
+      issues.push({ kind: "outside", objectId: n.id, detail: `The table reaches to (${Math.round(b.x + b.width)}, ${Math.round(b.y + b.height)}), beyond the slide of ${frame.width} × ${frame.height}.` });
+    // One of each kind is enough to find the cause.
+    const cells = visibleCells(n).filter((a) => cellOf(n, a).text.trim() !== "");
+    const at = (a: { row: number; column: number }) => `Row ${a.row}, column ${a.column}: `;
+    const small = cells.find((a) => cellStyle(n, a).fontSize < doc.slideSize.height * 0.016);
+    if (small) issues.push({ kind: "smallText", objectId: n.id, detail: `${at(small)}${cellStyle(n, small).fontSize} px is hard to read from a distance.` });
+    const ratioOf = (a: { row: number; column: number }) => {
+      const fill = cellFill(n, a);
+      return fill === null ? null : contrastRatio(cellStyle(n, a).color, fill);
+    };
+    const weak = cells.find((a) => (ratioOf(a) ?? 21) < (cellStyle(n, a).fontSize >= doc.slideSize.height * 0.04 ? 3 : 4.5));
+    if (weak) issues.push({ kind: "contrast", objectId: n.id, detail: `${at(weak)}the contrast is only ${(ratioOf(weak) ?? 0).toFixed(1)}:1.` });
+  }
   for (const n of nodes)
-    if (n.type !== "text" && overlap(frame, boundsOf(n)) === 0 && !(n.type === "shape" && n.shape === "line"))
+    if (n.type !== "text" && n.type !== "table" && overlap(frame, boundsOf(n)) === 0 && !(n.type === "shape" && n.shape === "line"))
       issues.push({ kind: "outside", objectId: n.id, detail: "The object is completely outside of the slide." });
   return issues;
 }

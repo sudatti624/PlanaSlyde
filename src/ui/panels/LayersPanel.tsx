@@ -1,4 +1,4 @@
-import { Eye, EyeOff, Image, Lock, LockOpen, Type, ChevronDown, ChevronRight } from "lucide-react";
+import { Eye, EyeOff, Image, Lock, LockOpen, Type, ChevronDown, ChevronRight, Table } from "lucide-react";
 import { useState } from "react";
 import { moveLayer, updateNodes } from "@/editor/actions";
 import { editorStore, select } from "@/editor/editorStore";
@@ -13,6 +13,7 @@ function NodeIcon({ node }: { node: SceneNode }) {
   const style = "size-4 shrink-0 stroke-[1.75] text-ink-soft";
   if (node.type === "text") return <Type aria-hidden className={style} />;
   if (node.type === "image") return <Image aria-hidden className={style} />;
+  if (node.type === "table") return <Table aria-hidden className={style} />;
   const { icon: Icon } = SHAPE_TOOLS[node.shape];
   return <Icon aria-hidden className={style} />;
 }

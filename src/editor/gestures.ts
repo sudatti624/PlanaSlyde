@@ -2,15 +2,16 @@
 import { addNodes, cloneNodes, updateNodes } from "@/engine/commands";
 import { createShape, createText, fitTextBox } from "@/engine/factory";
 import type { Curve } from "@/engine/flowGeometry";
-import { boundsOf, centerOf, rectFromPoints, unionBounds, type Frame, type Point, type Rect } from "@/engine/geometry";
+import { boundsOf, centerOf, rectFromPoints, rotatePoint, unionBounds, type Frame, type Point, type Rect } from "@/engine/geometry";
 import { nodesInRect } from "@/engine/hitTest";
 import { pickUnit } from "@/engine/groups";
-import type { SceneNode, Slide } from "@/engine/model";
+import type { SceneNode, Slide, TableNode } from "@/engine/model";
 import { snapRect, snapSides, type Guide } from "@/engine/snap";
+import { cellAt, moveDivider, type CellAddress, type TableAxis } from "@/engine/table";
 import { handleDirection, resizeFrame, rotateFrame, scaleFrameWithin, selectionFrame, type Handle } from "@/engine/transform";
 import { fitText, startTextEditing } from "./actions";
 import { commitPreview, discardPreview, previewChange } from "./documentStore";
-import { currentSlide, editorStore, select, selectedNodes, type Tool } from "./editorStore";
+import { currentSlide, editorStore, select, selectCells, selectedNodes, type Tool } from "./editorStore";
 import { t } from "./settings";
 
 export interface PointerInput { world: Point; shift: boolean; alt: boolean; ctrl: boolean }
@@ -142,6 +143,33 @@ export function marqueeGesture(start: PointerInput): Gesture {
     },
     end: () => undefined,
     cancel: () => select(initial),
+  };
+}
+
+/** Extends the selection of cells to the pointer. */
+export function cellsGesture(start: PointerInput, table: TableNode, from: CellAddress): Gesture {
+  const before = editorStore.getState().cells;
+  selectCells(table.id, from, cellAt(table, start.world));
+  return {
+    move(input) {
+      selectCells(table.id, from, cellAt(table, input.world));
+      return {};
+    },
+    end: () => undefined,
+    cancel: () => editorStore.setState({ cells: before }),
+  };
+}
+
+/** Drags the line between two rows or columns. */
+export function dividerGesture(start: PointerInput, table: TableNode, axis: TableAxis, index: number, onClick: () => void): Gesture {
+  return {
+    move(input) {
+      const delta = rotatePoint({ x: input.world.x - start.world.x, y: input.world.y - start.world.y }, -table.rotation);
+      previewChange((doc) => updateNodes(doc, slideId(), [table.id], (n) => (n.type === "table" ? fitText(moveDivider(n, axis, index, axis === "row" ? delta.y : delta.x)) : n)));
+      return {};
+    },
+    end: (moved) => (moved ? commitPreview("hResize") : onClick()),
+    cancel,
   };
 }
 

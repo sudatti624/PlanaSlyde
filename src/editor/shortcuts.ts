@@ -5,6 +5,7 @@ import { handleCopy, handlePaste } from "./clipboard";
 import { redoChange, sealHistory, undoChange } from "./documentStore";
 import { editorStore, present, selectedNodes, selectSlides, setView, type Tool } from "./editorStore";
 import { deleteFlowSelection, nudgeSlides, selectAllSlides } from "./flowActions";
+import { clearCells, editSelectedCell, stepCell } from "./tableActions";
 import { openWithDialog, saveProject } from "./project";
 
 export interface CanvasCommands { fit(): void; zoomBy(factor: number): void; cancelGesture(): boolean }
@@ -70,13 +71,14 @@ function plain(key: string, e: KeyboardEvent, canvas: CanvasCommands): boolean {
       // In the lists of animations, only the animation goes, not its object.
       const { animationId } = editorStore.getState();
       if (animationId && e.target instanceof HTMLElement && e.target.closest("[data-motion]")) removeAnimation(animationId);
-      else (flow ? deleteFlowSelection : actions.deleteSelection)();
+      else if (flow || !clearCells()) (flow ? deleteFlowSelection : actions.deleteSelection)();
       return true;
     }
     case "enter": {
       // On a focused control, Enter belongs to the control.
       if (flow || (e.target instanceof HTMLElement && e.target.closest("button, a, summary, [role=button]"))) return false;
       const [node, ...others] = selectedNodes();
+      if (node?.type === "table" && others.length === 0) return editSelectedCell();
       if (node?.type !== "text" || node.locked || others.length > 0) return false;
       actions.startTextEditing(node);
       return true;
@@ -86,20 +88,21 @@ function plain(key: string, e: KeyboardEvent, canvas: CanvasCommands): boolean {
       else if (!canvas.cancelGesture()) {
         if (editorStore.getState().tool !== "select") editorStore.setState({ tool: "select" });
         else if (flow) selectSlides([]);
+        else if (editorStore.getState().cells) editorStore.setState({ cells: null });
         else actions.leaveGroup();
       }
       return true;
     case "arrowleft":
-      nudge(-step, 0);
+      if (flow || !stepCell(0, -1, e.shiftKey)) nudge(-step, 0);
       return true;
     case "arrowright":
-      nudge(step, 0);
+      if (flow || !stepCell(0, 1, e.shiftKey)) nudge(step, 0);
       return true;
     case "arrowup":
-      nudge(0, -step);
+      if (flow || !stepCell(-1, 0, e.shiftKey)) nudge(0, -step);
       return true;
     case "arrowdown":
-      nudge(0, step);
+      if (flow || !stepCell(1, 0, e.shiftKey)) nudge(0, step);
       return true;
     case "pageup":
       actions.stepSlide(-1);
@@ -112,6 +115,8 @@ function plain(key: string, e: KeyboardEvent, canvas: CanvasCommands): boolean {
       setView(flow ? "slide" : "flow");
       return true;
   }
+  // Someone who types with a cell selected does not want another tool.
+  if (editorStore.getState().cells && key in TOOL_KEYS) return false;
   const tool = e.shiftKey || e.altKey ? undefined : TOOL_KEYS[key];
   if (flow && tool !== "select" && tool !== "hand") return false;
   if (tool) editorStore.setState({ tool });

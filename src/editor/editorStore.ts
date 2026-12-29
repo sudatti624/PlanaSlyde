@@ -1,5 +1,6 @@
 import { createStore } from "zustand/vanilla";
-import type { Animation, FlowEdge, SceneNode, ShapeKind, Slide } from "@/engine/model";
+import type { Animation, FlowEdge, SceneNode, ShapeKind, Slide, TableNode, TextStyle } from "@/engine/model";
+import { cellStyle, wholeCells, type CellAddress, type CellRange } from "@/engine/table";
 import type { MessageKey } from "@/i18n/messages";
 import type { RecoverySnapshot } from "@/platform";
 import { currentDocument, documentStore } from "./documentStore";
@@ -27,7 +28,9 @@ export interface EditorState {
   animationId: string | null;
   tool: Tool;
   /** Text node edited in the HTML overlay. */
-  editing: { nodeId: string; isNew: boolean } | null;
+  editing: { nodeId: string; isNew: boolean; cell?: CellAddress } | null;
+  /** Cells of the only selected table. Read it with `selectedCells`, which knows when it is out of date. */
+  cells: { nodeId: string; from: CellAddress; to: CellAddress } | null;
   zoom: number;
   notices: readonly Notice[];
   /** Resolves the pending "unsaved changes" question. */
@@ -49,6 +52,7 @@ export const editorStore = createStore<EditorState>()(() => ({
   animationId: null,
   tool: "select",
   editing: null,
+  cells: null,
   zoom: 1,
   notices: [],
   confirm: null,
@@ -80,7 +84,7 @@ documentStore.subscribe((s) => {
 export const select = (ids: readonly string[], scope: readonly string[] = NONE) =>
   editorStore.setState((s) => {
     const nodeId = currentSlide()?.animations.find((a) => a.id === s.animationId)?.nodeId;
-    return { selection: ids, scope, animationId: nodeId && ids.length === 1 && ids[0] === nodeId ? s.animationId : null };
+    return { selection: ids, scope, cells: null, animationId: nodeId && ids.length === 1 && ids[0] === nodeId ? s.animationId : null };
   });
 export const selectAnimation = (animation: Animation | null) => editorStore.setState(animation ? { animationId: animation.id, selection: [animation.nodeId] } : { animationId: null });
 export const showSlide = (slideId: string) =>
@@ -111,6 +115,29 @@ export function currentSlide(): Slide | null {
 export function selectedNodes(): SceneNode[] {
   const { selection } = editorStore.getState();
   return currentSlide()?.nodes.filter((n) => selection.includes(n.id)) ?? [];
+}
+
+/** The selected table, when nothing else is selected. */
+export function selectedTable(): TableNode | null {
+  const [node, ...others] = selectedNodes();
+  return node?.type === "table" && others.length === 0 ? node : null;
+}
+
+type CellState = Pick<EditorState, "cells" | "selection">;
+export const cellsIn = (t: TableNode, { cells, selection }: CellState): CellRange | null =>
+  (cells?.nodeId === t.id && selection.length === 1 && selection[0] === t.id ? wholeCells(t, cells.from, cells.to) : null);
+
+/** What the tools for text show: the style of the text, of the first selected cell, or of the table. */
+export function textStyleOf(node: SceneNode, state: CellState): TextStyle | null {
+  if (node.type === "text") return node.style;
+  if (node.type !== "table") return null;
+  const range = cellsIn(node, state);
+  return range ? cellStyle(node, { row: range.top, column: range.left }) : node.style;
+}
+
+export function selectCells(nodeId: string, from: CellAddress, to: CellAddress = from): void {
+  if (editorStore.getState().selection.join() !== nodeId) select([nodeId]);
+  editorStore.setState({ cells: { nodeId, from, to } });
 }
 
 let noticeId = 0;

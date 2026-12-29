@@ -6,6 +6,7 @@ import type { CanvasController } from "@/editor/CanvasController";
 import { updateSettings } from "@/editor/settings";
 import { canGroup, canUngroup } from "@/engine/groups";
 import { useEditor, useSlide, useT } from "../hooks";
+import { TableItems } from "./TableTools";
 import { menuContent, menuItem, menuSeparator, menuShortcut } from "../primitives/menu";
 
 export function CanvasMenu({ controller }: { controller: CanvasController | null }) {
@@ -13,7 +14,9 @@ export function CanvasMenu({ controller }: { controller: CanvasController | null
   const slide = useSlide();
   const selection = useEditor((s) => s.selection);
   const hasSelection = useEditor((s) => s.selection.length > 0);
-  const editsText = slide?.nodes.some((n) => n.type === "text" && selection.includes(n.id));
+  const editsText = slide?.nodes.some((n) => (n.type === "text" || n.type === "table") && selection.includes(n.id));
+  const [first] = slide?.nodes.filter((n) => selection.includes(n.id)) ?? [];
+  const table = selection.length === 1 && first?.type === "table" && !first.locked ? first : null;
   const paste = (
     <ContextMenu.Item className={menuItem} onSelect={() => controller && void pasteAt(controller.menuPosition)}><ClipboardPaste aria-hidden />{t("paste")}<span className={menuShortcut}>Ctrl+V</span></ContextMenu.Item>
   );
@@ -28,6 +31,8 @@ export function CanvasMenu({ controller }: { controller: CanvasController | null
             <ContextMenu.Item className={menuItem} onSelect={duplicateSelection}><CopyPlus aria-hidden />{t("duplicate")}<span className={menuShortcut}>Ctrl+D</span></ContextMenu.Item>
             <ContextMenu.Item className={menuItem} onSelect={() => updateSettings({ rightOpen: true, rightTab: "format" })}><SlidersHorizontal aria-hidden />{t("details")}{!editsText && <span className={menuShortcut}>{t("doubleClick")}</span>}</ContextMenu.Item>
             <ContextMenu.Separator className={menuSeparator} />
+            {table && <TableItems table={table} menu="context" />}
+            {table && <ContextMenu.Separator className={menuSeparator} />}
             <ContextMenu.Item className={menuItem} onSelect={() => restackSelection("front")}><ArrowUpToLine aria-hidden />{t("toFront")}<span className={menuShortcut}>Ctrl+Shift+]</span></ContextMenu.Item>
             <ContextMenu.Item className={menuItem} onSelect={() => restackSelection("forward")}><ArrowUp aria-hidden />{t("forward")}<span className={menuShortcut}>Ctrl+]</span></ContextMenu.Item>
             <ContextMenu.Item className={menuItem} onSelect={() => restackSelection("backward")}><ArrowDown aria-hidden />{t("backward")}<span className={menuShortcut}>Ctrl+[</span></ContextMenu.Item>

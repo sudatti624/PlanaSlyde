@@ -46,6 +46,8 @@ const STEPS: ((doc: RawDocument) => void)[] = [
         slide.nodes = slide.nodes.map((n: unknown) =>
           isObject(n) && isObject(n.style) ? { ...n, style: { ...n.style, italic: false, underline: false, list: "none" } } : n);
   },
+  // 8: tables. Older files have none.
+  () => undefined,
 ];
 
 export function migrate(doc: RawDocument): RawDocument {

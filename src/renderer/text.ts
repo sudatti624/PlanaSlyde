@@ -1,7 +1,8 @@
 import { CanvasTextMetrics } from "pixi.js";
 import { APP_FONT } from "@/engine/fonts";
 import type { Rect } from "@/engine/geometry";
-import type { TextNode, TextStyle } from "@/engine/model";
+import type { TableNode, TextNode, TextStyle } from "@/engine/model";
+import { cellFill, cellOf, cellRange, cellText, rangeRect, tableLines, visibleCells, type CellAddress } from "@/engine/table";
 import { breakLines, listMarkers, splitParagraphs } from "@/engine/textLayout";
 
 /** Latin glyphs come from Inter, everything it lacks falls back to Noto Sans JP. */
@@ -25,6 +26,7 @@ export async function loadFonts(nodes: Iterable<FontText>): Promise<void> {
   const pending = [...nodes].filter((n) => !fontsReady(n)).map((n) => document.fonts.load(cssFont(n.style, 16), glyphs(n)));
   // A font that fails to load falls back to a system font.
   await Promise.allSettled(pending);
+  if (pending.length > 0) layouts.clear();
 }
 
 /** Space between a marker and its text, in font sizes. */
@@ -45,10 +47,28 @@ function measureWith(style: TextStyle): (text: string) => number {
 }
 
 interface Line { text: string; marker: string | null }
+interface Layout { lines: Line[]; indent: number; height: number }
+
+/** Typing into a large table lays out every cell again, and nearly all of them are as before. */
+const layouts = new Map<string, Layout>();
+const MAX_LAYOUTS = 6000;
+// Widths change when a font arrives in place of a substitute.
+if (typeof document !== "undefined") document.fonts.addEventListener("loadingdone", () => layouts.clear());
 interface PlacedLine { text: string; x: number; width: number; marker: { text: string; x: number; width: number } | null }
 
 /** `indent` is the room that a list keeps free for its markers, on the left of every line. */
-export function layoutText(node: TextNode): { lines: Line[]; indent: number; height: number } {
+export function layoutText(node: TextNode): Layout {
+  const { style } = node;
+  const key = [cssFont(style), style.lineHeight, style.letterSpacing, style.list, node.width, node.text].join("|");
+  let layout = layouts.get(key);
+  if (!layout) {
+    if (layouts.size >= MAX_LAYOUTS) layouts.clear();
+    layouts.set(key, (layout = layOut(node)));
+  }
+  return layout;
+}
+
+function layOut(node: TextNode): Layout {
   const { style } = node;
   const measure = measureWith(style);
   const paragraphs = splitParagraphs(node.text);
@@ -105,6 +125,41 @@ export function paintLetters(ctx: CanvasRenderingContext2D, node: TextNode, line
   });
   const edge = lineWidth / 2;
   for (const { x, y, width, height } of underlines(node)) ctx.fillRect(x - edge, y - edge, width + lineWidth, height + lineWidth);
+}
+
+/** The text of a cell where it is drawn, in the coordinates of the table. */
+export function placeCell(table: TableNode, at: CellAddress): TextNode {
+  const text = cellText(table, at);
+  const { height } = layoutText(text);
+  const place = { top: 0, middle: 0.5, bottom: 1 }[cellOf(table, at).valign ?? table.valign];
+  return { ...text, y: text.y + (text.height - height) * place, height };
+}
+export const placeCells = (table: TableNode): TextNode[] =>
+  visibleCells(table).filter((at) => cellOf(table, at).text !== "").map((at) => placeCell(table, at));
+
+/** The backgrounds of the cells, in the coordinates of the table. */
+export const cellAreas = (table: TableNode): (Rect & { color: string })[] =>
+  visibleCells(table).flatMap((at) => {
+    const color = cellFill(table, at);
+    return color === null ? [] : [{ ...rangeRect(table, cellRange(table, at)), color }];
+  });
+
+/** The borders as filled areas that meet in the corners. */
+export function borderAreas(table: TableNode): Rect[] {
+  const width = table.border?.width ?? 0;
+  if (width <= 0) return [];
+  return tableLines(table).map(({ x1, y1, x2, y2 }) => ({ x: x1 - width / 2, y: y1 - width / 2, width: x2 - x1 + width, height: y2 - y1 + width }));
+}
+
+/** Draws the texts of all cells, each in its own color unless one is given. */
+export function paintCells(ctx: CanvasRenderingContext2D, table: TableNode, own: boolean): void {
+  for (const text of placeCells(table)) {
+    ctx.save();
+    ctx.translate(text.x, text.y);
+    if (own) ctx.fillStyle = text.style.color;
+    paintLetters(ctx, text, 0);
+    ctx.restore();
+  }
 }
 
 /** The areas behind the text, inside of its box. */

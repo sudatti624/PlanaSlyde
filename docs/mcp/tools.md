@@ -14,9 +14,10 @@
 | `update_slide` | スライド | Changes the name, the background, its pattern (none, dots or grid), the speaker notes or the position in the slide list (index from 0). The audience never sees the notes. |
 | `duplicate_slide` | スライド | Copies a slide and puts the copy after it. |
 | `delete_slides` | スライドの削除 | Deletes slides and reconnects the flow around them. At least one slide has to remain. |
-| `add_objects` | オブジェクト | Adds texts and shapes on top of a slide, in order. Returns the object ids. |
+| `add_objects` | オブジェクト | Adds texts, shapes and tables on top of a slide, in order. Returns the object ids. |
 | `add_image` | 画像の追加 | Adds a PNG, JPEG or WebP picture given as base64. Without height, the proportions are kept. |
-| `update_objects` | オブジェクト | Changes objects of one slide. Only the given properties change; style is merged. |
+| `update_objects` | オブジェクト | Changes objects of one slide. Only the given properties change; style is merged. For tables, cells changes single cells, and style without cells applies to all of them; use edit_table for rows, columns and merging. |
+| `edit_table` | オブジェクト | Changes the structure of a table. insert adds count empty rows or columns before index (index = their number adds at the end). delete removes count of them from index on. merge makes one cell of a range and joins the texts, split undoes it; both use row, column, rowSpan and colSpan. Everything counts from 0. Returns the new size. |
 | `arrange_objects` | オブジェクト | Aligns objects to each other (a single one to the slide), spaces three or more evenly, changes the stacking order, or combines them into a group that the user moves as one. Complete groups are arranged as one object. |
 | `delete_objects` | オブジェクトの削除 | Deletes objects of one slide. |
 | `set_animations` | オブジェクト | Animates objects of one slide, in playback order. replace removes the existing animations first, append adds to them. kind in: appear fade move fly zoom wipe spin; out: the same; emphasis: pulse shake wiggle flash float turn grow travel. trigger click waits for the presenter, with starts together with the previous one, after follows it. Leave options out to get good defaults. Use few animations, and only where they help to follow the talk. |

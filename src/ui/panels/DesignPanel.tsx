@@ -1,8 +1,12 @@
-import { Bold, Italic, List, ListOrdered, Minus, Underline } from "lucide-react";
+import { AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Bold, Italic, List, ListOrdered, Minus, Underline } from "lucide-react";
 import { isBold, styleText as setText, toggleText, updateBackground, updatePattern, updateSelection } from "@/editor/actions";
-import { PATTERN_TYPES, type CornerRadii, type ImageNode, type ListType, type Paint, type SceneNode, type ShapeNode, type Slide, type SlidePattern, type TextNode, type TextStyle } from "@/engine/model";
+import { textStyleOf } from "@/editor/editorStore";
+import { changeSelectedCells, changeTable } from "@/editor/tableActions";
+import { cellOf } from "@/engine/table";
+import { PATTERN_TYPES, VALIGNS, type TableNode, type CornerRadii, type ImageNode, type ListType, type Paint, type SceneNode, type ShapeNode, type Slide, type SlidePattern, type TextStyle } from "@/engine/model";
 import type { MessageKey } from "@/i18n/messages";
-import { useSelectedNodes, useSlide, useT } from "../hooks";
+import { useCells } from "../editor/TableTools";
+import { useEditor, useSelectedNodes, useSlide, useT } from "../hooks";
 import { Button } from "../primitives/Button";
 import { ColorRow, NumberInput, Row, Segmented, SliderRow } from "../primitives/Fields";
 import { Corners, setCorners } from "./Corners";
@@ -24,12 +28,64 @@ const isType = <T extends SceneNode["type"]>(type: T) => (n: SceneNode): n is Ex
 const setShape = (change: (n: ShapeNode) => ShapeNode, key?: string) => updateSelection("hStyle", (n) => (n.type === "shape" ? change(n) : n), key);
 const setImage = (change: (n: ImageNode) => ImageNode) => updateSelection("hStyle", (n) => (n.type === "image" ? change(n) : n));
 
-function TextSection({ node }: { node: TextNode }) {
+const VALIGN_LABELS = { top: "alignTop", middle: "alignMiddle", bottom: "alignBottom" } as const;
+const VALIGN_ICONS = { top: AlignVerticalJustifyStart, middle: AlignVerticalJustifyCenter, bottom: AlignVerticalJustifyEnd } as const;
+
+function TableSections({ node }: { node: TableNode }) {
   const t = useT();
-  const { style } = node;
+  const range = useCells(node);
+  const first = range && cellOf(node, { row: range.top, column: range.left });
+  const { header, border } = node;
+  const set = (change: Partial<TableNode>, key?: string) => changeTable((n) => ({ ...n, ...change }), "hStyle", key ?? null);
+  const setHeader = (change: Partial<TableNode["header"]>, key?: string) => changeTable((n) => ({ ...n, header: { ...n.header, ...change } }), "hStyle", key ?? null);
+  const toggle = (label: MessageKey, active: boolean, onClick: () => void) => (
+    <Button variant="soft" className="px-2 data-[active=true]:bg-active data-[active=true]:text-accent-ink" aria-pressed={active} data-active={active} onClick={onClick}>{t(label)}</Button>
+  );
+  const fill = first ? first.fill : node.fill;
+  return (
+    <>
+      <Section title={t("table")}>
+        <p className="text-xs leading-relaxed text-ink-soft">{t("cellsHint")}</p>
+        <div role="group" aria-label={t("tableHeader")} className="grid grid-cols-2 gap-1.5">
+          {toggle("headerRow", header.row, () => setHeader({ row: !header.row }))}
+          {toggle("headerColumn", header.column, () => setHeader({ column: !header.column }))}
+        </div>
+        {(header.row || header.column) && (
+          <>
+            <ColorRow label={t("headerFill")} value={header.fill} onChange={(c) => setHeader({ fill: c }, "header-fill")} />
+            <ColorRow label={t("headerColor")} value={header.color} onChange={(c) => setHeader({ color: c }, "header-color")} />
+          </>
+        )}
+        {toggle("stripes", node.stripe !== null, () => set({ stripe: node.stripe === null ? "#F0ECFB" : null }))}
+        {node.stripe !== null && <ColorRow label={t("color")} value={node.stripe} onChange={(stripe) => set({ stripe }, "stripe")} />}
+      </Section>
+      <Section title={t(first ? "cellFill" : "tableFill")}>
+        <Segmented label={t(first ? "cellFill" : "tableFill")} value={fill === null ? "none" : "solid"}
+          onChange={(v) => (first ? changeSelectedCells({ fill: v === "none" ? null : "#DDD2FA" }) : set({ fill: v === "none" ? null : "#FFFFFF" }))}
+          options={[{ value: "none", label: t("none") }, { value: "solid", label: t("solid") }]} />
+        {fill !== null && <ColorRow label={t("color")} value={fill} onChange={(c) => (first ? changeSelectedCells({ fill: c }, "cell-fill") : set({ fill: c }, "table-fill"))} />}
+        <Row label={t("valignLabel")}>
+          <Segmented label={t("valignLabel")} value={first?.valign ?? node.valign} onChange={(valign) => (first ? changeSelectedCells({ valign }) : set({ valign }))}
+            options={VALIGNS.map((value) => {
+              const Icon = VALIGN_ICONS[value];
+              return { value, label: <Icon aria-hidden />, title: t(VALIGN_LABELS[value]) };
+            })} />
+        </Row>
+        <SliderRow label={t("padding")} value={node.padding} max={80} onChange={(v) => set({ padding: Math.min(500, v) }, "table-padding")} />
+      </Section>
+      <Section title={t("borders")}>
+        <SliderRow label={t("strokeWidth")} value={border?.width ?? 0} max={20} onChange={(v) => set({ border: v <= 0 ? null : { color: "#B9B2CC", opacity: 1, ...border, width: Math.min(500, v) } }, "border-width")} />
+        {border && <ColorRow label={t("color")} value={border.color} onChange={(c) => set({ border: { ...border, color: c } }, "border-color")} />}
+      </Section>
+    </>
+  );
+}
+
+function TextSection({ style, presets }: { style: TextStyle; presets: boolean }) {
+  const t = useT();
   return (
     <Section title={t("text")}>
-      <div role="group" aria-label={t("quick")} className="grid grid-cols-2 gap-1.5">
+      {presets && <div role="group" aria-label={t("quick")} className="grid grid-cols-2 gap-1.5">
         {TEXT_PRESETS.map((p) => (
           <button
             key={p.label}
@@ -41,7 +97,7 @@ function TextSection({ node }: { node: TextNode }) {
             {t(p.label)}
           </button>
         ))}
-      </div>
+      </div>}
       <div role="group" aria-label={t("letters")} className="grid grid-cols-3 gap-1.5">
         {TOGGLES.map(([id, Icon, label]) => {
           const active = id === "bold" ? isBold(style) : style[id];
@@ -151,6 +207,8 @@ export function DesignPanel() {
   const t = useT();
   const slide = useSlide();
   const nodes = useSelectedNodes();
+  const cells = useEditor((s) => s.cells);
+  const selection = useEditor((s) => s.selection);
   const [first] = nodes;
   if (!slide) return null;
   if (!first) {
@@ -164,12 +222,16 @@ export function DesignPanel() {
     );
   }
   const text = nodes.find(isType("text"));
+  const table = nodes.find(isType("table"));
+  const styled = text ?? table;
+  const style = styled ? textStyleOf(styled, { cells, selection }) : null;
   const shape = nodes.find(isType("shape"));
   const image = nodes.find(isType("image"));
   return (
     <>
       {nodes.length > 1 && <p className="px-4 pb-2 text-ink-soft">{t("selectedCount", { n: nodes.length })}</p>}
-      {text && <TextSection node={text} />}
+      {table && nodes.length === 1 && <TableSections node={table} />}
+      {style && <TextSection style={style} presets={text !== undefined} />}
       {text && <Section title={t("textBackground")}><TextBackgroundEditor node={text} /></Section>}
       {shape && <ShapeSections node={shape} />}
       {image && (

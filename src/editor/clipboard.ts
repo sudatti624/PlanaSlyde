@@ -2,11 +2,13 @@ import { z } from "zod";
 import { cloneNodes } from "@/engine/commands";
 import { createText, fitTextBox } from "@/engine/factory";
 import { boundsOf, unionBounds, type Point } from "@/engine/geometry";
+import { parseTabText, toTabText } from "@/engine/table";
 import { documentMetaSchema, slideSchema, type AssetInfo, type SceneNode } from "@/engine/model";
 import { addNodes, deleteSelection, insertImages } from "./actions";
 import { assetBytes } from "./assets";
 import { currentDocument, documentStore } from "./documentStore";
-import { notify, selectedNodes } from "./editorStore";
+import { cellsIn, editorStore, notify, selectedNodes, selectedTable } from "./editorStore";
+import { clearCells, insertTable, pasteCells } from "./tableActions";
 import { t } from "./settings";
 
 const MIME = "application/x-planaslyde+json";
@@ -21,14 +23,32 @@ function serializeSelection(): { json: string; text: string } | null {
     const info = n.type === "image" ? doc.assets[n.assetId] : undefined;
     if (info) assets[info.id] = info;
   }
-  const text = nodes.flatMap((n) => (n.type === "text" ? [n.text] : [])).join("\n");
+  const text = nodes.flatMap((n) => (n.type === "text" ? [n.text] : n.type === "table" ? [toTabText(n)] : [])).join("\n");
   return { json: JSON.stringify({ nodes, assets }), text };
 }
 
 /** What was copied last. Menus cannot read our own format back from the clipboard. */
 let copied: { json: string; text: string } | null = null;
 
+/** The text of the selected cells. */
+function selectedCellText(): string | null {
+  const table = selectedTable();
+  const range = table && cellsIn(table, editorStore.getState());
+  return table && range ? toTabText(table, range) : null;
+}
+
+/** Rows and columns from a spreadsheet, a document or a web page. */
+export const readTable = (data: DataTransfer) => parseTabText(data.getData("text/plain"), /<table[\s>]/i.test(data.getData("text/html")));
+
 export function handleCopy(e: ClipboardEvent, cut: boolean): void {
+  const cells = selectedCellText();
+  if (cells !== null && e.clipboardData) {
+    copied = null;
+    e.clipboardData.setData("text/plain", cells);
+    e.preventDefault();
+    if (cut) clearCells();
+    return;
+  }
   const content = serializeSelection();
   if (!content || !e.clipboardData) return;
   copied = content;
@@ -75,9 +95,14 @@ export function handlePaste(e: ClipboardEvent): void {
   e.preventDefault();
   const json = data.getData(MIME);
   if (json) return pasteNodes(json);
+  // Before pictures: spreadsheets add one of the copied cells.
+  const table = readTable(data);
+  if (table) return pasteCells(table) ? undefined : insertTable(table, undefined, "paste");
+  const plain = data.getData("text/plain");
+  if (plain && data.files.length === 0 && pasteCells([[plain]])) return;
   const images = [...data.files].filter((f) => f.type.startsWith("image/"));
   if (images.length > 0) return void insertImages(images);
-  pasteText(data.getData("text/plain"));
+  pasteText(plain);
 }
 
 function pasteText(content: string, at?: Point): void {
@@ -94,12 +119,14 @@ const sameText = (a: string, b: string) => a.replaceAll("\r\n", "\n") === b.repl
 /** Pastes at a place on the slide. Our own objects win while the clipboard still holds what was copied with them. */
 export async function pasteAt(at: Point): Promise<void> {
   let text = "";
+  let html = "";
   const images: File[] = [];
   try {
     for (const item of await navigator.clipboard.read()) {
       const image = item.types.find((type) => type.startsWith("image/"));
       if (image) images.push(new File([await item.getType(image)], t("image"), { type: image }));
-      else if (item.types.includes("text/plain")) text = await (await item.getType("text/plain")).text();
+      if (item.types.includes("text/plain")) text = await (await item.getType("text/plain")).text();
+      if (item.types.includes("text/html")) html = await (await item.getType("text/html")).text();
     }
   } catch (e) {
     // Without permission, what was copied here can still be pasted.
@@ -110,7 +137,11 @@ export async function pasteAt(at: Point): Promise<void> {
     }
     text = copied.text;
   }
-  if (images.length > 0) await insertImages(images, at);
-  else if (copied && sameText(copied.text, text)) pasteNodes(copied.json, at);
-  else pasteText(text, at);
+  const own = copied && sameText(copied.text, text);
+  const table = own ? null : parseTabText(text, /<table[\s>]/i.test(html));
+  if (table) {
+    if (!pasteCells(table)) insertTable(table, at, "paste");
+  } else if (images.length > 0) await insertImages(images, at);
+  else if (copied && own) pasteNodes(copied.json, at);
+  else if (!text || !pasteCells([[text]])) pasteText(text, at);
 }

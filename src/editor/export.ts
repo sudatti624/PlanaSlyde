@@ -1,9 +1,9 @@
 /** Turns slides into PDF and PNG files, one after the other. */
 import type { PlanaDocument, Slide, TextNode } from "@/engine/model";
-import { centerOf, rotatePoint } from "@/engine/geometry";
+import { centerOf, rotatePoint, type Frame } from "@/engine/geometry";
 import { PdfWriter, type TextRun } from "@/engine/pdf";
 import { platform } from "@/platform";
-import { measureLines } from "@/renderer/text";
+import { measureLines, placeCells } from "@/renderer/text";
 import { currentDocument, documentStore } from "./documentStore";
 import { editorStore } from "./editorStore";
 import { renderThumbnail } from "./thumbnails";
@@ -23,14 +23,20 @@ export class CanvasMissingError extends Error {
 const decode = (dataUrl: string) => Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(",") + 1)), (c) => c.charCodeAt(0));
 
 function textRuns(slide: Slide): TextRun[] {
-  return slide.nodes.filter((n): n is TextNode => n.type === "text" && n.visible).flatMap((n) => {
-    const { fontSize, lineHeight } = n.style;
-    return measureLines(n).flatMap(({ marker, ...line }, i) =>
-      (marker ? [marker, line] : [line]).map(({ text, x, width }) => {
-        const start = rotatePoint({ x: n.x + x, y: n.y + (i + 0.5) * fontSize * lineHeight + BASELINE * fontSize }, n.rotation, centerOf(n));
-        return { text, ...start, width, size: fontSize, angle: n.rotation };
-      }));
+  return slide.nodes.filter((n) => n.visible).flatMap((n) => {
+    if (n.type === "text") return runsOf(n, 0, 0, n);
+    return n.type === "table" ? placeCells(n).flatMap((cell) => runsOf(cell, n.x, n.y, n)) : [];
   });
+}
+
+/** `dx` and `dy` lead from the coordinates of the text to the slide. It turns with `frame`. */
+function runsOf(n: TextNode, dx: number, dy: number, frame: Frame): TextRun[] {
+  const { fontSize, lineHeight } = n.style;
+  return measureLines(n).flatMap(({ marker, ...line }, i) =>
+    (marker ? [marker, line] : [line]).map(({ text, x, width }) => {
+      const start = rotatePoint({ x: dx + n.x + x, y: dy + n.y + (i + 0.5) * fontSize * lineHeight + BASELINE * fontSize }, frame.rotation, centerOf(frame));
+      return { text, ...start, width, size: fontSize, angle: frame.rotation };
+    }));
 }
 
 /** JPEG has no transparency. What shines through is paper. */

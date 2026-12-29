@@ -1,7 +1,8 @@
 import { createDocument } from "@/engine/factory";
-import type { PlanaDocument, TextNode } from "@/engine/model";
+import type { PlanaDocument } from "@/engine/model";
 import { NewerSchemaError } from "@/engine/migrations";
 import { deserializeDocument, DocumentFormatError, serializeDocument, type Files } from "@/engine/serialize";
+import { textsOf } from "@/engine/table";
 import type { MessageKey } from "@/i18n/messages";
 import { platform, PlatformError } from "@/platform";
 import { loadFonts } from "@/renderer/text";
@@ -22,7 +23,7 @@ const errorKey = (e: unknown): MessageKey => {
   return e instanceof PlatformError ? `err.${e.code}` : "err.unknown";
 };
 
-const textNodes = (doc: PlanaDocument) => Object.values(doc.slides).flatMap((s) => s.nodes.filter((n): n is TextNode => n.type === "text"));
+const textNodes = (doc: PlanaDocument) => Object.values(doc.slides).flatMap((s) => textsOf(s.nodes));
 
 function show(doc: PlanaDocument, path: string | null): void {
   loadDocument(doc, path);

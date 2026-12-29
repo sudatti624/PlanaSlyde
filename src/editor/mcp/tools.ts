@@ -6,10 +6,11 @@ import { z } from "zod";
 import { createAnimation, presetsOf } from "@/engine/animation";
 import * as commands from "@/engine/commands";
 import { checkSlide } from "@/engine/checks";
-import { createImage, createShape, createSlide, createText, solid } from "@/engine/factory";
+import { DEFAULT_TEXT_STYLE, createImage, createShape, createSlide, createText, solid } from "@/engine/factory";
 import * as flow from "@/engine/flow";
 import { groupNodes, ungroupNodes } from "@/engine/groups";
-import { animationSchema, IMAGE_MIME_TYPES, DEFAULT_PATTERN, LIMITS, paintSchema, patternSchema, SHAPE_KINDS, shadowSchema, strokeSchema, textStyleSchema, transitionSchema, type PlanaDocument, type SceneNode, type Slide } from "@/engine/model";
+import { animationSchema, cellStyleSchema, IMAGE_MIME_TYPES, DEFAULT_PATTERN, LIMITS, paintSchema, patternSchema, tableHeaderSchema, VALIGNS, SHAPE_KINDS, shadowSchema, strokeSchema, textStyleSchema, transitionSchema, type PlanaDocument, type SceneNode, type Slide, type TableNode } from "@/engine/model";
+import * as table from "@/engine/table";
 import type { McpPermission } from "@/platform";
 import { loadFonts } from "@/renderer/text";
 import { fitText } from "../actions";
@@ -87,12 +88,28 @@ const text = z.string().max(LIMITS.textLength);
 const pattern = patternSchema.partial().describe("Dots or squared paper over the background. Defaults: none, spacing 40, #202020, opacity 0.2");
 const notes = z.string().max(LIMITS.notesLength);
 
+const tableOptions = {
+  style: style.optional().describe("For all cells. Default 28 px. The background and outline of texts do not apply"),
+  columnWidths: z.array(z.number().min(1).max(100_000)).max(LIMITS.tableColumns).optional().describe("In any unit: only the proportions count. Default: equal"),
+  header: tableHeaderSchema.partial().optional().describe("The first row and column may look different. Default: row true, column false, fill #8068F5, color #FFFFFF"),
+  stripe: color.nullable().optional().describe("Behind every other row. Default null"),
+  tableFill: color.nullable().optional().describe("Behind all cells. Default null"),
+  border: strokeSchema.nullable().optional(),
+  padding: z.number().min(0).max(500).optional().describe("Between text and cell edges"),
+  valign: z.enum(VALIGNS).optional(),
+};
+type TableOptions = z.infer<z.ZodObject<typeof tableOptions>>;
+
 const objectInput = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("text"), text, x: coordinate, y: coordinate, width: length, style: style.optional(), ...placement }),
   z.strictObject({
     type: z.literal("shape"), shape: z.enum(SHAPE_KINDS), x: coordinate, y: coordinate, width: length, height: length,
     fill: paint.nullable().optional(), stroke: strokeSchema.nullable().optional(),
     cornerRadius: radius.optional().describe("Rectangles only. Default 24, use 0 for sharp corners"), ...placement,
+  }),
+  z.strictObject({
+    type: z.literal("table"), x: coordinate, y: coordinate, width: length, ...placement, ...tableOptions,
+    cells: z.array(z.array(z.string().max(LIMITS.cellText)).min(1).max(LIMITS.tableColumns)).min(1).max(LIMITS.tableRows).describe("Texts, by row and then by column. All rows need the same length. The height follows from the texts"),
   }),
 ]);
 type ObjectInput = z.infer<typeof objectInput>;
@@ -101,7 +118,11 @@ const objectPatch = z.strictObject({
   id,
   x: coordinate.optional(), y: coordinate.optional(), width: length.optional(), height: length.optional().describe("Not for text"),
   visible: z.boolean().optional(), ...placement,
-  text: text.optional(), style: style.optional(),
+  text: text.optional(), ...tableOptions, style: style.optional(),
+  cells: z.array(z.strictObject({
+    row: z.number().int().min(0), column: z.number().int().min(0), text: z.string().max(LIMITS.cellText).optional(),
+    style: cellStyleSchema.optional(), fill: color.nullable().optional(), valign: z.enum(VALIGNS).nullable().optional(),
+  })).max(LIMITS.tableCells).optional().describe("Tables only. Rows and columns count from 0"),
   fill: paint.nullable().optional(), stroke: strokeSchema.nullable().optional(), cornerRadius: radius.optional(),
   fit: z.enum(["cover", "contain", "fill"]).optional().describe("Images only"),
 });
@@ -114,6 +135,30 @@ const corners = (r: number): [number, number, number, number] => [r, r, r, r];
 const defined = <T extends object>(o: T): { [K in keyof T]: Exclude<T[K], undefined> } =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as { [K in keyof T]: Exclude<T[K], undefined> };
 
+const TABLE_FIELDS = ["columnWidths", "header", "stripe", "tableFill", "border", "padding", "valign"] as const;
+
+function withOptions(node: TableNode, o: TableOptions): TableNode {
+  if (o.columnWidths && o.columnWidths.length !== node.columns.length) throw new ToolError(`columnWidths needs ${node.columns.length} values.`);
+  const sum = o.columnWidths?.reduce((a, b) => a + b, 0) ?? 1;
+  const next = o.style ? table.styleCells(node, null, defined(o.style)) : node;
+  return {
+    ...next,
+    ...(o.columnWidths && { columns: o.columnWidths.map((w) => (w * node.width) / sum) }),
+    ...(o.header && { header: { ...next.header, ...defined(o.header) } }),
+    ...(o.stripe !== undefined && { stripe: o.stripe }),
+    ...(o.tableFill !== undefined && { fill: o.tableFill }),
+    ...(o.border !== undefined && { border: o.border }),
+    ...(o.padding !== undefined && { padding: o.padding }),
+    ...(o.valign && { valign: o.valign }),
+  };
+}
+
+const rowsAndColumns = (cells: readonly (readonly string[])[]) => {
+  const columns = cells[0]?.length ?? 0;
+  if (cells.some((line) => line.length !== columns)) throw new ToolError("All rows of a table need the same number of cells.");
+  if (cells.length * columns > LIMITS.tableCells) throw new ToolError(`A table can have at most ${LIMITS.tableCells} cells.`);
+};
+
 function build(input: ObjectInput): SceneNode {
   const { name, rotation = 0, opacity = 1, shadow = null } = input;
   const extra = { rotation, opacity, shadow };
@@ -121,6 +166,13 @@ function build(input: ObjectInput): SceneNode {
     const node = createText(name ?? t("text"), input.text, { x: input.x, y: input.y, width: Math.max(1, input.width), height: 0 }, defined(input.style ?? {}));
     // Rotation turns around the centre, so the height has to be known first.
     return { ...fitText(node), ...extra };
+  }
+  if (input.type === "table") {
+    rowsAndColumns(input.cells);
+    const { header, ...options } = input;
+    const look = { ...DEFAULT_TEXT_STYLE, fontSize: 28, lineHeight: 1.4, ...defined(input.style ?? {}), background: null, outline: null };
+    const node = table.createTable(name ?? t("table"), { x: input.x, y: input.y, width: Math.max(1, input.width) }, input.cells, look);
+    return { ...fitText(withOptions(node, { ...options, style: undefined, header })), ...extra };
   }
   const { x, y, width, height, shape } = input;
   return {
@@ -132,12 +184,28 @@ function build(input: ObjectInput): SceneNode {
 }
 
 function patchNode(node: SceneNode, patch: ObjectPatch): SceneNode {
-  const { id: _id, text, style, fill, stroke, cornerRadius, fit, height, ...common } = patch;
+  const { id: _id, text, style, fill, stroke, cornerRadius, fit, height, cells, columnWidths, header, stripe, tableFill, border, padding, valign, ...common } = patch;
+  const options = { columnWidths, header, stripe, tableFill, border, padding, valign };
   const wrong = (field: string) => new ToolError(`"${field}" does not apply to the ${node.type} object ${node.id}.`);
-  if (node.type !== "text" && (text !== undefined || style)) throw wrong(text !== undefined ? "text" : "style");
+  if (node.type !== "text" && text !== undefined) throw wrong("text");
+  if (node.type !== "text" && node.type !== "table" && style) throw wrong("style");
+  const stray = node.type === "table" ? undefined : cells ? "cells" : TABLE_FIELDS.find((key) => options[key] !== undefined);
+  if (stray) throw wrong(stray);
   if (node.type !== "shape" && (fill !== undefined || stroke !== undefined)) throw wrong(fill !== undefined ? "fill" : "stroke");
   if (node.type !== "image" && fit) throw wrong("fit");
   if (node.type === "text" && (height !== undefined || cornerRadius !== undefined)) throw wrong(height !== undefined ? "height" : "cornerRadius");
+  if (node.type === "table") {
+    if (cornerRadius !== undefined) throw wrong("cornerRadius");
+    const missing = cells?.find((c) => c.row >= node.rows.length || c.column >= node.columns.length);
+    if (missing) throw new ToolError(`The table has ${node.rows.length} rows and ${node.columns.length} columns. There is no cell at row ${missing.row}, column ${missing.column}.`);
+    const styled = withOptions(node, { ...options, style });
+    const filled = (cells ?? []).reduce((n, { row, column, text: words, style: own, fill: color, valign: place }) =>
+      table.changeCells(n, table.cellRange(n, { row, column }), (c) => ({
+        ...c, ...(words !== undefined && { text: words }), ...(color !== undefined && { fill: color }), ...(place !== undefined && { valign: place }), style: { ...c.style, ...defined(own ?? {}) },
+      })), styled);
+    // The new widths first: a changed frame scales whatever the columns are.
+    return fitText({ ...fitText(filled), ...defined(common), ...(height !== undefined && { height }) });
+  }
   const next = { ...node, ...defined(common) };
   if (next.type === "text") return fitText({ ...next, text: text ?? next.text, style: { ...next.style, ...defined(style ?? {}) } });
   const box = { ...next, height: height ?? next.height, ...(cornerRadius !== undefined && { cornerRadii: corners(cornerRadius) }) };
@@ -198,7 +266,15 @@ function highlight(slideId: string, ids: readonly string[]): void {
   if (s.view === "slide" && s.slideId === slideId && s.selection.length === 0) select(ids);
 }
 
-const fontsFor = (inputs: readonly { text?: string | undefined; style?: z.infer<typeof style> | undefined }[]) =>
+type FontInput = { text?: string | undefined; style?: z.infer<typeof style> | undefined };
+/** The cells of a new table, whose first row and column may be bold. */
+const tableFonts = (o: ObjectInput): FontInput[] => {
+  if (o.type === "text") return [o];
+  if (o.type !== "table") return [];
+  const words = o.cells.flat().join("");
+  return [400, 700].map((fontWeight) => ({ text: words, style: { fontWeight, ...o.style } }));
+};
+const fontsFor = (inputs: readonly FontInput[]) =>
   loadFonts(inputs.filter((i) => i.text).map((i) => createText("", i.text ?? "", { x: 0, y: 0, width: 1, height: 0 }, defined(i.style ?? {}))));
 
 const changeFlow = (context: ToolContext, change: (doc: PlanaDocument) => PlanaDocument["flow"], expected?: number) =>
@@ -304,7 +380,7 @@ export const TOOLS: readonly Tool[] = [
     }),
     output: changed,
     run: async (args, context) => {
-      await fontsFor(args.slides.flatMap((s) => s.objects.filter((o) => o.type === "text")));
+      await fontsFor(args.slides.flatMap((s) => s.objects.flatMap(tableFonts)));
       const ids: string[] = [];
       const rev = edit(context, (start) => {
         let doc = start;
@@ -369,11 +445,11 @@ export const TOOLS: readonly Tool[] = [
   }),
   define({
     name: "add_objects", title: "Add objects", permission: "objects",
-    description: "Adds texts and shapes on top of a slide, in order. Returns the object ids.",
+    description: "Adds texts, shapes and tables on top of a slide, in order. Returns the object ids.",
     input: z.strictObject({ slideId: id, objects: z.array(objectInput).min(1).max(500), ifRevision }),
     output: changed,
     run: async ({ slideId, objects, ifRevision }, context) => {
-      await fontsFor(objects.filter((o) => o.type === "text"));
+      await fontsFor(objects.flatMap(tableFonts));
       let ids: string[] = [];
       const rev = edit(context, (doc) => {
         const slide = slideOf(doc, slideId);
@@ -413,11 +489,12 @@ export const TOOLS: readonly Tool[] = [
   }),
   define({
     name: "update_objects", title: "Update objects", permission: "objects",
-    description: "Changes objects of one slide. Only the given properties change; style is merged.",
+    description: "Changes objects of one slide. Only the given properties change; style is merged. For tables, cells changes single cells, and style without cells applies to all of them; use edit_table for rows, columns and merging.",
     input: z.strictObject({ slideId: id, objects: z.array(objectPatch).min(1).max(500), ifRevision }),
     output: changed,
     run: async ({ slideId, objects, ifRevision }, context) => {
       const current = slideOf(document(), slideId);
+      await fontsFor(objects.flatMap((o): FontInput[] => (o.cells ?? []).flatMap((c) => [400, 700].map((fontWeight) => ({ text: c.text, style: { fontWeight, ...c.style } })))));
       await fontsFor(objects.map((o) => {
         const node = current.nodes.find((n) => n.id === o.id);
         return node?.type === "text" ? { text: o.text ?? node.text, style: { ...node.style, ...o.style } } : {};
@@ -429,6 +506,47 @@ export const TOOLS: readonly Tool[] = [
       }, ifRevision);
       highlight(slideId, ids);
       return { value: { revision: rev, ids } };
+    },
+  }),
+  define({
+    name: "edit_table", title: "Edit table", permission: "objects",
+    description: "Changes the structure of a table. insert adds count empty rows or columns before index (index = their number adds at the end). delete removes count of them from index on. merge makes one cell of a range and joins the texts, split undoes it; both use row, column, rowSpan and colSpan. Everything counts from 0. Returns the new size.",
+    input: z.strictObject({
+      slideId: id, objectId: id, ifRevision,
+      change: z.discriminatedUnion("action", [
+        z.strictObject({ action: z.enum(["insert", "delete"]), axis: z.enum(["row", "column"]), index: z.number().int().min(0), count: z.number().int().min(1).max(LIMITS.tableRows).default(1) }),
+        z.strictObject({ action: z.enum(["merge", "split"]), row: z.number().int().min(0), column: z.number().int().min(0), rowSpan: z.number().int().min(1).default(1), colSpan: z.number().int().min(1).default(1) }),
+      ]),
+    }),
+    output: z.object({ revision, rows: z.number(), columns: z.number() }),
+    run: ({ slideId, objectId, change, ifRevision }, context) => {
+      let size = { rows: 0, columns: 0 };
+      const rev = edit(context, (doc) => {
+        const slide = slideOf(doc, slideId);
+        editable(slide, [objectId]);
+        return commands.updateNodes(doc, slideId, [objectId], (n) => {
+          if (n.type !== "table") throw new ToolError(`The object ${objectId} is not a table.`);
+          const [rows, columns] = [n.rows.length, n.columns.length];
+          let next: TableNode;
+          if ("axis" in change) {
+            const { axis, index, count } = change;
+            const length = axis === "row" ? rows : columns;
+            if (index + (change.action === "delete" ? count : 0) > length) throw new ToolError(`The table has only ${rows} rows and ${columns} columns.`);
+            if (change.action === "delete" && count === length) throw new ToolError("At least one row and one column has to remain. Use delete_objects to remove the table.");
+            if (change.action === "insert" && !table.canInsert(n, axis, count)) throw new ToolError(`A table can have at most ${LIMITS.tableRows} rows, ${LIMITS.tableColumns} columns and ${LIMITS.tableCells} cells.`);
+            next = change.action === "insert" ? table.insertLines(n, axis, index, count) : table.removeLines(n, axis, index, index + count - 1);
+          } else {
+            const { row, column, rowSpan, colSpan } = change;
+            if (row + rowSpan > rows || column + colSpan > columns) throw new ToolError(`The table has only ${rows} rows and ${columns} columns.`);
+            const range = table.wholeCells(n, { row, column }, { row: row + rowSpan - 1, column: column + colSpan - 1 });
+            next = change.action === "merge" ? table.mergeCells(n, range) : table.splitCells(n, range);
+          }
+          size = { rows: next.rows.length, columns: next.columns.length };
+          return fitText(next);
+        });
+      }, ifRevision);
+      highlight(slideId, [objectId]);
+      return { value: { revision: rev, ...size } };
     },
   }),
   define({

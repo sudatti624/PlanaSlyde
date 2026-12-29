@@ -4,16 +4,18 @@ import { createImage, createSlide } from "@/engine/factory";
 import { layoutNodes, type SlideLayout } from "@/engine/layouts";
 import { groupNodes, pickUnit, ungroupNodes } from "@/engine/groups";
 import { LIMITS, type AssetInfo, type PlanaDocument, type SceneNode, type Slide, type SlidePattern, type TextStyle } from "@/engine/model";
+import { cellOf, cellRange, changeCells, fitTable, styleCells, textsOf, type CellAddress } from "@/engine/table";
 import { resizeAnchored } from "@/engine/transform";
 import type { MessageKey } from "@/i18n/messages";
 import { fontsReady, layoutText, loadFonts } from "@/renderer/text";
 import { importImage, UnsupportedImageError } from "./assets";
 import { amendDocument, applyChange, commitPreview, currentDocument, discardPreview, documentStore, previewChange } from "./documentStore";
-import { currentSlide, editorStore, notify, select, selectedNodes, showSlide } from "./editorStore";
+import { cellsIn, currentSlide, editorStore, notify, select, selectedNodes, showSlide, textStyleOf } from "./editorStore";
 import { t } from "./settings";
 
-/** Adjusts the height of a text box to its content, keeping the top left corner in place. */
+/** Adjusts the height of texts and the rows of tables to their content, keeping the top left corner in place. */
 export function fitText(node: SceneNode): SceneNode {
+  if (node.type === "table") return fitTable(node, (text) => layoutText(text).height);
   if (node.type !== "text") return node;
   const { height } = layoutText(node);
   if (Math.abs(height - node.height) < 0.01) return node;
@@ -22,9 +24,9 @@ export function fitText(node: SceneNode): SceneNode {
 
 /** Text is measured again once the web fonts for its characters have arrived. */
 export async function refitWhenFontsReady(nodes: readonly SceneNode[]): Promise<void> {
-  const waiting = nodes.filter((n) => n.type === "text" && !fontsReady(n));
+  const waiting = nodes.filter((n) => !textsOf([n]).every(fontsReady));
   if (waiting.length === 0) return;
-  await loadFonts(waiting.filter((n) => n.type === "text"));
+  await loadFonts(textsOf(waiting));
   const ids = new Set(waiting.map((n) => n.id));
   amendDocument((doc) => doc.slideOrder.reduce((d, slideId) => commands.updateNodes(d, slideId, ids, fitText), doc));
 }
@@ -48,8 +50,13 @@ export const updateSelection = (label: MessageKey, change: (n: SceneNode) => Sce
 
 /** While a text is being edited, its style is part of the same step as the typing. */
 export function styleText(style: Partial<TextStyle>, mergeKey: string | null = null): void {
-  const change = (n: SceneNode): SceneNode => (n.type === "text" && !n.locked ? { ...n, style: { ...n.style, ...style } } : n);
   const { editing } = editorStore.getState();
+  const change = (n: SceneNode): SceneNode => {
+    if (n.locked) return n;
+    if (n.type === "text") return { ...n, style: { ...n.style, ...style } };
+    if (n.type !== "table") return n;
+    return styleCells(n, editing?.cell ? cellRange(n, editing.cell) : cellsIn(n, editorStore.getState()), style);
+  };
   const doc = currentDocument(documentStore.getState());
   if (!editing || !doc) return updateSelection("hStyle", change, mergeKey);
   const next = commands.updateNodes(doc, slideId(), [editing.nodeId], (n) => fitText(change(n)));
@@ -60,9 +67,8 @@ export const isBold = (style: TextStyle) => style.fontWeight >= 600;
 
 /** The first selected text decides for all of them. */
 export function toggleText(what: "bold" | "italic" | "underline"): void {
-  const text = selectedNodes().find((n) => n.type === "text" && !n.locked);
-  if (text?.type !== "text") return;
-  const { style } = text;
+  const style = selectedNodes().flatMap((n) => (n.locked ? [] : textStyleOf(n, editorStore.getState()) ?? []))[0];
+  if (!style) return;
   styleText(what === "bold" ? { fontWeight: isBold(style) ? 400 : 700 } : { [what]: !style[what] });
 }
 
@@ -175,11 +181,23 @@ export function startTextEditing(node: SceneNode, isNew = false): void {
   editorStore.setState({ editing: { nodeId: node.id, isNew }, selection: [node.id], tool: "select" });
 }
 
+export function startCellEditing(nodeId: string, cell: CellAddress): void {
+  const node = currentSlide()?.nodes.find((n) => n.id === nodeId);
+  if (node?.type !== "table" || node.locked) return;
+  const { top: row, left: column } = cellRange(node, cell);
+  const at = { row, column };
+  editorStore.setState({ editing: { nodeId, isNew: false, cell: at }, cells: { nodeId, from: at, to: at }, selection: [nodeId], tool: "select" });
+}
+
 export function typeText(text: string): void {
   const { editing } = editorStore.getState();
   const doc = currentDocument(documentStore.getState());
   if (!editing || !doc) return;
-  const next = commands.updateNodes(doc, slideId(), [editing.nodeId], (n) => (n.type === "text" ? fitText({ ...n, text }) : n));
+  const next = commands.updateNodes(doc, slideId(), [editing.nodeId], (n) => {
+    if (n.type === "text") return fitText({ ...n, text });
+    const { cell } = editing;
+    return n.type === "table" && cell ? fitText(changeCells(n, cellRange(n, cell), () => ({ ...cellOf(n, cell), text: text.slice(0, LIMITS.cellText) }))) : n;
+  });
   previewChange(() => next);
 }
 

@@ -13,9 +13,11 @@ export interface OverlayState {
   hover: Frame | null;
   marquee: Rect | null;
   guides: readonly Guide[];
+  /** Corners of the selected cells of a table. */
+  cells: readonly Point[] | null;
 }
 
-export const EMPTY_OVERLAY: OverlayState = { outlines: [], box: null, handles: HANDLES, hover: null, marquee: null, guides: [] };
+export const EMPTY_OVERLAY: OverlayState = { outlines: [], box: null, handles: HANDLES, hover: null, marquee: null, guides: [], cells: null };
 
 export const ROTATE_HANDLE_DISTANCE = 26;
 const SELECTION = 0x8068f5;
@@ -37,6 +39,7 @@ export class Overlay {
     const outline = (f: Frame, width: number, alpha = 1) =>
       g.poly(cornersOf(f).map((p) => toScreen(p, viewport)), true).stroke({ color: SELECTION, width, alpha });
 
+    if (state.cells) g.poly(state.cells.map((p) => toScreen(p, viewport)), true).fill({ color: SELECTION, alpha: 0.14 }).stroke({ color: SELECTION, width: 2 });
     if (state.hover) outline(state.hover, 1.5, 0.55);
     for (const f of state.outlines) outline(f, 1, state.outlines.length > 1 ? 0.6 : 1);
     for (const guide of state.guides) {

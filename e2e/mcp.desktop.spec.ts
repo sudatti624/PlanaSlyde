@@ -116,6 +116,21 @@ test("lets an AI application build, check, preview and undo", async () => {
     await page.keyboard.press("Control+Shift+z");
     await expect(page.getByRole("button", { name: /\(3\/3\)$/ })).toBeVisible();
 
+    // Tables: made, filled and restructured.
+    const { ids: [tableId] } = await ok("add_objects", { slideId: summary, objects: [
+      { type: "table", x: 200, y: 400, width: 1200, columnWidths: [2, 1, 1], stripe: "#F0ECFB", cells: [["項目", "今年", "昨年"], ["売上", "120", "100"], ["利益", "30", "20"]] },
+    ] });
+    expect(await ok("edit_table", { slideId: summary, objectId: tableId, change: { action: "insert", axis: "row", index: 3 } })).toMatchObject({ rows: 4, columns: 3 });
+    await ok("edit_table", { slideId: summary, objectId: tableId, change: { action: "merge", row: 3, column: 1, colSpan: 2 } });
+    await ok("update_objects", { slideId: summary, objects: [{ id: tableId, cells: [{ row: 3, column: 0, text: "合計" }, { row: 3, column: 1, text: "270", fill: "#FFDE45", style: { fontWeight: 700, align: "center" } }] }] });
+    const made = ((await ok("get_slide", { slideId: summary })) as unknown as { objects: { id: string; columns: number[]; cells: object[][] }[] }).objects.find((o) => o.id === tableId);
+    expect(made?.columns).toEqual([600, 300, 300]);
+    expect(made?.cells[3]).toMatchObject([{ text: "合計" }, { text: "270", colSpan: 2, fill: "#FFDE45", style: { fontWeight: 700, align: "center" } }, {}]);
+    expect((await call("edit_table", { slideId: summary, objectId: tableId, change: { action: "delete", axis: "column", index: 0, count: 3 } })).content[0]?.text).toContain("has to remain");
+    expect((await call("update_objects", { slideId: summary, objects: [{ id: tableId, cells: [{ row: 9, column: 0, text: "x" }] }] })).content[0]?.text).toContain("There is no cell");
+    const sheet = await call("get_slide_preview", { slideId: summary, width: 1280, format: "png" });
+    writeFileSync("test-results/mcp-table.png", Buffer.from(sheet.content.find((c) => c.type === "image")?.data ?? "", "base64"));
+
     // Mistakes are explained and change nothing.
     const stale = await call("update_slide", { slideId: intro, name: "x", ifRevision: added.revision });
     expect(stale).toMatchObject({ isError: true });

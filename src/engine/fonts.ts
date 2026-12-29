@@ -1,4 +1,5 @@
 import type { PlanaDocument } from "./model";
+import { textsOf } from "./table";
 
 /** The font that comes with the app and looks the same everywhere. */
 export const APP_FONT = "sans";
@@ -7,7 +8,7 @@ export const APP_FONT = "sans";
 export function usedFonts(doc: PlanaDocument): string[] {
   const count = new Map<string, number>();
   for (const slide of Object.values(doc.slides))
-    for (const n of slide.nodes) if (n.type === "text" && n.style.fontFamily !== APP_FONT) count.set(n.style.fontFamily, (count.get(n.style.fontFamily) ?? 0) + 1);
+    for (const n of textsOf(slide.nodes)) if (n.style.fontFamily !== APP_FONT) count.set(n.style.fontFamily, (count.get(n.style.fontFamily) ?? 0) + 1);
   return [...count].sort((a, b) => b[1] - a[1]).map(([name]) => name);
 }
 

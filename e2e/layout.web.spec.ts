@@ -3,8 +3,8 @@ import { addPicture } from "./pictures";
 import { findOverflow } from "./overflow";
 
 const NAMES = {
-  ja: { list: "箇条書き", numbers: "番号", shadow: "影", hard: "くっきり", marker: "文字の背景", box: "枠全体", tools: "選択したものの操作", corners: "角丸", emphasis: "強調", font: "フォント: 標準", title: "タイトル", pastel: "パステル", format: "書式", motion: "動き", layers: "レイヤー", slides: "スライド", settings: "設定", close: "閉じる", arrange: "配置", present: "発表の設定", flow: "フロー", advanced: "詳細設定", fly: "画面外から", timeline: "タイムライン", notes: "発表者ノート: パネルを表示", keys: "キーフレームで編集", add: "スライドを追加", layouts: "レイアウトを選んで追加", about: "PlanaSlyde について", grid: "ドットグリッド" },
-  en: { list: "List", numbers: "Numbers", shadow: "Shadow", hard: "Hard", marker: "Text background", box: "Whole box", tools: "Selection tools", corners: "Corner radius", emphasis: "Emphasis", font: "Font: Default", title: "Title", pastel: "Pastel", format: "Format", motion: "Motion", layers: "Layers", slides: "Slides", settings: "Settings", close: "Close", arrange: "Arrange", present: "Presentation options", flow: "Flow", advanced: "Advanced", fly: "Fly", timeline: "Timeline", notes: "Speaker notes: Show panel", keys: "Edit as keyframes", add: "Add slide", layouts: "Choose a layout to add", about: "About PlanaSlyde", grid: "Dot grid" },
+  ja: { addTable: "表を追加", list: "箇条書き", numbers: "番号", shadow: "影", hard: "くっきり", marker: "文字の背景", box: "枠全体", tools: "選択したものの操作", corners: "角丸", emphasis: "強調", font: "フォント: 標準", title: "タイトル", pastel: "パステル", format: "書式", motion: "動き", layers: "レイヤー", slides: "スライド", settings: "設定", close: "閉じる", arrange: "配置", present: "発表の設定", flow: "フロー", advanced: "詳細設定", fly: "画面外から", timeline: "タイムライン", notes: "発表者ノート: パネルを表示", keys: "キーフレームで編集", add: "スライドを追加", layouts: "レイアウトを選んで追加", about: "PlanaSlyde について", grid: "ドットグリッド" },
+  en: { addTable: "Add table", list: "List", numbers: "Numbers", shadow: "Shadow", hard: "Hard", marker: "Text background", box: "Whole box", tools: "Selection tools", corners: "Corner radius", emphasis: "Emphasis", font: "Font: Default", title: "Title", pastel: "Pastel", format: "Format", motion: "Motion", layers: "Layers", slides: "Slides", settings: "Settings", close: "Close", arrange: "Arrange", present: "Presentation options", flow: "Flow", advanced: "Advanced", fly: "Fly", timeline: "Timeline", notes: "Speaker notes: Show panel", keys: "Edit as keyframes", add: "Add slide", layouts: "Choose a layout to add", about: "About PlanaSlyde", grid: "Dot grid" },
 } as const;
 
 for (const language of ["ja", "en"] as const)
@@ -80,6 +80,15 @@ for (const language of ["ja", "en"] as const)
       await page.keyboard.press("Control+a");
       await check("several");
 
+      await button(n.addTable).click();
+      await check("table-insert");
+      await page.getByRole("dialog").getByRole("button").nth(9).click();
+      await expect(layer).toHaveCount(4);
+      await check("table");
+      await page.getByTestId("canvas").focus();
+      await page.keyboard.press("Delete");
+      await expect(layer).toHaveCount(3);
+
       await button(n.motion).click();
       await layer.nth(1).getByRole("button").first().click();
       await check("motion");
@@ -121,8 +130,12 @@ for (const language of ["ja", "en"] as const)
     await page.getByRole("tab", { name: n.layers }).click();
     await page.getByRole("tabpanel", { name: n.layers }).getByRole("listitem").nth(1).getByRole("button").first().click();
     const bar = page.getByRole("toolbar");
-    for (const width of [960, 1039, 1040, 1139, 1140, 1240, 1439, 1440]) {
+    for (const kind of ["text", "table"]) for (const width of [960, 1099, 1100, 1219, 1220, 1439, 1440, 1639, 1640]) {
+      if (kind === "table" && width === 960) {
+        await page.getByRole("button", { name: n.addTable, exact: true }).click();
+        await page.getByRole("dialog").getByRole("button").last().click();
+      }
       await page.setViewportSize({ width, height: 700 });
-      await expect.poll(() => bar.evaluate((e) => e.scrollWidth - e.clientWidth), `${width} px`).toBeLessThanOrEqual(1);
+      await expect.soft.poll(() => bar.evaluate((e) => e.scrollWidth - e.clientWidth), `${kind}, ${width} px`).toBeLessThanOrEqual(1);
     }
   });

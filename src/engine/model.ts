@@ -7,7 +7,7 @@ import { z } from "zod";
 // The JIT mode of zod relies on `new Function`, which our CSP forbids.
 z.config({ jitless: true });
 
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 export const LIMITS = {
   slides: 2_000,
@@ -15,6 +15,10 @@ export const LIMITS = {
   animationsPerSlide: 2_000,
   textLength: 100_000,
   notesLength: 50_000,
+  tableRows: 200,
+  tableColumns: 50,
+  tableCells: 2_000,
+  cellText: 10_000,
   coordinate: 1_000_000,
   slideSize: { min: 64, max: 8192 },
 } as const;
@@ -113,7 +117,44 @@ const imageNode = z.object({
   cornerRadii: z.tuple([size, size, size, size]),
 });
 
-const sceneNode = z.discriminatedUnion("type", [textNode, shapeNode, imageNode]);
+export const VALIGNS = ["top", "middle", "bottom"] as const;
+/** What a cell may set on its own. Everything else comes from the table. */
+export const cellStyleSchema = textStyleSchema.pick({ fontFamily: true, fontSize: true, fontWeight: true, italic: true, underline: true, color: true, align: true, list: true }).partial();
+
+export const tableCellSchema = z.object({
+  text: z.string().max(LIMITS.cellText),
+  style: cellStyleSchema,
+  /** Null: as the row, or the table. */
+  fill: color.nullable(),
+  valign: z.enum(VALIGNS).nullable(),
+  /** More than 1 for merged cells. The places they cover hold empty cells. */
+  rowSpan: z.number().int().min(1).max(LIMITS.tableRows),
+  colSpan: z.number().int().min(1).max(LIMITS.tableColumns),
+});
+
+export const tableHeaderSchema = z.object({ row: z.boolean(), column: z.boolean(), fill: color, color });
+
+const tableNode = z.object({
+  ...nodeBase,
+  type: z.literal("table"),
+  /** Widths. Their sum is the width of the object. */
+  columns: z.array(size.min(0.01)).min(1).max(LIMITS.tableColumns),
+  /** height: as shown, at least min and enough for the text. Their sum is the height of the object. */
+  rows: z.array(z.object({ min: size, height: size.min(0.01) })).min(1).max(LIMITS.tableRows),
+  /** By row, then by column. */
+  cells: z.array(z.array(tableCellSchema)),
+  style: textStyleSchema,
+  /** Between the text and the edges of its cell. */
+  padding: z.number().min(0).max(500),
+  valign: z.enum(VALIGNS),
+  fill: color.nullable(),
+  /** Behind every other row. */
+  stripe: color.nullable(),
+  border: strokeSchema.nullable(),
+  header: tableHeaderSchema,
+});
+
+const sceneNode = z.discriminatedUnion("type", [textNode, shapeNode, imageNode, tableNode]);
 
 const curveValue = z.number().min(-3).max(4);
 /** Control points of a cubic Bezier curve. */
@@ -251,6 +292,9 @@ export type TextNode = z.infer<typeof textNode>;
 export type ShapeNode = z.infer<typeof shapeNode>;
 export type ShapeKind = ShapeNode["shape"];
 export type ImageNode = z.infer<typeof imageNode>;
+export type TableNode = z.infer<typeof tableNode>;
+export type TableCell = z.infer<typeof tableCellSchema>;
+export type CellStyle = z.infer<typeof cellStyleSchema>;
 export type SceneNode = z.infer<typeof sceneNode>;
 export type SlidePattern = z.infer<typeof patternSchema>;
 export type Slide = z.infer<typeof slideSchema>;
