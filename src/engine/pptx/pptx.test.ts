@@ -20,7 +20,7 @@ const measure: PptxInput["measure"] = ({ text, style, width }) => {
   return { width: Math.min(width, Math.max(...lines.map((l) => l.length * style.fontSize))), height: lines.length * style.fontSize * style.lineHeight };
 };
 
-const base = { rotation: 0, opacity: 1, visible: true, locked: false, groups: [], shadow: null };
+const base = { rotation: 0, opacity: 1, visible: true, locked: false, groups: [], shadow: null, blur: null, blend: "normal" as const };
 
 export function sample(): PlanaDocument {
   let doc = createDocument("A & B", "One");
@@ -31,8 +31,8 @@ export function sample(): PlanaDocument {
   const rounded = { ...createShape("Box", "rectangle", { x: 200, y: 400, width: 300, height: 200 }), cornerRadii: [40, 40, 40, 40] as [number, number, number, number], stroke: { color: "#00FF00", opacity: 0.5, width: 6 }, shadow: { color: "#000000", opacity: 0.4, x: 0, y: 10, blur: 20 }, groups: ["g"] };
   const uneven = { ...createShape("Uneven", "rectangle", { x: 600, y: 400, width: 300, height: 200 }), cornerRadii: [40, 0, 20, 0] as [number, number, number, number], fill: { type: "linear" as const, angle: 45, stops: [{ offset: 0, color: "#FF0000" }, { offset: 1, color: "#0000FF" }], opacity: 1 }, groups: ["g"] };
   const line = { ...createShape("Line", "line", { x: 1000, y: 400, width: 300, height: 24 }), rotation: 45, stroke: { color: "#FF0000", opacity: 1, width: 4 } };
-  const photo: SceneNode = { ...base, id: crypto.randomUUID(), name: "Photo", x: 1200, y: 100, width: 200, height: 200, type: "image", assetId: PICTURE, fit: "cover", cornerRadii: [0, 0, 0, 0] };
-  const film: SceneNode = { ...base, id: crypto.randomUUID(), name: "Film", x: 1500, y: 100, width: 320, height: 180, type: "video", assetId: VIDEO, posterId: PICTURE, fit: "cover", cornerRadii: [0, 0, 0, 0], playback: { start: "click", from: 0, to: null, volume: 0.5, muted: false, loop: false } } as unknown as SceneNode;
+  const photo: SceneNode = { ...base, id: crypto.randomUUID(), name: "Photo", x: 1200, y: 100, width: 200, height: 200, type: "image", assetId: PICTURE, fit: "cover", crop: null, cornerRadii: [0, 0, 0, 0] };
+  const film: SceneNode = { ...base, id: crypto.randomUUID(), name: "Film", x: 1500, y: 100, width: 320, height: 180, type: "video", assetId: VIDEO, posterId: PICTURE, fit: "cover", crop: null, cornerRadii: [0, 0, 0, 0], playback: { start: "click", from: 0, to: null, volume: 0.5, muted: false, loop: false } } as unknown as SceneNode;
   const table = createTable("Table", { x: 100, y: 700, width: 600 }, [["a", "b", "c"], ["1", "2", "3"], ["4", "5", "6"]], text.style);
   table.style = { ...table.style, fontSize: 30, align: "left", list: "none" };
   const [, row] = table.cells;

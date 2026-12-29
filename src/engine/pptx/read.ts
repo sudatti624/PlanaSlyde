@@ -9,6 +9,7 @@ import { connect, updateEdge } from "../flow";
 import { centerOf, clamp, normalizeDegrees, rotatePoint, toDegrees, type Frame } from "../geometry";
 import { createId } from "../id";
 import { DEFAULT_PLAYBACK, isImageAsset, isMediaAsset } from "../media";
+import { MIN_CROP } from "../picture";
 import {
   DEFAULT_TRANSITION, LIMITS, SCHEMA_VERSION,
   type Animation, type AssetInfo, type ChartNode, type Flow, type ImageAsset, type ImageNode, type PlanaDocument, type SceneNode, type ShapeKind, type Slide, type Stroke, type TableCell, type TableNode, type Transition,
@@ -327,13 +328,16 @@ class Reader {
     }
     const source = find(fill, "srcRect");
     const [l, t, r, b] = ["l", "t", "r", "b"].map((side) => num(source, side, 0)) as [number, number, number, number];
-    // Cutting the same from two opposite sides is what covering a frame does.
-    if (Math.abs(l - r) > 500 || Math.abs(t - b) > 500 || (Math.abs(l) > 500 && Math.abs(t) > 500)) this.lose("crop");
+    // Negative values leave a margin around the picture, which is not a crop.
+    if (Math.min(l, t, r, b) < -500) this.lose("crop");
+    const sides = [l, t, r, b].map((v) => clamp(v / 100_000, 0, 1)) as [number, number, number, number];
+    const cut = { x: sides[0], y: sides[1], width: 1 - sides[0] - sides[2], height: 1 - sides[1] - sides[3] };
+    const crop = Math.max(...sides) > 0.0001 && cut.width >= MIN_CROP && cut.height >= MIN_CROP ? cut : null;
     this.used.set(found.info.id, found.info);
     const opacity = clamp(num(find(blip, "alphaModFix"), "amt", 100_000) / 100_000, 0, 1);
     return {
-      id: createId(), name, ...frame, rotation: normalizeDegrees(frame.rotation), opacity, visible: true, locked: false, groups: [], shadow: null,
-      type: "image", assetId: found.info.id, fit: source ? "cover" : "fill", cornerRadii: [0, 0, 0, 0],
+      id: createId(), name, ...frame, rotation: normalizeDegrees(frame.rotation), opacity, visible: true, locked: false, groups: [], shadow: null, blur: null, blend: "normal",
+      type: "image", assetId: found.info.id, fit: "fill", crop, cornerRadii: [0, 0, 0, 0],
     };
   }
 
@@ -355,10 +359,10 @@ class Reader {
       const found = this.asset(sheet.path, embedded) ?? this.asset(sheet.path, linked);
       if (found && isMediaAsset(found.info)) {
         this.used.set(found.info.id, found.info);
-        const base = { id: createId(), name, ...frame, rotation: normalizeDegrees(frame.rotation), opacity: 1, visible: true, locked: false, groups: [], shadow, assetId: found.info.id, playback: { ...DEFAULT_PLAYBACK, start: "click" as const } };
+        const base = { id: createId(), name, ...frame, rotation: normalizeDegrees(frame.rotation), opacity: 1, visible: true, locked: false, groups: [], shadow, blur: null, blend: "normal" as const, assetId: found.info.id, playback: { ...DEFAULT_PLAYBACK, start: "click" as const } };
         if (found.info.mime.startsWith("audio/")) return [{ ...base, type: "audio", color: "#8068F5", across: false, hidden: false }];
         if (!picture && found.poster) this.used.set(found.poster.id, found.poster);
-        return [{ ...base, type: "video", posterId: picture?.assetId ?? found.poster?.id ?? null, fit: "cover", cornerRadii }];
+        return [{ ...base, type: "video", posterId: picture?.assetId ?? found.poster?.id ?? null, fit: "cover", crop: picture?.crop ?? null, cornerRadii }];
       }
       this.lose("media");
     }
@@ -424,7 +428,7 @@ class Reader {
     const usual = styles.find((s) => JSON.stringify(s) === usualKey) ?? createText("", "", frame).style;
     const heights = lines.map((tr) => Math.max(1, num(tr, "h", 0) * this.scale));
     const node: TableNode = {
-      id: createId(), name, ...frame, width: widths.reduce((a, b) => a + b, 0), height: heights.reduce((a, b) => a + b, 0), rotation: 0, opacity: 1, visible: true, locked: false, groups: [], shadow: null,
+      id: createId(), name, ...frame, width: widths.reduce((a, b) => a + b, 0), height: heights.reduce((a, b) => a + b, 0), rotation: 0, opacity: 1, visible: true, locked: false, groups: [], shadow: null, blur: null, blend: "normal",
       type: "table", columns: widths, rows: heights.map((h) => ({ min: h, height: h })), style: { ...usual, list: "none" }, padding: Math.min(500, padding ?? 7), valign: "top",
       fill: styled ? tint(20_000) : null, stripe: styled && flag(props, "bandRow") ? tint(40_000) : null,
       border: this.tableBorder(tbl, palette) ?? (styled ? { color: "#FFFFFF", opacity: 1, width: 2 } : { color: "#000000", opacity: 1, width: 1 }), header,
@@ -485,7 +489,7 @@ class Reader {
       return value === null || Math.abs(value) > LIMITS.chartValue ? null : value;
     };
     return {
-      id: createId(), name, ...frame, rotation: 0, opacity: 1, visible: true, locked: false, groups: [], shadow: null, type: "chart", kind,
+      id: createId(), name, ...frame, rotation: 0, opacity: 1, visible: true, locked: false, groups: [], shadow: null, blur: null, blend: "normal", type: "chart", kind,
       categories: Array.from({ length: count }, (_, i) => (first?.categories.list.get(i) ?? String(i + 1)).slice(0, LIMITS.chartName)),
       series: series.map((s) => ({ name: s.name.slice(0, LIMITS.chartName), values: Array.from({ length: count }, (_, i) => {
         const v = s.values.list.get(i);

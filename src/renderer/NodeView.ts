@@ -1,11 +1,13 @@
-import { Container, Graphics, Rectangle, Sprite, Text, Texture, type FillGradient } from "pixi.js";
+import { Container, Graphics, Rectangle, Sprite, Text, Texture, type FillGradient, type Filter } from "pixi.js";
 import { toRadians } from "@/engine/geometry";
 import { REST, type Pose } from "@/engine/animation";
 import type { ChartNode, ImageNode, SceneNode, Shadow, ShapeNode, TableNode, TextNode, VideoNode } from "@/engine/model";
 import { applyFill, roundedRect, shapePath } from "./paint";
 import { pictureOf } from "@/engine/media";
+import { placePicture } from "@/engine/picture";
 import { drawAudio, drawPlayMark } from "./audio";
 import { paintChart } from "./chart";
+import { effectFilters, glassFilter } from "./effects";
 import { CanvasPath, castShadow, softEdge } from "./shadow";
 import { borderAreas, cellAreas, fontFamilies, layoutText, measureLines, paintCells, paintLetters, textBackdrop, underlines } from "./text";
 import type { TextureStore } from "./TextureStore";
@@ -21,6 +23,8 @@ export class NodeView {
   private shadow: Texture | null = null;
   private letters: Texture | null = null;
   private resolution = 1;
+  private effects: Filter[] = [];
+  private glass: Filter | null = null;
   private wipe: Graphics | null = null;
 
   /** What a player shows right now, instead of the picture. */
@@ -44,6 +48,11 @@ export class NodeView {
     c.alpha = node.opacity;
     c.visible = node.visible;
 
+    if (!previous || previous.blur !== node.blur || previous.blend !== node.blend) {
+      for (const filter of this.effects) filter.destroy();
+      this.effects = effectFilters(node, c);
+      c.filters = this.effects;
+    }
     const moved = previous !== null && !force && !rescaled && !switched && sameContent(previous, node);
     if (moved) return;
     this.clear();
@@ -90,6 +99,8 @@ export class NodeView {
 
   private clear(): void {
     for (const child of this.container.removeChildren()) child.destroy();
+    this.glass?.destroy();
+    this.glass = null;
     this.container.mask = null;
     this.wipe = null;
     this.gradient?.destroy();
@@ -135,6 +146,14 @@ export class NodeView {
         ctx.stroke();
       }
     });
+    if (node.blur?.target === "behind" && node.blur.radius > 0 && node.shape !== "line") {
+      const pane = new Graphics();
+      shapePath(pane, node.shape, node.width, node.height, node.cornerRadii);
+      pane.fill(0xffffff);
+      this.glass = glassFilter(this.container, node.blur.radius);
+      pane.filters = [this.glass];
+      this.container.addChild(pane);
+    }
     const g = new Graphics();
     if (node.fill && node.shape !== "line") {
       shapePath(g, node.shape, node.width, node.height, node.cornerRadii);
@@ -278,29 +297,17 @@ export class NodeView {
         ctx.beginPath();
         roundedRect(new CanvasPath(ctx), w, h, node.cornerRadii);
         ctx.clip();
-        // The same places as below. What reaches over the frame is clipped.
-        const scale = Math[node.fit === "contain" ? "min" : "max"](w / pw, h / ph);
-        const [dw, dh] = node.fit === "fill" ? [w, h] : [pw * scale, ph * scale];
-        ctx.drawImage(picture, (w - dw) / 2, (h - dh) / 2, dw, dh);
+        const { source: s, target: d } = placePicture({ width: pw, height: ph }, node);
+        ctx.drawImage(picture, s.x, s.y, s.width, s.height, d.x, d.y, d.width, d.height);
       });
     const sprite = new Sprite(texture);
-    if (node.fit === "fill" || w <= 0 || h <= 0) {
-      sprite.setSize(w, h);
-    } else if (node.fit === "contain") {
-      const scale = Math.min(w / texture.width, h / texture.height);
-      sprite.scale.set(scale);
-      sprite.position.set((w - texture.width * scale) / 2, (h - texture.height * scale) / 2);
-    } else {
-      const scale = Math.max(w / texture.width, h / texture.height);
-      const cw = Math.min(texture.width, w / scale);
-      const ch = Math.min(texture.height, h / scale);
-      this.crop = new Texture({
-        source: texture.source,
-        frame: new Rectangle((texture.width - cw) / 2, (texture.height - ch) / 2, cw, ch),
-      });
+    const { source, target } = placePicture(texture, node);
+    if (source.width > 0 && source.height > 0 && (source.width < texture.width || source.height < texture.height)) {
+      this.crop = new Texture({ source: texture.source, frame: new Rectangle(source.x, source.y, source.width, source.height) });
       sprite.texture = this.crop;
-      sprite.setSize(w, h);
     }
+    sprite.setSize(target.width, target.height);
+    sprite.position.set(target.x, target.y);
     this.container.addChild(sprite);
     if (rounded) {
       const mask = new Graphics();
@@ -313,6 +320,7 @@ export class NodeView {
 
   destroy(): void {
     this.clear();
+    for (const filter of this.effects) filter.destroy();
     this.container.destroy();
   }
 }
@@ -335,7 +343,7 @@ function shadowOffset(node: SceneNode, { x, y }: Shadow): { x: number; y: number
 
 /** True when only position, rotation, opacity or metadata differ. */
 function sameContent(a: SceneNode, b: SceneNode): boolean {
-  if (a.width !== b.width || a.shadow !== b.shadow || (b.shadow && a.rotation !== b.rotation)) return false;
+  if (a.blur !== b.blur || a.width !== b.width || a.shadow !== b.shadow || (b.shadow && a.rotation !== b.rotation)) return false;
   if (a.type === "text" && b.type === "text") return a.text === b.text && a.style === b.style;
   if (a.height !== b.height) return false;
   if (a.type === "shape" && b.type === "shape")
@@ -348,6 +356,6 @@ function sameContent(a: SceneNode, b: SceneNode): boolean {
       && a.labels === b.labels && a.axis === b.axis && a.min === b.min && a.max === b.max && a.style === b.style;
   if (a.type === "audio" && b.type === "audio") return a.color === b.color;
   if ((a.type === "image" || a.type === "video") && a.type === b.type)
-    return pictureOf(a) === pictureOf(b) && a.fit === b.fit && a.cornerRadii === b.cornerRadii;
+    return pictureOf(a) === pictureOf(b) && a.fit === b.fit && a.crop === b.crop && a.cornerRadii === b.cornerRadii;
   return false;
 }

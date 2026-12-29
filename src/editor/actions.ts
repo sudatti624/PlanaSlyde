@@ -263,7 +263,9 @@ async function insertSources(files: readonly SourceFile[], at?: { x: number; y: 
       const size = doc.slideSize;
       const button = Math.min(size.width, size.height) * 0.12;
       const [w, h] = info.width > 0 ? [info.width, info.height] : [button, button];
-      const scale = Math.min(1, (size.width * 0.6) / w, (size.height * 0.6) / h);
+      const room = (part: number) => Math.min((size.width * part) / w, (size.height * part) / h);
+      // The size of a drawing says little, because it stays sharp. Icons would be tiny.
+      const scale = info.mime === "image/svg+xml" ? Math.max(room(0.4), Math.min(1, room(0.6))) : Math.min(1, room(0.6));
       const width = w * scale;
       const height = h * scale;
       const offset = nodes.length * 32;

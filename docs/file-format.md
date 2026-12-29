@@ -5,7 +5,7 @@ ZIP コンテナに JSON と素材を収めます。版は 2 つあります。
 | 版 | 場所 | 現在 | 上げるとき |
 | --- | --- | --- | --- |
 | `containerVersion` | `manifest.json` | 1。動画、音声、GIF があるときは 2 | ZIP の構成や manifest を変えたとき |
-| `schemaVersion` | `document.json` | 10 | 文書の構造を変えたとき |
+| `schemaVersion` | `document.json` | 11 | 文書の構造を変えたとき |
 
 ## 構成
 
@@ -15,7 +15,7 @@ project.plana
 ├── document.json             題名、スライドサイズ、並び順、素材の情報
 ├── slides/<id>.json          スライド
 ├── flows/main.json           位置、接続、切り替え効果、背景色
-├── assets/images/<sha256>.{png,jpg,webp,gif}
+├── assets/images/<sha256>.{png,jpg,webp,gif,svg}
 ├── assets/media/<sha256>.{mp4,webm,mp3,wav,ogg,m4a,flac}
 └── thumbnails/cover.png      ホーム画面用。省略可
 ```

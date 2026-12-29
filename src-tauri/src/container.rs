@@ -87,7 +87,7 @@ fn is_allowed(name: &str) -> bool {
     match name.split('/').collect::<Vec<_>>().as_slice() {
         ["document.json"] => true,
         ["slides" | "flows", f] => file(f, &["json"]),
-        ["assets", "images", f] => file(f, &["png", "jpg", "webp", "gif"]),
+        ["assets", "images", f] => file(f, &["png", "jpg", "webp", "gif", "svg"]),
         ["assets", "media", f] => media::is_name(f),
         ["thumbnails", f] => file(f, &["png"]),
         _ => false,
@@ -464,7 +464,7 @@ mod tests {
             "slides/a.exe",
             "slides/",
             "slides/.json",
-            "assets/images/a.svg",
+            "assets/images/a.html",
             "other.json",
             "slides/a/b.json",
         ] {

@@ -1,6 +1,7 @@
 import { Rectangle, type Renderer, type Texture } from "pixi.js";
 import type { Slide } from "@/engine/model";
 import { textsOf } from "@/engine/table";
+import { readBehind, readsBehind } from "./effects";
 import { SlideView, type Size } from "./SlideView";
 import { fontsReady, loadFonts } from "./text";
 import type { TextureStore } from "./TextureStore";
@@ -45,6 +46,7 @@ export class SlideTextures {
     const view = new SlideView(this.images, false, this.bare);
     const resolution = width / size.width;
     view.update(slide, size, Math.max(0.25, resolution));
+    readBehind(this.renderer, readsBehind(slide.nodes));
     const texture = this.renderer.generateTexture({ target: view.container, frame: new Rectangle(0, 0, size.width, size.height), resolution, antialias: true });
     view.destroy();
     entry?.texture.destroy(true);

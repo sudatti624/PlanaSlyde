@@ -1,5 +1,6 @@
 /** Loads what PowerPoint files need besides their XML, and prepares what goes into them. */
 import { createText } from "@/engine/factory";
+import { decodePicture } from "@/renderer/pictures";
 import { isImageAsset } from "@/engine/media";
 import type { AssetInfo, ImageAsset, PlanaDocument, Slide } from "@/engine/model";
 import { mediaPartsOf, readPptx, type PptxInput, type PptxResult } from "@/engine/pptx/read";
@@ -47,8 +48,8 @@ const asPicture = (canvas: HTMLCanvasElement): PptxPicture => ({ bytes: decode(c
 
 /** Office does not show WebP. */
 async function converted(info: ImageAsset, bytes: Uint8Array): Promise<PptxPicture> {
-  if (info.mime !== "image/webp") return { bytes, mime: info.mime, width: info.width, height: info.height };
-  const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: info.mime }));
+  if (info.mime !== "image/webp" && info.mime !== "image/svg+xml") return { bytes, mime: info.mime, width: info.width, height: info.height };
+  const bitmap = await decodePicture(bytes, info.mime);
   const canvas = Object.assign(document.createElement("canvas"), { width: bitmap.width, height: bitmap.height });
   canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
   bitmap.close();

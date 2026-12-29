@@ -1,6 +1,6 @@
 import {
   AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround, AlignLeft, AlignRight,
-  AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Baseline, Blend, Bold, ChevronDown,
+  AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Baseline, Blend, Bold, ChevronDown, Crop,
   Group, Highlighter, Image, Italic, Layers2, List, ListOrdered, Minus, MousePointer2, PaintBucket, Plus, Redo2, SlidersHorizontal, Sparkles, SquareRoundCorner, Type, Underline, Undo2, Ungroup, Waypoints, type LucideIcon,
 } from "lucide-react";
 import { DropdownMenu, Popover } from "radix-ui";
@@ -8,6 +8,7 @@ import { useRef } from "react";
 import { addSlide, alignSelection, distributeSelection, groupSelection, insertFiles, isBold, pickFiles, restackSelection, styleText, toggleText, ungroupSelection, updateSelection } from "@/editor/actions";
 import { redoChange, sealHistory, undoChange } from "@/editor/documentStore";
 import { cellsIn, editorStore, textStyleOf, type Tool } from "@/editor/editorStore";
+import { openCrop } from "@/editor/pictureActions";
 import { updateSettings, type RightTab } from "@/editor/settings";
 import { shortcutOf } from "@/editor/shortcuts";
 import type { Alignment, StackMove } from "@/engine/commands";
@@ -125,7 +126,7 @@ function Insert() {
         type="file"
         multiple
         hidden
-        accept={[...IMAGE_MIME_TYPES, ...MEDIA_MIME_TYPES, ".m4a", ".mov"].join()}
+        accept={[...IMAGE_MIME_TYPES, ...MEDIA_MIME_TYPES, ".svg", ".m4a", ".mov"].join()}
         onChange={(e) => {
           void insertFiles([...(e.target.files ?? [])]);
           e.target.value = "";
@@ -322,6 +323,7 @@ function SelectionTools() {
           <IconButton className={roomy} icon={Underline} label={t("toggleUnderline")} shortcut="Ctrl+U" active={style.underline} onClick={() => toggleText("underline")} />
         </>
       )}
+      {nodes.length === 1 && (first?.type === "image" || first?.type === "video") && <Button className="px-2.5" aria-label={t("crop")} title={t("crop")} onClick={openCrop}><Crop aria-hidden /><span className={wide}>{t("crop")}</span></Button>}
       {color && <ColorButton color={color} icon={style ? Baseline : PaintBucket} />}
       {text && <MarkerButton color={text.style.background?.color ?? null} />}
       {table && <CellFillButton table={table} />}

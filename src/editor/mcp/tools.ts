@@ -9,7 +9,7 @@ import { checkSlide } from "@/engine/checks";
 import { DEFAULT_TEXT_STYLE, createImage, createShape, createSlide, createText, solid } from "@/engine/factory";
 import * as flow from "@/engine/flow";
 import { groupNodes, ungroupNodes } from "@/engine/groups";
-import { CHART_KINDS, chartSeriesSchema, chartStyleSchema, LEGEND_PLACES, animationSchema, cellStyleSchema, playbackSchema, IMAGE_MIME_TYPES, DEFAULT_PATTERN, LIMITS, paintSchema, patternSchema, tableHeaderSchema, VALIGNS, SHAPE_KINDS, shadowSchema, strokeSchema, textStyleSchema, transitionSchema, type PlanaDocument, type SceneNode, type Slide, type ChartNode, type TableNode } from "@/engine/model";
+import { BLEND_MODES, blurSchema, cropSchema, CHART_KINDS, chartSeriesSchema, chartStyleSchema, LEGEND_PLACES, animationSchema, cellStyleSchema, playbackSchema, IMAGE_MIME_TYPES, DEFAULT_PATTERN, LIMITS, paintSchema, patternSchema, tableHeaderSchema, VALIGNS, SHAPE_KINDS, shadowSchema, strokeSchema, textStyleSchema, transitionSchema, type PlanaDocument, type SceneNode, type Slide, type ChartNode, type TableNode } from "@/engine/model";
 import { createChart, isValidChart, styleChart } from "@/engine/chart";
 import * as table from "@/engine/table";
 import type { McpPermission } from "@/platform";
@@ -82,6 +82,8 @@ const placement = {
   rotation: z.number().min(-3600).max(3600).optional().describe("Degrees, clockwise"),
   opacity: unit.optional(),
   shadow: shadowSchema.nullable().optional().describe("Offsets and blur in pixels. x 0 and y 0 make a glow. null removes it"),
+  blur: blurSchema.nullable().optional().describe("radius in pixels. target object blurs the object itself. target behind makes shapes look like frosted glass: give them a fill with an opacity of about 0.3, and leave blend at normal"),
+  blend: z.enum(BLEND_MODES).optional().describe("How the object is mixed with what is behind it. Default normal"),
 };
 const style = textStyleSchema.partial().describe("fontFamily is \"sans\", the font of the app, or the exact name of a font installed on this computer. Defaults: sans, 48 px, weight 400, #202020, left, line height 1.5, not italic, not underlined, list \"none\", no background, no outline. The padding of a background reaches over the text box. A list puts a marker in front of every line of the text that is not empty, so do not type bullets or numbers yourself");
 const radius = z.number().min(0).max(10_000).describe("Corner radius of rectangles and images");
@@ -143,6 +145,7 @@ const objectPatch = z.strictObject({
   })).max(LIMITS.tableCells).optional().describe("Tables only. Rows and columns count from 0"),
   fill: paint.nullable().optional(), stroke: strokeSchema.nullable().optional(), cornerRadius: radius.optional(),
   fit: z.enum(["cover", "contain", "fill"]).optional().describe("Images and videos only"),
+  crop: cropSchema.nullable().optional().describe("Images and videos only. The part of the picture that is used, from 0 to 1. null: all of it. fit places this part in the frame"),
   playback: playbackSchema.partial().optional().describe("Video and audio only. start auto: as soon as the object is seen. from and to: the part to play, in milliseconds; to null: until the end"),
   across: z.boolean().optional().describe("Audio only. Goes on playing on the following slides"),
   hidden: z.boolean().optional().describe("Audio only. The audience does not see the button"),
@@ -187,8 +190,8 @@ function checkChart(node: ChartNode): ChartNode {
 }
 
 function build(input: ObjectInput): SceneNode {
-  const { name, rotation = 0, opacity = 1, shadow = null } = input;
-  const extra = { rotation, opacity, shadow };
+  const { name, rotation = 0, opacity = 1, shadow = null, blur = null, blend = "normal" } = input;
+  const extra = { rotation, opacity, shadow, blur, blend };
   if (input.type === "text") {
     const node = createText(name ?? t("text"), input.text, { x: input.x, y: input.y, width: Math.max(1, input.width), height: 0 }, defined(input.style ?? {}));
     // Rotation turns around the centre, so the height has to be known first.
@@ -217,7 +220,7 @@ function build(input: ObjectInput): SceneNode {
 }
 
 function patchNode(node: SceneNode, patch: ObjectPatch): SceneNode {
-  const { id: _id, text, style, fill, stroke, cornerRadius, fit, playback, across, hidden, height, cells, columnWidths, header, stripe, tableFill, border, padding, valign, categories, series, kind, colors, stacked, legend, labels, axis, min, max, ...common } = patch;
+  const { id: _id, text, style, fill, stroke, cornerRadius, fit, crop, playback, across, hidden, height, cells, columnWidths, header, stripe, tableFill, border, padding, valign, categories, series, kind, colors, stacked, legend, labels, axis, min, max, ...common } = patch;
   const charted = { categories, series, kind, colors, stacked, legend, labels, axis, min, max };
   const options = { columnWidths, header, stripe, tableFill, border, padding, valign };
   const wrong = (field: string) => new ToolError(`"${field}" does not apply to the ${node.type} object ${node.id}.`);
@@ -228,7 +231,7 @@ function patchNode(node: SceneNode, patch: ObjectPatch): SceneNode {
   const stray = node.type === "table" ? undefined : cells ? "cells" : TABLE_FIELDS.find((key) => options[key] !== undefined);
   if (stray) throw wrong(stray);
   if (node.type !== "shape" && (fill !== undefined || stroke !== undefined)) throw wrong(fill !== undefined ? "fill" : "stroke");
-  if (node.type !== "image" && node.type !== "video" && fit) throw wrong("fit");
+  if (node.type !== "image" && node.type !== "video" && (fit || crop !== undefined)) throw wrong(fit ? "fit" : "crop");
   if (node.type !== "video" && node.type !== "audio" && playback) throw wrong("playback");
   if (node.type !== "audio" && (across !== undefined || hidden !== undefined)) throw wrong(across !== undefined ? "across" : "hidden");
   if (node.type === "audio" && cornerRadius !== undefined) throw wrong("cornerRadius");
@@ -254,12 +257,12 @@ function patchNode(node: SceneNode, patch: ObjectPatch): SceneNode {
     if (played.to !== null && played.to <= played.from) throw new ToolError("to has to be later than from.");
     const box = { ...defined(common), height: height ?? node.height, playback: played };
     if (node.type === "audio") return { ...node, ...box, across: across ?? node.across, hidden: hidden ?? node.hidden };
-    return { ...node, ...box, fit: fit ?? node.fit, ...(cornerRadius !== undefined && { cornerRadii: corners(cornerRadius) }) };
+    return { ...node, ...box, fit: fit ?? node.fit, crop: crop === undefined ? node.crop : crop, ...(cornerRadius !== undefined && { cornerRadii: corners(cornerRadius) }) };
   }
   const next = { ...node, ...defined(common) };
   if (next.type === "text") return fitText({ ...next, text: text ?? next.text, style: { ...next.style, ...defined(style ?? {}) } });
   const box = { ...next, height: height ?? next.height, ...(cornerRadius !== undefined && { cornerRadii: corners(cornerRadius) }) };
-  if (box.type === "image") return { ...box, fit: fit ?? box.fit };
+  if (box.type === "image") return { ...box, fit: fit ?? box.fit, crop: crop === undefined ? box.crop : crop };
   return { ...box, ...(fill !== undefined && { fill: toFill(fill) }), ...(stroke !== undefined && { stroke }) };
 }
 

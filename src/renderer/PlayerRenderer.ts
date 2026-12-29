@@ -5,6 +5,7 @@ import { slideRect } from "@/engine/flowGeometry";
 import { rectsIntersect, toRadians, type Point, type Rect } from "@/engine/geometry";
 import type { ImageMime, PlanaDocument, Slide } from "@/engine/model";
 import { cameraBounds, type Layer, type TransitionFrame } from "@/engine/transition";
+import { readBehind, readsBehind } from "./effects";
 import { SlideTextures } from "./SlideTextures";
 import { SlideView } from "./SlideView";
 import { TextureStore } from "./TextureStore";
@@ -150,6 +151,7 @@ export class PlayerRenderer {
         this.place(stage, { ...layer, x: (layer.x + inset) * w, y: (layer.y + inset) * h }, w, h);
       }
     }
+    readBehind(this.renderer, [first, second].some((s) => s && readsBehind(doc.slides[s.slide]?.nodes ?? [])));
     this.renderer.render({ container: this.root });
     this.frames++;
   }

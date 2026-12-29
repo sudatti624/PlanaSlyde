@@ -1,5 +1,6 @@
 import { Texture } from "pixi.js";
 import type { ImageMime } from "@/engine/model";
+import { decodePicture } from "./pictures";
 
 /** GPU textures of the images in the open project, keyed by asset id. */
 export class TextureStore {
@@ -12,7 +13,7 @@ export class TextureStore {
   /** Returns false when the texture was already there. */
   async load(id: string, bytes: Uint8Array, mime: ImageMime): Promise<boolean> {
     if (this.textures.has(id)) return false;
-    const bitmap = await createImageBitmap(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mime }));
+    const bitmap = await decodePicture(bytes, mime);
     if (this.textures.has(id)) {
       bitmap.close();
       return false;

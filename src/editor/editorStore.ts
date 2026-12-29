@@ -43,6 +43,8 @@ export interface EditorState {
   exportOpen: boolean;
   /** The numbers of the selected chart are shown below the slide. */
   chartDataOpen: boolean;
+  /** Choosing the part of the selected picture. */
+  cropOpen: boolean;
 }
 
 export const editorStore = createStore<EditorState>()(() => ({
@@ -65,6 +67,7 @@ export const editorStore = createStore<EditorState>()(() => ({
   recovery: null,
   exportOpen: false,
   chartDataOpen: false,
+  cropOpen: false,
 }));
 
 const NONE: readonly string[] = [];

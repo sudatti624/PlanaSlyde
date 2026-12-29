@@ -1,3 +1,4 @@
+import { openCrop } from "@/editor/pictureActions";
 import { AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Bold, Italic, List, ListOrdered, Minus, Underline } from "lucide-react";
 import { useState } from "react";
 import { isBold, styleText as setText, toggleText, updateBackground, updatePattern, updateSelection } from "@/editor/actions";
@@ -16,7 +17,7 @@ import { Button } from "../primitives/Button";
 import { ColorRow, NumberInput, Row, Segmented, SliderRow } from "../primitives/Fields";
 import { MediaSections } from "./MediaSections";
 import { Corners, setCorners } from "./Corners";
-import { ShadowEditor, TextBackgroundEditor, TextOutlineEditor } from "./Effects";
+import { BlendRow, BlurEditor, ShadowEditor, TextBackgroundEditor, TextOutlineEditor } from "./Effects";
 import { PaintEditor } from "./PaintEditor";
 import { Advanced, Section } from "./Section";
 
@@ -306,14 +307,17 @@ export function DesignPanel() {
               onChange={setFit}
               options={[{ value: "cover", label: t("fitCover"), title: t("fitCover") }, { value: "contain", label: t("fitContain"), title: t("fitContain") }, { value: "fill", label: t("fitFill"), title: t("fitFill") }]}
             />
+            {nodes.length === 1 && <Button variant="soft" onClick={openCrop}>{t("crop")}</Button>}
           </Section>
           {!shape && <CornerSection node={image} />}
         </>
       )}
       <Section title={t("shadow")}><ShadowEditor node={first} /></Section>
+      <Section title={t("blur")}><BlurEditor node={first} /></Section>
       {text && <Section title={t("textOutline")}><TextOutlineEditor node={text} /></Section>}
       <Section title={t("opacity")} hideTitle>
         <SliderRow label={t("opacity")} value={first.opacity * 100} suffix="%" onChange={(v) => updateSelection("hStyle", (n) => ({ ...n, opacity: Math.min(1, v / 100) }), "opacity")} />
+        <BlendRow node={first} />
       </Section>
     </>
   );

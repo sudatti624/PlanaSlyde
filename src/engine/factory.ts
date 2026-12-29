@@ -17,7 +17,7 @@ export type SlideSizePreset = keyof typeof SLIDE_SIZES;
 export const solid = (color: string, opacity = 1): Paint => ({ type: "solid", color, opacity });
 
 const base = (name: string, rect: Rect) => ({
-  id: createId(), name, ...rect, rotation: 0, opacity: 1, visible: true, locked: false, groups: [], shadow: null,
+  id: createId(), name, ...rect, rotation: 0, opacity: 1, visible: true, locked: false, groups: [], shadow: null, blur: null, blend: "normal" as const,
 });
 
 export const DEFAULT_TEXT_STYLE: TextStyle = {
@@ -39,11 +39,11 @@ export const createShape = (name: string, shape: ShapeKind, rect: Rect): ShapeNo
 });
 
 export const createImage = (asset: ImageAsset, rect: Rect): ImageNode => ({
-  ...base(asset.name, rect), type: "image", assetId: asset.id, fit: "cover", cornerRadii: [0, 0, 0, 0],
+  ...base(asset.name, rect), type: "image", assetId: asset.id, fit: "cover", crop: null, cornerRadii: [0, 0, 0, 0],
 });
 
 export const createVideo = (asset: MediaAsset, poster: ImageAsset | null, rect: Rect): VideoNode => ({
-  ...base(asset.name, rect), type: "video", assetId: asset.id, posterId: poster?.id ?? null, fit: "cover", cornerRadii: [0, 0, 0, 0], playback: DEFAULT_PLAYBACK,
+  ...base(asset.name, rect), type: "video", assetId: asset.id, posterId: poster?.id ?? null, fit: "cover", crop: null, cornerRadii: [0, 0, 0, 0], playback: DEFAULT_PLAYBACK,
 });
 
 export const createAudio = (asset: MediaAsset, rect: Rect): AudioNode => ({

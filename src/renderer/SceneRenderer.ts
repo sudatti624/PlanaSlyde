@@ -4,6 +4,7 @@ import { autoDetectRenderer, Container, Graphics, Rectangle, Texture, Ticker, Ti
 import type { Poses } from "@/engine/animation";
 import type { ImageMime, Slide } from "@/engine/model";
 import type { Viewport } from "@/engine/viewport";
+import { readBehind, readsBehind } from "./effects";
 import { FlowLayer, type FlowScene } from "./FlowLayer";
 import { EMPTY_OVERLAY, Overlay, type OverlayState } from "./Overlay";
 import { SlideView, type Size } from "./SlideView";
@@ -191,6 +192,7 @@ export class SceneRenderer {
     this.drawPlate();
     if (this.flow) this.flowLayer.draw(this.flow, view, this.renderer.screen);
     this.overlay.draw(this.overlayState, view);
+    readBehind(this.renderer, readsBehind(this.scene?.slide.nodes ?? []));
     this.renderer.render({ container: this.stage });
     this.frames++;
   }

@@ -4,6 +4,7 @@ import { cloneNodes } from "@/engine/commands";
 import { createText, fitTextBox } from "@/engine/factory";
 import { boundsOf, unionBounds, type Point } from "@/engine/geometry";
 import { assetsOf } from "@/engine/media";
+import { isSvg } from "@/engine/svg";
 import { parseTabText, toTabText } from "@/engine/table";
 import { documentMetaSchema, slideSchema, type AssetInfo, type SceneNode } from "@/engine/model";
 import { addNodes, deleteSelection, insertFiles } from "./actions";
@@ -111,6 +112,8 @@ export function handlePaste(e: ClipboardEvent): void {
 
 function pasteText(content: string, at?: Point): void {
   const doc = currentDocument(documentStore.getState());
+  // Drawing programs copy pictures as the text of an SVG file.
+  if (isSvg(new TextEncoder().encode(content))) return void insertFiles([new File([content], "SVG")], at);
   const text = content.slice(0, 20_000);
   if (!doc || !text.trim()) return;
   const { width, height } = doc.slideSize;

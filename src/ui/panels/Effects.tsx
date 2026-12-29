@@ -1,9 +1,13 @@
 import { updateSelection } from "@/editor/actions";
 import { presetShadow, SHADOW_PRESETS, shadowPresetOf, type ShadowPreset } from "@/engine/effects";
-import type { SceneNode, Shadow, TextBackground, TextNode, TextOutline } from "@/engine/model";
+import { BLEND_MODES, type BlendMode, type Blur, type SceneNode, type Shadow, type TextBackground, type TextNode, type TextOutline } from "@/engine/model";
+import { ChevronDown } from "lucide-react";
+import { DropdownMenu } from "radix-ui";
 import type { MessageKey } from "@/i18n/messages";
 import { useT } from "../hooks";
-import { ColorRow, Segmented, SliderRow } from "../primitives/Fields";
+import { Button } from "../primitives/Button";
+import { ColorRow, Row, Segmented, SliderRow } from "../primitives/Fields";
+import { menuContent, menuItem } from "../primitives/menu";
 import { Advanced } from "./Section";
 
 const LABELS: Record<ShadowPreset, MessageKey> = { soft: "shadowSoft", float: "shadowFloat", hard: "shadowHard", glow: "shadowGlow" };
@@ -50,6 +54,60 @@ export function ShadowEditor({ node }: { node: SceneNode }) {
         </>
       )}
     </>
+  );
+}
+
+const GLASS_OPACITY = 0.35;
+/** Only shapes have a surface to look through. */
+const canBeGlass = (n: SceneNode) => n.type === "shape" && n.shape !== "line";
+
+export function BlurEditor({ node }: { node: SceneNode }) {
+  const t = useT();
+  const { blur } = node;
+  const glass = canBeGlass(node);
+  const choose = (target: Blur["target"] | "none") => updateSelection("hStyle", (n) => {
+    if (target !== "behind") {
+      const blurred = { ...n, blur: target === "none" ? null : { target, radius: 16 } };
+      // Takes back what glass has done to the surface, unless it was changed since.
+      return blurred.type === "shape" && n.blur?.target === "behind" && blurred.fill?.opacity === GLASS_OPACITY ? { ...blurred, fill: { ...blurred.fill, opacity: 1 } } : blurred;
+    }
+    if (!canBeGlass(n) || n.type !== "shape") return n;
+    // Nothing can be seen through a solid surface, and mixing would need what is behind for itself.
+    return { ...n, blend: "normal", blur: { target, radius: 32 }, fill: n.fill && { ...n.fill, opacity: Math.min(GLASS_OPACITY, n.fill.opacity) } };
+  });
+  return (
+    <>
+      <Segmented<Blur["target"] | "none">
+        label={t("blur")} value={blur?.target ?? "none"} onChange={choose}
+        options={[{ value: "none", label: t("none") }, { value: "object", label: t("blurObject") }, ...(glass ? [{ value: "behind" as const, label: t("blurBehind") }] : [])]}
+      />
+      {blur && <SliderRow label={t("shadowBlur")} value={blur.radius} max={120} onChange={(v) => updateSelection("hStyle", (n) => (n.blur ? { ...n, blur: { ...n.blur, radius: Math.min(200, v) } } : n), "blur")} />}
+    </>
+  );
+}
+
+const BLEND_LABELS: Record<BlendMode, MessageKey> = {
+  normal: "blendNormal", multiply: "blendMultiply", screen: "blendScreen", overlay: "blendOverlay", darken: "blendDarken", lighten: "blendLighten", "color-dodge": "blendDodge", "color-burn": "blendBurn",
+  "hard-light": "blendHardLight", "soft-light": "blendSoftLight", difference: "blendDifference", exclusion: "blendExclusion", saturation: "blendSaturation", color: "blendColor", luminosity: "blendLuminosity",
+};
+
+export function BlendRow({ node }: { node: SceneNode }) {
+  const t = useT();
+  return (
+    <Row label={t("blend")}>
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger asChild>
+          <Button variant="soft" className="flex-1 justify-between px-2.5" aria-label={t("blend")}>{t(BLEND_LABELS[node.blend])}<ChevronDown aria-hidden className="!size-3.5 text-ink-soft" /></Button>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content align="end" sideOffset={6} className={`${menuContent} max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto`} onCloseAutoFocus={(e) => e.preventDefault()}>
+            <DropdownMenu.RadioGroup value={node.blend} onValueChange={(blend) => updateSelection("hStyle", (n) => ({ ...n, blend: blend as BlendMode, blur: n.blur?.target === "behind" && blend !== "normal" ? null : n.blur }))}>
+              {BLEND_MODES.map((mode) => <DropdownMenu.RadioItem key={mode} value={mode} className={`${menuItem} data-[state=checked]:bg-active`}>{t(BLEND_LABELS[mode])}</DropdownMenu.RadioItem>)}
+            </DropdownMenu.RadioGroup>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
+    </Row>
   );
 }
 

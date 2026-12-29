@@ -3,6 +3,7 @@ import { boundsOf, unionBounds, type Frame } from "../geometry";
 import { isMediaNode } from "../media";
 import type { Animation, FlowEdge, ImageMime, PlanaDocument, SceneNode, Shadow, Slide, Stroke, Paint, TableNode, TextNode, TextStyle } from "../model";
 import { EXTENSIONS, type Files } from "../serialize";
+import { placePicture, type Crop } from "../picture";
 import { cellFill, cellStyle, ownerOf } from "../table";
 import { NATURAL_LINE } from "./readText";
 import { R, writeChart, writeWorkbook } from "./writeChart";
@@ -15,7 +16,7 @@ export interface PptxOutput {
   media: Map<string, string>;
   losses: Map<WriteLoss, number>;
 }
-export type WriteLoss = "animation" | "media" | "camera";
+export type WriteLoss = "animation" | "media" | "camera" | "effect";
 
 export interface PptxSource {
   doc: PlanaDocument;
@@ -205,6 +206,7 @@ class Writer {
   private object(n: SceneNode): string {
     const id = this.nextId++;
     this.ids.set(n.id, id);
+    if (n.blur || n.blend !== "normal") this.lose("effect");
     const about = (extra: string | null = null) => xml("p:cNvPr", { id, name: n.name || `Object ${id}`, hidden: n.visible ? null : 1 }, extra);
     switch (n.type) {
       case "text":
@@ -232,7 +234,7 @@ class Writer {
         const linked = this.rels.add(n.type, `../media/${stored}`);
         const embedded = this.rels.add("http://schemas.microsoft.com/office/2007/relationships/media", `../media/${stored}`);
         const media = xml("p:nvPr", {}, xml(`a:${n.type}File`, { "r:link": linked }), xml("p:extLst", {}, xml("p:ext", { uri: "{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}" }, xml("p14:media", { "xmlns:p14": P14, "r:embed": embedded }))));
-        return this.image({ ...n, fit: n.type === "video" ? n.fit : "fill", cornerRadii: n.type === "video" ? n.cornerRadii : [0, 0, 0, 0] }, poster, about('<a:hlinkClick r:id="" action="ppaction://media"/>'), media);
+        return this.image({ ...n, fit: n.type === "video" ? n.fit : "fill", crop: n.type === "video" ? n.crop : null, cornerRadii: n.type === "video" ? n.cornerRadii : [0, 0, 0, 0] }, poster, about('<a:hlinkClick r:id="" action="ppaction://media"/>'), media);
       }
       case "table":
         return this.table(n, about());
@@ -291,21 +293,17 @@ class Writer {
     return this.rels.add("image", `../${path}`);
   }
 
-  private image(n: Extract<SceneNode, { fit: string }> | (Frame & { fit: "cover" | "contain" | "fill"; cornerRadii: [number, number, number, number]; opacity: number; shadow: Shadow | null }), assetId: string | null, about: string, more: string): string {
+  private image(n: Extract<SceneNode, { fit: string }> | (Frame & { fit: "cover" | "contain" | "fill"; crop: Crop | null; cornerRadii: [number, number, number, number]; opacity: number; shadow: Shadow | null }), assetId: string | null, about: string, more: string): string {
     const p = assetId ? this.source.pictures.get(assetId) : undefined;
     let frame: Frame = n;
     let crop = "";
-    if (p && n.fit !== "fill" && n.width > 0 && n.height > 0) {
-      const [kx, ky] = [n.width / p.width, n.height / p.height];
-      if (n.fit === "contain") {
-        const k = Math.min(kx, ky);
-        frame = { x: n.x + (n.width - p.width * k) / 2, y: n.y + (n.height - p.height * k) / 2, width: p.width * k, height: p.height * k, rotation: n.rotation };
-      } else {
-        const k = Math.max(kx, ky);
-        const side = (total: number, seen: number) => Math.round(((1 - seen / (total * k)) / 2) * 100_000);
-        const [x, y] = [side(p.width, n.width), side(p.height, n.height)];
-        if (x > 0 || y > 0) crop = xml("a:srcRect", { l: x || null, t: y || null, r: x || null, b: y || null });
-      }
+    if (p && n.width > 0 && n.height > 0) {
+      const { source, target } = placePicture(p, n);
+      frame = { x: n.x + target.x, y: n.y + target.y, width: target.width, height: target.height, rotation: n.rotation };
+      const cut = (part: number) => Math.round(part * 100_000) || null;
+      const [l, t] = [cut(source.x / p.width), cut(source.y / p.height)];
+      const [r, b] = [cut(1 - (source.x + source.width) / p.width), cut(1 - (source.y + source.height) / p.height)];
+      if (l || t || r || b) crop = xml("a:srcRect", { l, t, r, b });
     }
     const blip = p && assetId ? xml("a:blip", { "r:embed": this.picture(assetId, p) }, n.opacity < 1 && xml("a:alphaModFix", { amt: Math.round(n.opacity * 100_000) })) : "";
     return xml("p:pic", {}, xml("p:nvPicPr", {}, about, '<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr>', more), xml("p:blipFill", {}, blip, crop, "<a:stretch><a:fillRect/></a:stretch>"),

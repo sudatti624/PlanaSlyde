@@ -7,7 +7,7 @@ import { z } from "zod";
 // The JIT mode of zod relies on `new Function`, which our CSP forbids.
 z.config({ jitless: true });
 
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 export const LIMITS = {
   slides: 2_000,
@@ -58,6 +58,14 @@ export const textBackgroundSchema = z.object({
 });
 /** Drawn around the letters, which keep their shape. */
 export const textOutlineSchema = z.object({ color, width: z.number().min(0).max(200) });
+export const BLUR_TARGETS = ["object", "behind"] as const;
+/** object: the object itself. behind: what is seen through it, as with frosted glass. */
+export const blurSchema = z.object({ target: z.enum(BLUR_TARGETS), radius: z.number().min(0).max(200) });
+/** How an object is mixed with what is behind it. Named as in CSS. */
+export const BLEND_MODES = ["normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "hard-light", "soft-light", "difference", "exclusion", "saturation", "color", "luminosity"] as const;
+/** The part of a picture that is used, from 0 to 1. */
+export const cropSchema = z.object({ x: unit, y: unit, width: unit.min(0.001), height: unit.min(0.001) })
+  .refine((c) => c.x + c.width <= 1.0001 && c.y + c.height <= 1.0001, "The crop reaches over the picture");
 export const strokeSchema = z.object({ color, opacity: unit, width: z.number().min(0).max(500) });
 
 /** Unrotated frame in slide coordinates. Rotation is applied around its centre. */
@@ -73,6 +81,8 @@ const nodeBase = {
   /** Groups that contain the object, the outermost first. */
   groups: z.array(id).max(8),
   shadow: shadowSchema.nullable(),
+  blur: blurSchema.nullable(),
+  blend: z.enum(BLEND_MODES),
 };
 
 export const LIST_TYPES = ["none", "bullet", "number"] as const;
@@ -120,6 +130,7 @@ const imageNode = z.object({
   type: z.literal("image"),
   assetId: id,
   fit: z.enum(["cover", "contain", "fill"]),
+  crop: cropSchema.nullable(),
   cornerRadii: z.tuple([size, size, size, size]),
 });
 
@@ -141,6 +152,7 @@ const videoNode = z.object({
   /** The picture shown until the video plays, and wherever nothing can move. */
   posterId: id.nullable(),
   fit: z.enum(["cover", "contain", "fill"]),
+  crop: cropSchema.nullable(),
   cornerRadii: z.tuple([size, size, size, size]),
   playback: playbackSchema,
 });
@@ -325,7 +337,7 @@ export const flowSchema = z.object({
   edges: z.array(z.object({ id, from: id, to: id, isDefault: z.boolean(), allowLoop: z.boolean(), transition: transitionSchema })).max(20_000),
 });
 
-export const IMAGE_MIME_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
+export const IMAGE_MIME_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/svg+xml"] as const;
 export const MEDIA_MIME_TYPES = ["video/mp4", "video/webm", "audio/mpeg", "audio/wav", "audio/ogg", "audio/mp4", "audio/flac"] as const;
 
 const assetBase = {
@@ -397,6 +409,8 @@ export type AnimationPreset = Animation["preset"];
 export type Flow = z.infer<typeof flowSchema>;
 export type Transition = z.infer<typeof transitionSchema>;
 export type FlowEdge = Flow["edges"][number];
+export type Blur = z.infer<typeof blurSchema>;
+export type BlendMode = (typeof BLEND_MODES)[number];
 export type ImageMime = (typeof IMAGE_MIME_TYPES)[number];
 export type MediaMime = (typeof MEDIA_MIME_TYPES)[number];
 export type ImageAsset = z.infer<typeof imageAsset>;

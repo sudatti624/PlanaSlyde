@@ -16,7 +16,7 @@ export class DocumentFormatError extends Error {
 }
 
 export const EXTENSIONS: Record<ImageMime | MediaMime, string> = {
-  "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif",
+  "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/svg+xml": "svg",
   "video/mp4": "mp4", "video/webm": "webm",
   "audio/mpeg": "mp3", "audio/wav": "wav", "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/flac": "flac",
 };

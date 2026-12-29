@@ -182,7 +182,7 @@ describe("serialization", () => {
     edit("flows/main.json", ({ background: _b, ...v }) => ({ ...v, edges: (v.edges as Record<string, unknown>[]).map(({ transition: _t, allowLoop: _a, ...e }) => e) }));
     // Version 1 knew no animations, notes, patterns, groups or effects.
     for (const path of [...files.keys()].filter((p) => p.startsWith("slides/")))
-      edit(path, ({ animations: _an, notes: _no, pattern: _pa, ...v }) => ({ ...v, nodes: (v.nodes as Record<string, unknown>[]).map(({ groups: _g, shadow: _s, ...n }) => {
+      edit(path, ({ animations: _an, notes: _no, pattern: _pa, ...v }) => ({ ...v, nodes: (v.nodes as Record<string, unknown>[]).map(({ groups: _g, shadow: _s, blur: _bl, blend: _bm, ...n }) => {
         const { background: _b, outline: _o, italic: _i, underline: _u, list: _l, ...style } = (n.style ?? {}) as Record<string, unknown>;
         return n.style ? { ...n, style } : n;
       }) }));
@@ -201,5 +201,5 @@ describe("serialization", () => {
 it("detects image types from content only", () => {
   expect(sniffImageType(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe("image/png");
   expect(sniffImageType(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).toBe("image/jpeg");
-  expect(sniffImageType(new TextEncoder().encode("<svg onload=alert(1)>"))).toBeNull();
+  expect(sniffImageType(new TextEncoder().encode("<html><svg onload=alert(1)></html>"))).toBeNull();
 });

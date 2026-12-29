@@ -50,8 +50,15 @@ const STEPS: ((doc: RawDocument) => void)[] = [
   () => undefined,
   // 9: charts. Older files have none.
   () => undefined,
-  // 10: video and audio. Older files have none.
+  // 9: video and audio. Older files have none.
   () => undefined,
+  // 10: blur, blend modes and crops.
+  ({ slides }) => {
+    for (const slide of slides.values())
+      if (Array.isArray(slide.nodes))
+        slide.nodes = slide.nodes.map((n: unknown) =>
+          isObject(n) ? { ...n, blur: null, blend: "normal", ...((n.type === "image" || n.type === "video") && { crop: null }) } : n);
+  },
 ];
 
 export function migrate(doc: RawDocument): RawDocument {

@@ -29,8 +29,15 @@ const TYPES: [(&str, &str); 7] = [
 ];
 
 /// Only for programs that show the presentation. Projects keep pictures themselves.
-const PICTURES: [(&str, &str); 4] =
-    [("png", "image/png"), ("jpg", "image/jpeg"), ("webp", "image/webp"), ("gif", "image/gif")];
+const PICTURES: [(&str, &str); 5] = [
+    ("png", "image/png"),
+    ("jpg", "image/jpeg"),
+    ("webp", "image/webp"),
+    ("gif", "image/gif"),
+    ("svg", "image/svg+xml"),
+];
+/// Opened by itself, an SVG is a page that could run scripts.
+const PICTURE_POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 
 /// The hash and the media type behind a name such as `<sha256>.mp4`.
 fn parse(name: &str) -> Option<(&str, &'static str)> {
@@ -219,7 +226,13 @@ impl Media {
         };
         std::fs::read(self.folder.join(name))
             .ok()
-            .and_then(|data| Response::builder().header(header::CONTENT_TYPE, mime).body(data).ok())
+            .and_then(|data| {
+                Response::builder()
+                    .header(header::CONTENT_TYPE, mime)
+                    .header(header::CONTENT_SECURITY_POLICY, PICTURE_POLICY)
+                    .body(data)
+                    .ok()
+            })
             .unwrap_or_else(|| status(StatusCode::NOT_FOUND))
     }
 

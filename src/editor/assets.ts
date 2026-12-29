@@ -2,6 +2,7 @@ import { sniffImageType } from "@/engine/imageType";
 import { sniffMediaType } from "@/engine/media";
 import type { AssetInfo, ImageAsset, MediaAsset, MediaMime } from "@/engine/model";
 import { EXTENSIONS } from "@/engine/serialize";
+import { pictureSize } from "@/renderer/pictures";
 import { platform, PlatformError, type SourceFile } from "@/platform";
 
 export class UnsupportedImageError extends Error {
@@ -58,9 +59,7 @@ async function addImage(file: SourceFile): Promise<ImageAsset> {
   const bytes = await file.bytes();
   const mime = sniffImageType(bytes);
   if (!mime) throw new UnsupportedImageError();
-  const bitmap = await createImageBitmap(new Blob([bytes], { type: mime }));
-  const { width, height } = bitmap;
-  bitmap.close();
+  const { width, height } = await pictureSize(bytes, mime);
   const info: ImageAsset = { id: await sha256(bytes), mime, name: file.name.slice(0, 200), byteLength: bytes.length, width, height };
   registerAsset(info, bytes);
   return info;
