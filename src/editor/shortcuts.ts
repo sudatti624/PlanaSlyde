@@ -1,3 +1,4 @@
+import { createComponent, toggleStack } from "./reuseActions";
 import * as actions from "./actions";
 import { openChartData } from "./chartActions";
 import { removeAnimation } from "./animationActions";
@@ -33,6 +34,10 @@ function withControl(key: string, e: KeyboardEvent, canvas: CanvasCommands): boo
       return true;
     case "g":
       if (!inFlow()) (e.shiftKey ? actions.ungroupSelection : actions.groupSelection)();
+      return true;
+    case "k":
+      if (!e.shiftKey || inFlow()) return false;
+      createComponent();
       return true;
     case "d":
       if (inFlow()) editorStore.getState().flowSelection.forEach(actions.duplicateSlide);
@@ -122,6 +127,10 @@ function plain(key: string, e: KeyboardEvent, canvas: CanvasCommands): boolean {
       return true;
     case "pagedown":
       actions.stepSlide(1);
+      return true;
+    case "a":
+      if (!e.shiftKey || flow) return false;
+      toggleStack();
       return true;
     case "f":
       if (e.shiftKey || e.altKey) return false;

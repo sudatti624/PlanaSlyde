@@ -1,3 +1,4 @@
+import { isMaster } from "@/engine/masters";
 import { createStore } from "zustand/vanilla";
 import type { Animation, FlowEdge, SceneNode, ShapeKind, Slide, TableNode, TextStyle, PathNode, SubPath } from "@/engine/model";
 import type { PathAddress } from "@/engine/path";
@@ -114,13 +115,19 @@ export const selectSlides = (ids: readonly string[]) =>
   editorStore.setState((s) => ({ flowSelection: ids, edgeId: null, slideId: ids.at(-1) ?? s.slideId, selection: NONE, animationId: null, editing: null }));
 export const selectEdge = (edgeId: string) => editorStore.setState({ edgeId, flowSelection: NONE });
 
+/** Masters have no place in the flow. */
+function playedSlide(slideId: string | null): string | null {
+  const doc = currentDocument(documentStore.getState());
+  return isMaster(doc, slideId) ? (doc?.slideOrder[0] ?? null) : slideId;
+}
+
 export const setView = (view: View) =>
-  editorStore.setState((s) => (s.view === view ? s : { view, selection: NONE, animationId: null, editing: null, tool: "select", edgeId: null, flowSelection: s.slideId ? [s.slideId] : NONE }));
+  editorStore.setState((s) => (s.view === view ? s : { view, slideId: playedSlide(s.slideId), selection: NONE, animationId: null, editing: null, tool: "select", edgeId: null, flowSelection: [playedSlide(s.slideId) ?? []].flat() }));
 
 /** Starts at a slide, or at the beginning. */
 export function present(slideId?: string | null): void {
   const doc = currentDocument(documentStore.getState());
-  const start = slideId ?? doc?.flow.startSlideId ?? doc?.slideOrder[0];
+  const start = (isMaster(doc, slideId) ? null : slideId) ?? doc?.flow.startSlideId ?? doc?.slideOrder[0];
   if (start) editorStore.setState({ presenting: { slideId: start, edgeId: null } });
 }
 export const previewEdge = (edge: FlowEdge) => editorStore.setState({ presenting: { slideId: edge.from, edgeId: edge.id } });

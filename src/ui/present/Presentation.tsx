@@ -1,3 +1,4 @@
+import { composeDocument } from "@/engine/masters";
 import { ArrowLeft, ArrowRight, NotebookText, Pause, Play, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { currentDocument, documentStore } from "@/editor/documentStore";
@@ -20,7 +21,8 @@ const PREVIEW_HOLD_MS = 700;
 
 export function Presentation() {
   const presenting = useEditor((s) => s.presenting);
-  const doc = currentDocument(documentStore.getState());
+  const raw = currentDocument(documentStore.getState());
+  const doc = raw && composeDocument(raw);
   return presenting && doc ? <Stage key={`${presenting.slideId}:${presenting.edgeId}`} presenting={presenting} doc={doc} /> : null;
 }
 

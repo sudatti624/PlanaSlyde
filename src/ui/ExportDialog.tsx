@@ -1,3 +1,4 @@
+import { composeDocument } from "@/engine/masters";
 import { useMemo, useRef, useState } from "react";
 import { EXPORT_PIXELS, exportSlides, type Exported, type ExportOptions } from "@/editor/export";
 import { editorStore } from "@/editor/editorStore";
@@ -20,7 +21,7 @@ function Content() {
   const doc = useDocument();
   const [options, setOptions] = useState<ExportOptions>({ format: "pdf", slides: "all", detail: "standard", video: { format: "mp4", size: 1920, fps: 30, quality: "standard", pause: 2, transparent: false } });
   const [phase, setPhase] = useState<Phase>({ type: "choose" });
-  const seconds = useMemo(() => (doc && options.format === "video" ? planVideo(doc, options.slides === "all" ? null : editorStore.getState().slideId, options.video.pause).duration / 1000 : 0), [doc, options]);
+  const seconds = useMemo(() => (doc && options.format === "video" ? planVideo(composeDocument(doc), options.slides === "all" ? null : editorStore.getState().slideId, options.video.pause).duration / 1000 : 0), [doc, options]);
   const abort = useRef<AbortController>(null);
   const change = (patch: Partial<ExportOptions>) => setOptions((o) => ({ ...o, ...patch }));
   const close = () => {

@@ -1,6 +1,7 @@
 /** Finds things on a slide that a viewer would notice. Used to review generated slides. */
 import { contrastRatio } from "./color";
 import { boundsOf, type Rect } from "./geometry";
+import { composeSlide } from "./masters";
 import type { Paint, PlanaDocument, SceneNode, TextNode } from "./model";
 import { cellFill, cellOf, cellStyle, visibleCells } from "./table";
 
@@ -35,8 +36,9 @@ function backdrop(nodes: readonly SceneNode[], text: TextNode, background: Paint
 }
 
 export function checkSlide(doc: PlanaDocument, slideId: string): SlideIssue[] {
-  const slide = doc.slides[slideId];
-  if (!slide) return [];
+  const source = doc.slides[slideId];
+  if (!source) return [];
+  const slide = composeSlide(doc, source);
   const issues: SlideIssue[] = [];
   const frame = { x: 0, y: 0, ...doc.slideSize };
   const nodes = slide.nodes.filter((n) => n.visible);

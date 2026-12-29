@@ -4,17 +4,19 @@ import { boundsOf, unionBounds, type Rect } from "./geometry";
 import { copyGroups, selectionUnits } from "./groups";
 import { createId } from "./id";
 import { assetsOf } from "./media";
-import type { AssetInfo, PlanaDocument, SceneNode, Slide } from "./model";
+import type { AssetInfo, PlanaDocument, SceneNode, Slide, Stack } from "./model";
+import { arrangeStacks, copyStacks } from "./stack";
 
 export function updateSlide(doc: PlanaDocument, slideId: string, change: (slide: Slide) => Slide): PlanaDocument {
   const slide = doc.slides[slideId];
   if (!slide) return doc;
-  const next = change(slide);
+  const changed = change(slide);
+  const next = changed === slide ? slide : arrangeStacks(slide, changed);
   return next === slide ? doc : { ...doc, slides: { ...doc.slides, [slideId]: next } };
 }
 
-export const addNodes = (doc: PlanaDocument, slideId: string, nodes: readonly SceneNode[]) =>
-  nodes.length === 0 ? doc : updateSlide(doc, slideId, (s) => ({ ...s, nodes: [...s.nodes, ...nodes] }));
+export const addNodes = (doc: PlanaDocument, slideId: string, nodes: readonly SceneNode[], stacks: readonly Stack[] = []) =>
+  nodes.length === 0 ? doc : updateSlide(doc, slideId, (s) => ({ ...s, nodes: [...s.nodes, ...nodes], stacks: stacks.length === 0 ? s.stacks : [...s.stacks, ...stacks] }));
 
 export function updateNodes(doc: PlanaDocument, slideId: string, ids: Iterable<string>, change: (node: SceneNode) => SceneNode): PlanaDocument {
   const targets = new Set(ids);
@@ -34,7 +36,7 @@ export function updateNodes(doc: PlanaDocument, slideId: string, ids: Iterable<s
 function dropSingleGroups(nodes: SceneNode[]): SceneNode[] {
   const sizes = new Map<string, number>();
   for (const n of nodes) for (const g of n.groups) sizes.set(g, (sizes.get(g) ?? 0) + 1);
-  return nodes.map((n) => (n.groups.some((g) => sizes.get(g) === 1) ? { ...n, groups: n.groups.filter((g) => sizes.get(g) !== 1) } : n));
+  return nodes.map((n) => (n.groups.some((g) => sizes.get(g) === 1) ? { ...n, part: null, groups: n.groups.filter((g) => sizes.get(g) !== 1) } : n));
 }
 
 export function removeNodes(doc: PlanaDocument, slideId: string, ids: Iterable<string>): PlanaDocument {
@@ -161,12 +163,12 @@ export function cloneSlide(slide: Slide, name: string): Slide {
   const nodes = cloneNodes(slide.nodes);
   const ids = new Map(slide.nodes.map((n, i) => [n.id, nodes[i]?.id ?? n.id]));
   const animations = slide.animations.map((a) => ({ ...a, id: createId(), nodeId: ids.get(a.nodeId) ?? a.nodeId }));
-  return { ...slide, id: createId(), name, nodes, animations };
+  return { ...slide, id: createId(), name, nodes, stacks: copyStacks(slide.stacks, slide.nodes, nodes), animations };
 }
 
 /** The last remaining slide cannot be removed. */
 export function removeSlide(doc: PlanaDocument, slideId: string): PlanaDocument {
-  if (!doc.slides[slideId] || doc.slideOrder.length <= 1) return doc;
+  if (!doc.slideOrder.includes(slideId) || doc.slideOrder.length <= 1) return doc;
   const { [slideId]: _removed, ...slides } = doc.slides;
   return { ...doc, slides, slideOrder: doc.slideOrder.filter((s) => s !== slideId), flow: removeFromFlow(doc.flow, slideId) };
 }
@@ -201,6 +203,6 @@ export const addAsset = (doc: PlanaDocument, asset: AssetInfo): PlanaDocument =>
 
 export function usedAssetIds(doc: PlanaDocument): Set<string> {
   const used = new Set<string>();
-  for (const slide of Object.values(doc.slides)) for (const n of slide.nodes) for (const id of assetsOf(n)) used.add(id);
+  for (const { nodes } of [...Object.values(doc.slides), ...Object.values(doc.components)]) for (const n of nodes) for (const id of assetsOf(n)) used.add(id);
   return used;
 }

@@ -1,3 +1,4 @@
+import { composeDocument } from "@/engine/masters";
 /** Turns slides into PDF, PNG and PowerPoint files. */
 import type { PlanaDocument, Slide, TextNode } from "@/engine/model";
 import { centerOf, rotatePoint, type Frame } from "@/engine/geometry";
@@ -68,8 +69,9 @@ export interface Exported { path: string; /** What another program will not get.
 
 /** Resolves with the place of the result, or null when the user has cancelled. */
 export async function exportSlides(options: ExportOptions, onProgress: (done: number, total: number) => void, signal: AbortSignal): Promise<Exported | null> {
-  const doc = currentDocument(documentStore.getState());
-  if (!doc) return null;
+  const raw = currentDocument(documentStore.getState());
+  if (!raw) return null;
+  const doc = composeDocument(raw);
   const { slideId } = editorStore.getState();
   const ids = options.slides === "all" ? doc.slideOrder : [slideId ?? ""];
   const slides = ids.flatMap((id) => doc.slides[id] ?? []);

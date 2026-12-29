@@ -139,6 +139,24 @@ test("lets an AI application build, check, preview and undo", async () => {
     const outlines = ((await ok("get_slide", { slideId: summary })).objects as Record<string, unknown>[]).filter((o) => drawnIds.includes(o.id as string));
     expect(outlines).toMatchObject([{ type: "path", d: "M0 0L200 0L100 150L0 0Z", x: 1500, height: 150, stroke: null, blend: "multiply" }, { type: "path", name: "phone", width: 120, scaleStroke: true }]);
     await ok("history", { action: "undo" });
+    // Layouts, components and masters.
+    const { ids: cardIds } = await ok("add_objects", { slideId: summary, objects: [
+      { type: "shape", shape: "rectangle", x: 100, y: 500, width: 600, height: 300, fill: "#EDE8FB" }, { type: "text", text: "一", x: 130, y: 530, width: 200 }, { type: "text", text: "二", x: 130, y: 640, width: 300 },
+    ] });
+    await ok("set_auto_layout", { slideId: summary, objectIds: cardIds, direction: "column", gap: 10, padding: 24, align: "start" });
+    const { ids: [componentId] } = await ok("create_component", { slideId: summary, objectIds: cardIds, name: "カード" });
+    const { ids: useIds } = await ok("add_component", { slideId: intro, componentId, x: 1500, y: 800 });
+    await ok("update_objects", { slideId: summary, objects: [{ id: cardIds[0], fill: "#FFD84D" }] });
+    await ok("update_component", { slideId: summary, objectIds: cardIds });
+    const cards = (await ok("get_slide", { slideId: intro })).objects as Record<string, unknown>[];
+    expect(cards.find((o) => o.id === useIds[0])).toMatchObject({ width: 348, fill: { color: "#FFD84D" }, part: { component: componentId } });
+    const { ids: [masterId] } = await ok("create_master", { name: "共通", background: "#F7F4FF" });
+    await ok("add_objects", { slideId: masterId, objects: [{ type: "text", text: "{page} / {pages}", x: 1600, y: 1000, width: 250 }] });
+    await ok("set_master", { masterId });
+    expect(await ok("get_project")).toMatchObject({ components: [{ name: "カード" }], masters: [{ name: "共通" }] });
+    expect((await call("duplicate_slide", { slideId: masterId })).isError).toBe(true);
+    for (let i = 0; i < 9; i++) await ok("history", { action: "undo" });
+    expect(await ok("get_project")).toMatchObject({ components: [], masters: [] });
     const { ids: [chartId] } = await ok("add_objects", { slideId: summary, objects: [
       { type: "chart", kind: "column", x: 200, y: 640, width: 1200, height: 400, categories: ["春", "夏"], series: [{ name: "今年", values: [3, 5] }, { name: "昨年", values: [2, null] }] },
     ] });

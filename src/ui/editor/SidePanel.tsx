@@ -59,9 +59,9 @@ export function SidePanel<T extends string>({ width, onWidthChange, tab, onTabCh
   return (
     <Frame side="left" width={width} onWidthChange={onWidthChange}>
       <Tabs.Root value={tab} onValueChange={(v) => onTabChange(v as T)} className="flex min-h-0 flex-1 flex-col">
-        <Tabs.List className="flex shrink-0 gap-1 px-2 pt-2 pb-1.5">
+        <Tabs.List className="flex shrink-0 gap-0.5 px-2 pt-2 pb-1.5">
           {tabs.map((x) => (
-            <Tabs.Trigger key={x.id} value={x.id} className="h-8 min-w-0 truncate rounded-control px-2.5 text-ink-soft transition-colors hover:text-ink data-[state=active]:font-medium data-[state=active]:text-ink">
+            <Tabs.Trigger key={x.id} value={x.id} className="h-8 min-w-0 truncate rounded-control px-1.5 text-ink-soft transition-colors hover:text-ink data-[state=active]:font-medium data-[state=active]:text-ink">
               {x.label}
             </Tabs.Trigger>
           ))}

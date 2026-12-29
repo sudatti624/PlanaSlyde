@@ -11,7 +11,7 @@ import { EASINGS } from "@/engine/easing";
 import { clamp } from "@/engine/geometry";
 import { ANIMATED_PROPERTIES, ANIMATION_KINDS, ANIMATION_TRIGGERS, type AnimatedProperty, type Animation, type AnimationPreset, type Easing, type Slide, type Track } from "@/engine/model";
 import type { MessageKey } from "@/i18n/messages";
-import { useEditor, useSettings, useSlide, useT } from "../hooks";
+import { useDocument, useEditor, useSettings, useSlide, useT } from "../hooks";
 import { Button, IconButton } from "../primitives/Button";
 import { cn } from "../primitives/cn";
 import { NumberInput, Row, Segmented, SliderRow } from "../primitives/Fields";
@@ -25,10 +25,13 @@ const DIRECTED: ReadonlySet<AnimationPreset> = new Set(["move", "fly", "wipe", "
 const WITHOUT_AMOUNT: ReadonlySet<AnimationPreset> = new Set(["appear", "fade", "fly", "wipe", "keyframes"]);
 
 export function MotionPanel() {
+  const t = useT();
+  const doc = useDocument();
   const slide = useSlide();
   const animationId = useEditor((s) => s.animationId);
   const count = useEditor((s) => s.selection.length);
   if (!slide) return null;
+  if (doc?.masters.includes(slide.id)) return <p className="px-4 py-2 leading-relaxed text-ink-soft">{t("masterMotion")}</p>;
   const animation = slide.animations.find((a) => a.id === animationId);
   return (
     <>

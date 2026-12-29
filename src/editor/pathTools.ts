@@ -1,5 +1,5 @@
 /** Drawing and changing free outlines on the canvas. */
-import { updateNodes } from "@/engine/commands";
+import { updateNodes, updateSlide } from "@/engine/commands";
 import { createPath, solid } from "@/engine/factory";
 import { rotatePoint, type Point } from "@/engine/geometry";
 import type { PathNode, SceneNode, SubPath } from "@/engine/model";
@@ -212,9 +212,7 @@ export function pointsOverlay(): PathOverlay | null {
 /** Puts objects in the place of another one, as one step. */
 export function replaceNode(nodeId: string, nodes: readonly SceneNode[]): void {
   applyChange("hConvert", (doc) => {
-    const slide = doc.slides[slideId()];
-    if (!slide) return doc;
-    return { ...doc, slides: { ...doc.slides, [slide.id]: { ...slide, nodes: slide.nodes.flatMap((n) => (n.id === nodeId ? [...nodes] : [n])), animations: slide.animations.filter((a) => a.nodeId !== nodeId) } } };
+    return updateSlide(doc, slideId(), (s) => ({ ...s, nodes: s.nodes.flatMap((n) => (n.id === nodeId ? [...nodes] : [n])), animations: s.animations.filter((a) => a.nodeId !== nodeId) }));
   });
   select(nodes.map((n) => n.id));
 }

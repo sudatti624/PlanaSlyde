@@ -4,18 +4,19 @@ import { cloneNodes } from "@/engine/commands";
 import { createText, fitTextBox } from "@/engine/factory";
 import { boundsOf, unionBounds, type Point } from "@/engine/geometry";
 import { assetsOf } from "@/engine/media";
+import { copyStacks } from "@/engine/stack";
 import { isSvg } from "@/engine/svg";
 import { parseTabText, toTabText } from "@/engine/table";
 import { documentMetaSchema, slideSchema, type AssetInfo, type SceneNode } from "@/engine/model";
 import { addNodes, deleteSelection, insertFiles } from "./actions";
 import { hasAsset, isAvailable } from "./assets";
 import { currentDocument, documentStore } from "./documentStore";
-import { cellsIn, editorStore, notify, selectedNodes, selectedTable } from "./editorStore";
+import { cellsIn, currentSlide, editorStore, notify, selectedNodes, selectedTable } from "./editorStore";
 import { clearCells, insertTable, pasteCells } from "./tableActions";
 import { t } from "./settings";
 
 const MIME = "application/x-planaslyde+json";
-const contentSchema = z.object({ nodes: slideSchema.shape.nodes, assets: documentMetaSchema.shape.assets });
+const contentSchema = z.object({ nodes: slideSchema.shape.nodes, stacks: slideSchema.shape.stacks, assets: documentMetaSchema.shape.assets });
 
 function serializeSelection(): { json: string; text: string } | null {
   const nodes = selectedNodes();
@@ -29,7 +30,7 @@ function serializeSelection(): { json: string; text: string } | null {
     }
   }
   const text = nodes.flatMap((n) => (n.type === "text" ? [n.text] : n.type === "table" ? [toTabText(n)] : n.type === "chart" ? [chartGrid(n).map((line) => line.join("\t")).join("\n")] : [])).join("\n");
-  return { json: JSON.stringify({ nodes, assets }), text };
+  return { json: JSON.stringify({ nodes, stacks: currentSlide()?.stacks.filter((s) => nodes.some((n) => n.groups.includes(s.group))) ?? [], assets }), text };
 }
 
 /** What was copied last. Menus cannot read our own format back from the clipboard. */
@@ -84,13 +85,15 @@ function pasteNodes(json: string, at?: Point): void {
   // Any program can write to the clipboard, so the content is validated like a file.
   const content = contentSchema.safeParse(raw);
   if (!content.success) return;
-  const { nodes, assets } = content.data;
+  const { nodes, stacks, assets } = content.data;
+  const components = currentDocument(documentStore.getState())?.components ?? {};
   const available = nodes.filter((n) => assetsOf(n).every((id) => isAvailable(assets[id], id)));
   const bounds = at && unionBounds(available.map(boundsOf));
+  const copies = cloneNodes(available, bounds ? 0 : 32).map((n) => (n.part && !components[n.part.component] ? { ...n, part: null } : n));
   const placed = bounds
-    ? cloneNodes(available).map((n) => ({ ...n, x: n.x + at.x - bounds.x - bounds.width / 2, y: n.y + at.y - bounds.y - bounds.height / 2 }))
-    : cloneNodes(available, 32);
-  addNodes(placed, "paste", Object.values(assets).filter((a) => hasAsset(a.id)));
+    ? copies.map((n) => ({ ...n, x: n.x + at.x - bounds.x - bounds.width / 2, y: n.y + at.y - bounds.y - bounds.height / 2 }))
+    : copies;
+  addNodes(placed, "paste", Object.values(assets).filter((a) => hasAsset(a.id)), copyStacks(stacks, available, copies));
 }
 
 export function handlePaste(e: ClipboardEvent): void {

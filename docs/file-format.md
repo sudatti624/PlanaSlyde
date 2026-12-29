@@ -5,7 +5,7 @@ ZIP コンテナに JSON と素材を収めます。版は 2 つあります。
 | 版 | 場所 | 現在 | 上げるとき |
 | --- | --- | --- | --- |
 | `containerVersion` | `manifest.json` | 1。動画、音声、GIF があるときは 2 | ZIP の構成や manifest を変えたとき |
-| `schemaVersion` | `document.json` | 12 | 文書の構造を変えたとき |
+| `schemaVersion` | `document.json` | 13 | 文書の構造を変えたとき |
 
 ## 構成
 
@@ -63,6 +63,9 @@ JSON の構造は `src/engine/model.ts` の zod スキーマが定義です。Ty
 | 8 | オブジェクトに表(`type: "table"`)を追加。列の幅、行の高さ、行ごとのセル、見出し、しま模様、罫線を持つ。結合したセルは左上が `rowSpan` と `colSpan` を持ち、隠れたセルも残る |
 | 9 | オブジェクトにグラフ(`type: "chart"`)を追加。種類、項目、系列(項目と同じ数の値。`null` は空き)、色、凡例、目盛りの範囲を持つ |
 | 10 | オブジェクトに動画(`type: "video"`)と音声(`type: "audio"`)を追加。再生のしかた(`playback`: 開始、くり返し、音量、範囲)を持つ。動画は表紙の画像(`posterId`)も持つ。素材に長さ(`duration`)を追加。画像に GIF を許可 |
+| 11 | オブジェクトにぼかし(`blur`)と描画モード(`blend`)、画像と動画に切り抜き(`crop`)を追加。画像に SVG を許可 |
+| 12 | オブジェクトに自由な形(`type: "path"`)を追加。点は枠に対する割合で持つ |
+| 13 | スライドに自動レイアウト(`stacks`)とマスター(`masterId`、`masterBackground`)、文書にマスターの一覧(`masters`)と部品(`components`)、オブジェクトに部品との対応(`part`)を追加。マスターの中身も `slides/` に置く |
 
 ## クラッシュ復旧
 

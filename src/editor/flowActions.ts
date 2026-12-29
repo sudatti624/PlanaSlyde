@@ -1,3 +1,4 @@
+import { inherit } from "./actions";
 /** User actions on the flow canvas. */
 import { addSlideAt, removeSlide } from "@/engine/commands";
 import { createSlide } from "@/engine/factory";
@@ -26,7 +27,7 @@ export function addSlideToFlow(position: Point, from: string | null): void {
   let id = "";
   applyChange("addSlide", (doc) => {
     const source = doc.slides[from ?? editorStore.getState().slideId ?? ""];
-    const slide = { ...createSlide(`${t("slide")} ${doc.slideOrder.length + 1}`), ...(source && { background: source.background, pattern: source.pattern }) };
+    const slide = { ...createSlide(`${t("slide")} ${doc.slideOrder.length + 1}`), ...inherit(doc, source) };
     id = slide.id;
     return addSlideAt(doc, slide, { x: position.x, y: position.y - doc.slideSize.height / 2 }, from);
   });

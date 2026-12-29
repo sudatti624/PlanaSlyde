@@ -18,7 +18,7 @@ export type SlideSizePreset = keyof typeof SLIDE_SIZES;
 export const solid = (color: string, opacity = 1): Paint => ({ type: "solid", color, opacity });
 
 const base = (name: string, rect: Rect) => ({
-  id: createId(), name, ...rect, rotation: 0, opacity: 1, visible: true, locked: false, groups: [], shadow: null, blur: null, blend: "normal" as const,
+  id: createId(), name, ...rect, rotation: 0, opacity: 1, visible: true, locked: false, groups: [], part: null, shadow: null, blur: null, blend: "normal" as const,
 });
 
 export const DEFAULT_TEXT_STYLE: TextStyle = {
@@ -57,7 +57,7 @@ export const createAudio = (asset: MediaAsset, rect: Rect): AudioNode => ({
   ...base(asset.name, rect), type: "audio", assetId: asset.id, color: "#8068F5", playback: DEFAULT_PLAYBACK, across: false, hidden: false,
 });
 
-export const createSlide = (name: string): Slide => ({ id: createId(), name, background: solid("#FFFFFF"), pattern: DEFAULT_PATTERN, notes: "", nodes: [], animations: [] });
+export const createSlide = (name: string): Slide => ({ id: createId(), name, background: solid("#FFFFFF"), pattern: DEFAULT_PATTERN, notes: "", nodes: [], stacks: [], masterId: null, masterBackground: false, animations: [] });
 
 export function createDocument(title: string, slideName: string, slideSize: { width: number; height: number } = SLIDE_SIZES["16:9"]): PlanaDocument {
   const slide = createSlide(slideName);
@@ -68,6 +68,8 @@ export function createDocument(title: string, slideName: string, slideSize: { wi
     createdAt: new Date().toISOString(),
     slideSize: { ...slideSize },
     slideOrder: [slide.id],
+    masters: [],
+    components: {},
     assets: {},
     slides: { [slide.id]: slide },
     flow: { background: "#EDE8FB", startSlideId: slide.id, positions: { [slide.id]: { x: 0, y: 0 } }, edges: [] },

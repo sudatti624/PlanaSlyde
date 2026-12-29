@@ -4,9 +4,12 @@ import * as commands from "@/engine/commands";
 import { createAudio, createImage, createSlide, createVideo } from "@/engine/factory";
 import type { Rect } from "@/engine/geometry";
 import { layoutNodes, type SlideLayout } from "@/engine/layouts";
-import { groupNodes, pickUnit, ungroupNodes } from "@/engine/groups";
+import { ungroup } from "@/engine/components";
+import { composeSlide, isMaster } from "@/engine/masters";
+import { copyStacks } from "@/engine/stack";
+import { groupNodes, pickUnit } from "@/engine/groups";
 import { isMediaNode } from "@/engine/media";
-import { IMAGE_MIME_TYPES, LIMITS, MEDIA_MIME_TYPES, type AssetInfo, type PlanaDocument, type Playback, type SceneNode, type Slide, type SlidePattern, type TextStyle } from "@/engine/model";
+import { IMAGE_MIME_TYPES, LIMITS, MEDIA_MIME_TYPES, type AssetInfo, type PlanaDocument, type Playback, type SceneNode, type Slide, type SlidePattern, type Stack, type TextStyle } from "@/engine/model";
 import { EXTENSIONS } from "@/engine/serialize";
 import { cellOf, cellRange, changeCells, fitTable, styleCells, textsOf, type CellAddress } from "@/engine/table";
 import { resizeAnchored } from "@/engine/transform";
@@ -33,7 +36,7 @@ export async function refitWhenFontsReady(nodes: readonly SceneNode[]): Promise<
   if (waiting.length === 0) return;
   await loadFonts(textsOf(waiting));
   const ids = new Set(waiting.map((n) => n.id));
-  amendDocument((doc) => doc.slideOrder.reduce((d, slideId) => commands.updateNodes(d, slideId, ids, fitText), doc));
+  amendDocument((doc) => Object.keys(doc.slides).reduce((d, slideId) => commands.updateNodes(d, slideId, ids, fitText), doc));
 }
 
 const slideId = () => editorStore.getState().slideId ?? "";
@@ -81,15 +84,24 @@ export function toggleText(what: "bold" | "italic" | "underline"): void {
 export const updateNotes = (id: string, notes: string) =>
   applyChange("notes", (doc) => commands.updateSlide(doc, id, (s) => (s.notes === notes ? s : { ...s, notes: notes.slice(0, LIMITS.notesLength) })), `notes:${id}`);
 
+/** A slide that changes its background no longer follows its master, but starts with the look of it. */
+function ownBackground(doc: PlanaDocument, slide: Slide): Partial<Slide> {
+  const master = slide.masterBackground ? doc.slides[slide.masterId ?? ""] : undefined;
+  return master ? { masterBackground: false, pattern: master.pattern } : {};
+}
+
 export const updateBackground = (background: Slide["background"], mergeKey: string | null = null) =>
-  applyChange("hStyle", (doc) => commands.updateSlide(doc, slideId(), (s) => ({ ...s, background })), mergeKey && `${mergeKey}:${slideId()}`);
+  applyChange("hStyle", (doc) => commands.updateSlide(doc, slideId(), (s) => ({ ...s, background, ...ownBackground(doc, s) })), mergeKey && `${mergeKey}:${slideId()}`);
 
 export const updatePattern = (change: Partial<SlidePattern>, mergeKey: string | null = null) =>
-  applyChange("hStyle", (doc) => commands.updateSlide(doc, slideId(), (s) => ({ ...s, pattern: { ...s.pattern, ...change } })), mergeKey && `${mergeKey}:${slideId()}`);
+  applyChange("hStyle", (doc) => commands.updateSlide(doc, slideId(), (s) => {
+    const own = ownBackground(doc, s);
+    return { ...s, ...own, pattern: { ...(own.pattern ?? s.pattern), ...change } };
+  }), mergeKey && `${mergeKey}:${slideId()}`);
 
-export function addNodes(nodes: readonly SceneNode[], label: MessageKey = "hAdd", assets: readonly AssetInfo[] = []): void {
+export function addNodes(nodes: readonly SceneNode[], label: MessageKey = "hAdd", assets: readonly AssetInfo[] = [], stacks: readonly Stack[] = []): void {
   if (nodes.length === 0) return;
-  applyChange(label, (doc) => commands.addNodes(assets.reduce(commands.addAsset, doc), slideId(), nodes));
+  applyChange(label, (doc) => commands.addNodes(assets.reduce(commands.addAsset, doc), slideId(), nodes, stacks));
   select(nodes.map((n) => n.id));
   void refitWhenFontsReady(nodes);
 }
@@ -100,7 +112,12 @@ export const deleteSelection = () => {
   const ids = unlockedSelection();
   applyChange("delete", (doc) => commands.removeNodes(doc, slideId(), ids));
 };
-export const duplicateSelection = () => addNodes(commands.cloneNodes(selectedNodes(), 32, currentSlide()?.nodes), "duplicate");
+export function duplicateSelection(): void {
+  const nodes = selectedNodes();
+  const slide = currentSlide();
+  const copies = commands.cloneNodes(nodes, 32, slide?.nodes);
+  addNodes(copies, "duplicate", [], copyStacks(slide?.stacks ?? [], nodes, copies));
+}
 export const restackSelection = (move: commands.StackMove) =>
   applyChange("hOrder", (doc) => commands.restack(doc, slideId(), editorStore.getState().selection, move));
 export const moveLayer = (id: string, toIndex: number) => applyChange("hOrder", (doc) => commands.moveNode(doc, slideId(), id, toIndex));
@@ -109,7 +126,7 @@ export function groupSelection(): void {
   applyChange("group", (doc) => groupNodes(doc, slideId(), selection));
   select(selection);
 }
-export const ungroupSelection = () => applyChange("ungroup", (doc) => ungroupNodes(doc, slideId(), editorStore.getState().selection));
+export const ungroupSelection = () => applyChange("ungroup", (doc) => ungroup(doc, slideId(), editorStore.getState().selection));
 export const alignSelection = (alignment: commands.Alignment) =>
   applyChange("hAlign", (doc) => commands.alignNodes(doc, slideId(), unlockedSelection(), alignment));
 export const distributeSelection = (axis: "x" | "y") =>
@@ -132,16 +149,21 @@ export const selectAll = () => select(currentSlide()?.nodes.filter((n) => n.visi
 
 const slideName = (doc: PlanaDocument) => `${t("slide")} ${doc.slideOrder.length + 1}`;
 
+/** A new slide looks like the one before it. After a master, it uses that. */
+export const inherit = (doc: PlanaDocument, from: Slide | undefined): Partial<Slide> =>
+  !from ? {} : isMaster(doc, from.id) ? { background: from.background, pattern: from.pattern, masterId: from.id, masterBackground: true }
+    : { background: from.background, pattern: from.pattern, masterId: from.masterId, masterBackground: from.masterBackground };
+
 export function addSlide(layout: SlideLayout = "blank"): void {
   let id = "";
   let nodes: SceneNode[] = [];
   applyChange("addSlide", (doc) => {
     const current = doc.slides[slideId()];
-    const empty = { ...createSlide(slideName(doc)), ...(current && { background: current.background, pattern: current.pattern }) };
-    nodes = layoutNodes(layout, doc.slideSize, empty.background, { title: t("sampleTitle"), subtitle: t("sampleSubtitle"), body: t("sampleBody") }).map(fitText);
+    const empty = { ...createSlide(slideName(doc)), ...inherit(doc, current) };
+    nodes = layoutNodes(layout, doc.slideSize, composeSlide(doc, empty).background, { title: t("sampleTitle"), subtitle: t("sampleSubtitle"), body: t("sampleBody") }).map(fitText);
     const slide = { ...empty, nodes };
     id = slide.id;
-    return commands.insertSlide(doc, slide, current?.id ?? doc.slideOrder.at(-1) ?? null);
+    return commands.insertSlide(doc, slide, current && doc.slideOrder.includes(current.id) ? current.id : (doc.slideOrder.at(-1) ?? null));
   });
   if (id) showSlide(id);
   if (nodes[0]) select([nodes[0].id]);

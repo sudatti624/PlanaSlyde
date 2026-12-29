@@ -21,7 +21,7 @@ const measure: PptxInput["measure"] = ({ text, style, width }) => {
   return { width: Math.min(width, Math.max(...lines.map((l) => l.length * style.fontSize))), height: lines.length * style.fontSize * style.lineHeight };
 };
 
-const base = { rotation: 0, opacity: 1, visible: true, locked: false, groups: [], shadow: null, blur: null, blend: "normal" as const };
+const base = { rotation: 0, opacity: 1, visible: true, locked: false, groups: [], part: null, shadow: null, blur: null, blend: "normal" as const };
 
 export function sample(): PlanaDocument {
   let doc = createDocument("A & B", "One");

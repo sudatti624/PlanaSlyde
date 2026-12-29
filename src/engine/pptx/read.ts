@@ -101,7 +101,7 @@ class Reader {
     return {
       doc: {
         schemaVersion: SCHEMA_VERSION, id: createId(), title: this.input.title.slice(0, 500), createdAt: new Date().toISOString(), slideSize: this.size,
-        slideOrder: slides.map((s) => s.slide.id), slides: Object.fromEntries(slides.map((s) => [s.slide.id, s.slide])), flow, assets: Object.fromEntries(this.used),
+        masters: [], components: {}, slideOrder: slides.map((s) => s.slide.id), slides: Object.fromEntries(slides.map((s) => [s.slide.id, s.slide])), flow, assets: Object.fromEntries(this.used),
       },
       losses: this.losses,
     };
@@ -342,7 +342,7 @@ class Reader {
     this.used.set(found.info.id, found.info);
     const opacity = clamp(num(find(blip, "alphaModFix"), "amt", 100_000) / 100_000, 0, 1);
     return {
-      id: createId(), name, ...frame, rotation: normalizeDegrees(frame.rotation), opacity, visible: true, locked: false, groups: [], shadow: null, blur: null, blend: "normal",
+      id: createId(), name, ...frame, rotation: normalizeDegrees(frame.rotation), opacity, visible: true, locked: false, groups: [], part: null, shadow: null, blur: null, blend: "normal",
       type: "image", assetId: found.info.id, fit: "fill", crop, cornerRadii: [0, 0, 0, 0],
     };
   }
@@ -365,7 +365,7 @@ class Reader {
       const found = this.asset(sheet.path, embedded) ?? this.asset(sheet.path, linked);
       if (found && isMediaAsset(found.info)) {
         this.used.set(found.info.id, found.info);
-        const base = { id: createId(), name, ...frame, rotation: normalizeDegrees(frame.rotation), opacity: 1, visible: true, locked: false, groups: [], shadow, blur: null, blend: "normal" as const, assetId: found.info.id, playback: { ...DEFAULT_PLAYBACK, start: "click" as const } };
+        const base = { id: createId(), name, ...frame, rotation: normalizeDegrees(frame.rotation), opacity: 1, visible: true, locked: false, groups: [], part: null, shadow, blur: null, blend: "normal" as const, assetId: found.info.id, playback: { ...DEFAULT_PLAYBACK, start: "click" as const } };
         if (found.info.mime.startsWith("audio/")) return [{ ...base, type: "audio", color: "#8068F5", across: false, hidden: false }];
         if (!picture && found.poster) this.used.set(found.poster.id, found.poster);
         return [{ ...base, type: "video", posterId: picture?.assetId ?? found.poster?.id ?? null, fit: "cover", crop: picture?.crop ?? null, cornerRadii }];
@@ -434,7 +434,7 @@ class Reader {
     const usual = styles.find((s) => JSON.stringify(s) === usualKey) ?? createText("", "", frame).style;
     const heights = lines.map((tr) => Math.max(1, num(tr, "h", 0) * this.scale));
     const node: TableNode = {
-      id: createId(), name, ...frame, width: widths.reduce((a, b) => a + b, 0), height: heights.reduce((a, b) => a + b, 0), rotation: 0, opacity: 1, visible: true, locked: false, groups: [], shadow: null, blur: null, blend: "normal",
+      id: createId(), name, ...frame, width: widths.reduce((a, b) => a + b, 0), height: heights.reduce((a, b) => a + b, 0), rotation: 0, opacity: 1, visible: true, locked: false, groups: [], part: null, shadow: null, blur: null, blend: "normal",
       type: "table", columns: widths, rows: heights.map((h) => ({ min: h, height: h })), style: { ...usual, list: "none" }, padding: Math.min(500, padding ?? 7), valign: "top",
       fill: styled ? tint(20_000) : null, stripe: styled && flag(props, "bandRow") ? tint(40_000) : null,
       border: this.tableBorder(tbl, palette) ?? (styled ? { color: "#FFFFFF", opacity: 1, width: 2 } : { color: "#000000", opacity: 1, width: 1 }), header,
@@ -495,7 +495,7 @@ class Reader {
       return value === null || Math.abs(value) > LIMITS.chartValue ? null : value;
     };
     return {
-      id: createId(), name, ...frame, rotation: 0, opacity: 1, visible: true, locked: false, groups: [], shadow: null, blur: null, blend: "normal", type: "chart", kind,
+      id: createId(), name, ...frame, rotation: 0, opacity: 1, visible: true, locked: false, groups: [], part: null, shadow: null, blur: null, blend: "normal", type: "chart", kind,
       categories: Array.from({ length: count }, (_, i) => (first?.categories.list.get(i) ?? String(i + 1)).slice(0, LIMITS.chartName)),
       series: series.map((s) => ({ name: s.name.slice(0, LIMITS.chartName), values: Array.from({ length: count }, (_, i) => {
         const v = s.values.list.get(i);

@@ -10,6 +10,7 @@ import { changeSelectedCells, changeTable } from "@/editor/tableActions";
 import { cellOf } from "@/engine/table";
 import { changeChart, openChartData } from "@/editor/chartActions";
 import { isRound, parseNumber } from "@/engine/chart";
+import { composeSlide } from "@/engine/masters";
 import { isMediaNode } from "@/engine/media";
 import { CHART_KINDS, LEGEND_PLACES, PATTERN_TYPES, VALIGNS, type ChartNode, type TableNode, type CornerRadii, type PathNode, type ImageNode, type ListType, type Paint, type SceneNode, type ShapeNode, type Slide, type SlidePattern, type TextStyle, type VideoNode } from "@/engine/model";
 import type { MessageKey } from "@/i18n/messages";
@@ -22,6 +23,7 @@ import { MediaSections } from "./MediaSections";
 import { Corners, setCorners } from "./Corners";
 import { BlendRow, BlurEditor, ShadowEditor, TextBackgroundEditor, TextOutlineEditor } from "./Effects";
 import { PaintEditor } from "./PaintEditor";
+import { InstanceSection, MasterSection, StackSection } from "./Reuse";
 import { Advanced, Section } from "./Section";
 
 const TEXT_PRESETS: { label: MessageKey; style: Partial<TextStyle> }[] = [
@@ -289,12 +291,14 @@ export function DesignPanel() {
   const doc = useDocument();
   if (!slide) return null;
   if (!first) {
+    const shown = doc ? composeSlide(doc, slide) : slide;
     return (
       <>
+        {doc && <MasterSection doc={doc} slide={slide} />}
         <Section title={t("background")}>
-          <PaintEditor paint={slide.background} onChange={(paint, key) => paint && updateBackground(paint, key ?? null)} />
+          <PaintEditor paint={shown.background} onChange={(paint, key) => paint && updateBackground(paint, key ?? null)} />
         </Section>
-        <PatternSection slide={slide} />
+        <PatternSection slide={shown} />
       </>
     );
   }
@@ -309,6 +313,8 @@ export function DesignPanel() {
   return (
     <>
       {nodes.length > 1 && <p className="px-4 pb-2 text-ink-soft">{t("selectedCount", { n: nodes.length })}</p>}
+      {doc && <InstanceSection doc={doc} slide={slide} />}
+      <StackSection slide={slide} />
       {table && nodes.length === 1 && <TableSections node={table} />}
       {chart && nodes.length === 1 && <ChartSections node={chart} />}
       {nodes.length === 1 && isMediaNode(first) && <MediaSections node={first} />}

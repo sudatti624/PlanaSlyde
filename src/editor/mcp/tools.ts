@@ -8,10 +8,15 @@ import * as commands from "@/engine/commands";
 import { checkSlide } from "@/engine/checks";
 import { DEFAULT_TEXT_STYLE, createImage, createPath, createShape, createSlide, createText, solid } from "@/engine/factory";
 import * as flow from "@/engine/flow";
-import { groupNodes, ungroupNodes } from "@/engine/groups";
+import { createComponent, instanceOf, placeComponent, ungroup, updateComponent } from "@/engine/components";
+import { boundsOf, unionBounds } from "@/engine/geometry";
+import { groupNodes } from "@/engine/groups";
+import { addMaster, applyMaster, composeSlide, isMaster, removeMaster } from "@/engine/masters";
+import { suggestStack, withStack } from "@/engine/stack";
+import { fitChanged, selectedGroup } from "../reuseActions";
 import { localPath, parsePath, pathData } from "@/engine/path";
 import { createIcon, findIcons, iconNamed, loadIcons, type Icon } from "../icons";
-import { BLEND_MODES, blurSchema, cropSchema, CHART_KINDS, chartSeriesSchema, chartStyleSchema, LEGEND_PLACES, animationSchema, cellStyleSchema, playbackSchema, IMAGE_MIME_TYPES, DEFAULT_PATTERN, LIMITS, paintSchema, patternSchema, tableHeaderSchema, VALIGNS, SHAPE_KINDS, shadowSchema, strokeSchema, textStyleSchema, transitionSchema, type PlanaDocument, type SceneNode, type Slide, type ChartNode, type TableNode } from "@/engine/model";
+import { BLEND_MODES, blurSchema, cropSchema, CHART_KINDS, chartSeriesSchema, chartStyleSchema, LEGEND_PLACES, animationSchema, cellStyleSchema, playbackSchema, IMAGE_MIME_TYPES, DEFAULT_PATTERN, LIMITS, STACK_DIRECTIONS, stackSchema, paintSchema, patternSchema, tableHeaderSchema, VALIGNS, SHAPE_KINDS, shadowSchema, strokeSchema, textStyleSchema, transitionSchema, type PlanaDocument, type SceneNode, type Slide, type ChartNode, type TableNode } from "@/engine/model";
 import { createChart, isValidChart, styleChart } from "@/engine/chart";
 import * as table from "@/engine/table";
 import type { McpPermission } from "@/platform";
@@ -306,6 +311,13 @@ function slideOf(doc: PlanaDocument, slideId: string): Slide {
   return slide;
 }
 
+/** One that is played. Masters are not. */
+function playedOf(doc: PlanaDocument, slideId: string): Slide {
+  const slide = slideOf(doc, slideId);
+  if (isMaster(doc, slideId)) throw new ToolError(`${slideId} is a master. Masters are not in the slide list and not in the flow.`);
+  return slide;
+}
+
 function editable(slide: Slide, ids: readonly string[]): void {
   for (const objectId of ids) {
     const node = slide.nodes.find((n) => n.id === objectId);
@@ -369,6 +381,8 @@ export const TOOLS: readonly Tool[] = [
     output: z.object({
       revision, title: z.string(), slideSize: z.object({ width: z.number(), height: z.number() }), unsavedChanges: z.boolean(), startSlideId: z.string().nullable(),
       slides: z.array(z.object({ id: z.string(), name: z.string(), objects: z.number() })),
+      masters: z.array(z.object({ id: z.string(), name: z.string(), usedBy: z.array(z.string()) })),
+      components: z.array(z.object({ id: z.string(), name: z.string(), width: z.number(), height: z.number() })),
       selection: z.object({ slideId: z.string().nullable(), objectIds: z.array(z.string()) }),
     }),
     run: () => {
@@ -378,6 +392,11 @@ export const TOOLS: readonly Tool[] = [
         value: {
           revision: revisionOf(doc), title: doc.title, slideSize: doc.slideSize, unsavedChanges: hasUnsavedChanges(documentStore.getState()), startSlideId: doc.flow.startSlideId,
           slides: doc.slideOrder.map((s) => ({ id: s, name: doc.slides[s]?.name ?? "", objects: doc.slides[s]?.nodes.length ?? 0 })),
+          masters: doc.masters.map((m) => ({ id: m, name: doc.slides[m]?.name ?? "", usedBy: doc.slideOrder.filter((s) => doc.slides[s]?.masterId === m) })),
+          components: Object.values(doc.components).map((c) => {
+            const { width = 0, height = 0 } = unionBounds(c.nodes.map(boundsOf)) ?? {};
+            return { id: c.id, name: c.name, width, height };
+          }),
           selection: { slideId, objectIds: [...selection] },
         },
       };
@@ -385,9 +404,9 @@ export const TOOLS: readonly Tool[] = [
   }),
   define({
     name: "get_slide", title: "Get slide", permission: "read", readOnly: true,
-    description: "All objects of one slide with position, text and style, the speaker notes, and its animations in playback order. Later objects lie on top. groups lists the ids of the groups an object is in, the outermost first. d is the outline of a path as SVG path data, from the top left corner of the object.",
+    description: "All objects of one slide with position, text and style, the speaker notes, and its animations in playback order. Later objects lie on top. groups lists the ids of the groups an object is in, the outermost first. d is the outline of a path as SVG path data, from the top left corner of the object. Objects of the master are listed on the master (masterId), not here. stacks are groups with automatic layout. part tells the component an object belongs to.",
     input: z.strictObject({ slideId: id }),
-    output: z.object({ revision, id: z.string(), name: z.string(), background: paintSchema, pattern: patternSchema, notes: z.string(), objects: z.array(z.looseObject({ id: z.string(), type: z.string() })), animations: z.array(animationSchema) }),
+    output: z.object({ revision, id: z.string(), name: z.string(), background: paintSchema, pattern: patternSchema, notes: z.string(), masterId: z.string().nullable(), masterBackground: z.boolean(), stacks: z.array(stackSchema), objects: z.array(z.looseObject({ id: z.string(), type: z.string() })), animations: z.array(animationSchema) }),
     run: ({ slideId }) => {
       const doc = document();
       const { nodes, ...slide } = slideOf(doc, slideId);
@@ -409,7 +428,7 @@ export const TOOLS: readonly Tool[] = [
     run: async ({ slideId, width, format }) => {
       const doc = document();
       const mimeType = `image/${format}` as const;
-      const data = await slideImage(slideOf(doc, slideId), doc, width, mimeType);
+      const data = await slideImage(composeSlide(doc, slideOf(doc, slideId)), doc, width, mimeType);
       if (!data) throw new ToolError("The canvas is not ready yet. Try again shortly.");
       return { value: { slideId, width }, image: { data, mimeType } };
     },
@@ -468,7 +487,7 @@ export const TOOLS: readonly Tool[] = [
       const ids: string[] = [];
       const rev = edit(context, (start) => {
         let doc = start;
-        let after = args.afterSlideId === undefined ? (doc.slideOrder.at(-1) ?? null) : slideOf(doc, args.afterSlideId).id;
+        let after = args.afterSlideId === undefined ? (doc.slideOrder.at(-1) ?? null) : playedOf(doc, args.afterSlideId).id;
         if (doc.slideOrder.length + args.slides.length > LIMITS.slides) throw new ToolError(`A presentation can have at most ${LIMITS.slides} slides.`);
         for (const s of args.slides) {
           const slide = { ...createSlide(s.name ?? `${t("slide")} ${doc.slideOrder.length + 1}`), ...(s.background && { background: toPaint(s.background) }), pattern: { ...DEFAULT_PATTERN, ...defined(s.pattern ?? {}) }, notes: s.notes ?? "", nodes: s.objects.map((o) => build(o, icons)) };
@@ -490,7 +509,7 @@ export const TOOLS: readonly Tool[] = [
       value: {
         revision: edit(context, (doc) => {
           slideOf(doc, slideId);
-          const next = commands.updateSlide(doc, slideId, (s) => ({ ...s, name: name ?? s.name, background: background ? toPaint(background) : s.background, pattern: { ...s.pattern, ...defined(pattern ?? {}) }, notes: notes ?? s.notes }));
+          const next = commands.updateSlide(doc, slideId, (s) => ({ ...s, name: name ?? s.name, background: background ? toPaint(background) : s.background, masterBackground: s.masterBackground && !background && !pattern, pattern: { ...s.pattern, ...defined(pattern ?? {}) }, notes: notes ?? s.notes }));
           return index === undefined ? next : commands.moveSlide(next, slideId, index);
         }, ifRevision),
       },
@@ -504,7 +523,7 @@ export const TOOLS: readonly Tool[] = [
     run: ({ slideId }, context) => {
       let copyId = "";
       const rev = edit(context, (doc) => {
-        const slide = slideOf(doc, slideId);
+        const slide = playedOf(doc, slideId);
         const copy = commands.cloneSlide(slide, slide.name + t("copySuffix"));
         copyId = copy.id;
         return commands.insertSlide(doc, copy, slideId);
@@ -520,7 +539,7 @@ export const TOOLS: readonly Tool[] = [
     run: ({ slideIds, ifRevision }, context) => ({
       value: {
         revision: edit(context, (doc) => {
-          slideIds.forEach((s) => slideOf(doc, s));
+          slideIds.forEach((s) => playedOf(doc, s));
           if (new Set(slideIds).size >= doc.slideOrder.length) throw new ToolError("At least one slide has to remain.");
           return slideIds.reduce(commands.removeSlide, doc);
         }, ifRevision),
@@ -661,7 +680,7 @@ export const TOOLS: readonly Tool[] = [
           case "group":
             return groupNodes(doc, slideId, objectIds);
           case "ungroup":
-            return ungroupNodes(doc, slideId, objectIds);
+            return ungroup(doc, slideId, objectIds);
           default:
             return commands.alignNodes(doc, slideId, objectIds, action);
         }
@@ -669,6 +688,119 @@ export const TOOLS: readonly Tool[] = [
       highlight(slideId, objectIds);
       return { value: { revision: rev } };
     },
+  }),
+  define({
+    name: "set_auto_layout", title: "Set automatic layout", permission: "objects",
+    description: "Lines up the members of a group in a row or column and keeps them lined up when they change, grow or go. The objects have to be one whole group, or become one. With backdrop, the lowest member lies behind the others and is always as large as they need plus padding, like a card or a button. direction none turns it off.",
+    input: z.strictObject({ slideId: id, objectIds: z.array(id).min(1).max(500), direction: z.enum([...STACK_DIRECTIONS, "none"]), gap: stackSchema.shape.gap.optional(), align: stackSchema.shape.align.optional(), backdrop: z.boolean().optional(), padding: stackSchema.shape.padding.optional() }),
+    output: changed,
+    run: ({ slideId, objectIds, direction, ...options }, context) => {
+      const rev = edit(context, (doc) => {
+        editable(slideOf(doc, slideId), objectIds);
+        const next = selectedGroup(slideOf(doc, slideId).nodes, objectIds) === null ? groupNodes(doc, slideId, objectIds) : doc;
+        const slide = slideOf(next, slideId);
+        const group = selectedGroup(slide.nodes, objectIds);
+        if (group === null) throw new ToolError("These objects are not one group and cannot become one.");
+        const stack = slide.stacks.find((s) => s.group === group) ?? suggestStack(slide.nodes, group);
+        return commands.updateSlide(next, slideId, (s) => withStack(s, group, direction === "none" ? null : { ...stack, ...defined(options), direction }));
+      });
+      highlight(slideId, objectIds);
+      return { value: { revision: rev } };
+    },
+  }),
+  define({
+    name: "create_component", title: "Create component", permission: "objects",
+    description: "Makes a component of one object or one whole group. The objects become its first use. Returns the component id.",
+    input: z.strictObject({ slideId: id, objectIds: z.array(id).min(1).max(500), name: z.string().trim().min(1).max(200) }),
+    output: changed,
+    run: ({ slideId, objectIds, name }, context) => {
+      let made: string[] = [];
+      const rev = edit(context, (doc) => {
+        editable(slideOf(doc, slideId), objectIds);
+        if (Object.keys(doc.components).length >= LIMITS.components) throw new ToolError(`A presentation can have at most ${LIMITS.components} components.`);
+        const next = createComponent(doc, slideId, objectIds, name);
+        made = Object.keys(next.components).filter((c) => !doc.components[c]);
+        if (made.length === 0) throw new ToolError("The objects have to be one whole group. See arrange_objects.");
+        return next;
+      });
+      return { value: { revision: rev, ids: made } };
+    },
+  }),
+  define({
+    name: "add_component", title: "Add component", permission: "objects",
+    description: "Puts a component on a slide with its middle at x and y. Change its texts afterwards with update_objects. Returns the ids of its objects.",
+    input: z.strictObject({ slideId: id, componentId: id, x: coordinate, y: coordinate }),
+    output: changed,
+    run: ({ slideId, componentId, x, y }, context) => {
+      let ids: string[] = [];
+      const rev = edit(context, (doc) => {
+        slideOf(doc, slideId);
+        const component = doc.components[componentId];
+        if (!component) throw new ToolError(`There is no component ${componentId}. See get_project.`);
+        const { nodes, stacks } = placeComponent(component, { x, y });
+        ids = nodes.map((n) => n.id);
+        return commands.addNodes(doc, slideId, nodes, stacks);
+      });
+      highlight(slideId, ids);
+      return { value: { revision: rev, ids } };
+    },
+  }),
+  define({
+    name: "update_component", title: "Update component", permission: "objects",
+    description: "Makes one use of a component, as it is now, the new look of the component. All other uses follow, but keep the texts and styles that were changed on them. objectIds is any object of that use.",
+    input: z.strictObject({ slideId: id, objectIds: z.array(id).min(1).max(500), ifRevision }),
+    output: changed,
+    run: ({ slideId, objectIds, ifRevision }, context) => ({
+      value: {
+        revision: edit(context, (doc) => {
+          if (!instanceOf(doc, slideOf(doc, slideId), objectIds)) throw new ToolError("These objects are not part of one use of a component.");
+          return fitChanged(doc, updateComponent(doc, slideId, objectIds));
+        }, ifRevision),
+      },
+    }),
+  }),
+  define({
+    name: "create_master", title: "Create master", permission: "slides",
+    description: "Creates a master: objects and a background that many slides share. Its objects lie below those of the slides. Add and change them like on any slide, with the returned id as slideId. In its texts, {page}, {pages} and {title} are filled in for each slide. Use set_master to use it.",
+    input: z.strictObject({ name: z.string().trim().min(1).max(200), background: paint.optional(), pattern: pattern.optional() }),
+    output: changed,
+    run: ({ name, background, pattern }, context) => {
+      const master = { ...createSlide(name), ...(background && { background: toPaint(background) }), pattern: { ...DEFAULT_PATTERN, ...defined(pattern ?? {}) } };
+      const rev = edit(context, (doc) => {
+        if (doc.masters.length >= LIMITS.masters) throw new ToolError(`A presentation can have at most ${LIMITS.masters} masters.`);
+        return addMaster(doc, master);
+      });
+      return { value: { revision: rev, ids: [master.id] } };
+    },
+  }),
+  define({
+    name: "set_master", title: "Set master", permission: "slides",
+    description: "Chooses the master of slides, or of all when slideIds is missing. masterId null means none. background tells whether the slides also show the background of the master.",
+    input: z.strictObject({ masterId: id.nullable(), slideIds: z.array(id).min(1).max(LIMITS.slides).optional(), background: z.boolean().default(true), ifRevision }),
+    output: changed,
+    run: ({ masterId, slideIds, background, ifRevision }, context) => ({
+      value: {
+        revision: edit(context, (doc) => {
+          if (masterId !== null && !isMaster(doc, masterId)) throw new ToolError(`There is no master ${masterId}. See get_project.`);
+          slideIds?.forEach((s) => playedOf(doc, s));
+          return applyMaster(doc, slideIds ?? doc.slideOrder, masterId, masterId !== null && background);
+        }, ifRevision),
+      },
+    }),
+  }),
+  define({
+    name: "delete_master", title: "Delete master", permission: "deleteSlides", destructive: true,
+    description: "Deletes a master. The slides that used it keep their own objects.",
+    input: z.strictObject({ masterId: id, ifRevision }),
+    output: changed,
+    run: ({ masterId, ifRevision }, context) => ({
+      value: {
+        revision: edit(context, (doc) => {
+          if (!isMaster(doc, masterId)) throw new ToolError(`There is no master ${masterId}. See get_project.`);
+          return removeMaster(doc, masterId);
+        }, ifRevision),
+      },
+    }),
   }),
   define({
     name: "delete_objects", title: "Delete objects", permission: "deleteObjects", destructive: true,
@@ -722,7 +854,7 @@ export const TOOLS: readonly Tool[] = [
     run: ({ startSlideId, background, positions, arrange, ifRevision }, context) => ({
       value: {
         revision: changeFlow(context, (doc) => {
-          [startSlideId, ...(positions ?? []).map((p) => p.slideId)].forEach((s) => s && slideOf(doc, s));
+          [startSlideId, ...(positions ?? []).map((p) => p.slideId)].forEach((s) => s && playedOf(doc, s));
           const base = { ...doc.flow, startSlideId: startSlideId ?? doc.flow.startSlideId, background: background ?? doc.flow.background };
           const arranged = arrange ? flow.arrange(base, doc.slideOrder, doc.slideSize) : base;
           return { ...arranged, positions: { ...arranged.positions, ...Object.fromEntries((positions ?? []).map(({ slideId, x, y }) => [slideId, { x, y }])) } };
@@ -738,8 +870,8 @@ export const TOOLS: readonly Tool[] = [
     run: ({ connections, ifRevision }, context) => {
       const ids: string[] = [];
       const rev = changeFlow(context, (doc) => connections.reduce((f, c) => {
-        slideOf(doc, c.from);
-        slideOf(doc, c.to);
+        playedOf(doc, c.from);
+        playedOf(doc, c.to);
         if (c.from === c.to) throw new ToolError("A slide cannot be connected to itself.");
         let next = flow.connect(f, c.from, c.to);
         const edge = next.edges.find((e) => e.from === c.from && e.to === c.to);

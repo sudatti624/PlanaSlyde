@@ -93,7 +93,7 @@ export const chartTextStyle = (style: ChartStyle): TextStyle =>
 
 export function createChart(name: string, kind: ChartKind, rect: Rect, data: ChartData, style: ChartStyle): ChartNode {
   return {
-    id: createId(), name, ...rect, rotation: 0, opacity: 1, visible: true, locked: false, groups: [], shadow: null, blur: null, blend: "normal",
+    id: createId(), name, ...rect, rotation: 0, opacity: 1, visible: true, locked: false, groups: [], part: null, shadow: null, blur: null, blend: "normal",
     type: "chart", kind, ...data, colors: [...CHART_COLORS], stacked: false, legend: isRound(kind) ? "right" : "top", labels: isRound(kind), axis: true, min: null, max: null, style,
   };
 }
@@ -413,6 +413,6 @@ export const chartTexts = (n: ChartNode, { texts }: ChartLayout): TextNode[] => 
   const height = n.style.fontSize * LINE_HEIGHT;
   const style = chartTextStyle(n.style);
   return texts.map(({ text, x, y, width, color }) => ({
-    id: n.id, name: "", type: "text", text, x, y: y - height / 2, width: width + n.style.fontSize, height, rotation: 0, opacity: 1, visible: true, locked: false, groups: [], shadow: null, blur: null, blend: "normal", style: { ...style, color },
+    id: n.id, name: "", type: "text", text, x, y: y - height / 2, width: width + n.style.fontSize, height, rotation: 0, opacity: 1, visible: true, locked: false, groups: [], part: null, shadow: null, blur: null, blend: "normal", style: { ...style, color },
   }));
 };

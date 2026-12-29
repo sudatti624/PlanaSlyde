@@ -1,11 +1,12 @@
-import { Eye, EyeOff, Film, Image, Volume2, Lock, LockOpen, Type, ChevronDown, ChevronRight, Table, Spline } from "lucide-react";
+import { Component, Eye, EyeOff, Film, Image, Volume2, Lock, LockOpen, Type, ChevronDown, ChevronRight, Table, Spline } from "lucide-react";
 import { useState } from "react";
 import { CHART_ICONS } from "../editor/ChartTools";
 import { moveLayer, updateNodes } from "@/editor/actions";
 import { editorStore, select } from "@/editor/editorStore";
+import { instancesOn } from "@/engine/components";
 import type { SceneNode } from "@/engine/model";
 import { SHAPE_TOOLS } from "../editor/tools";
-import { useEditor, useSlide, useT } from "../hooks";
+import { useDocument, useEditor, useSlide, useT } from "../hooks";
 import { IconButton } from "../primitives/Button";
 import { cn } from "../primitives/cn";
 import { DropLine, useReorder, type Reorder } from "../primitives/reorder";
@@ -36,13 +37,16 @@ function GroupRow({ id, depth, count, open, onToggle }: { id: string; depth: num
   const selection = useEditor((s) => s.selection);
   const members = slide?.nodes.filter((n) => n.groups.includes(id)) ?? [];
   const selected = members.every((n) => selection.includes(n.id));
+  const doc = useDocument();
+  const instance = doc && slide ? instancesOn(doc, slide).find((i) => i.group === id) : undefined;
+  const component = instance && doc?.components[instance.component];
   const Icon = open ? ChevronDown : ChevronRight;
   return (
     <li className={cn("flex h-9 items-center rounded-control transition-colors hover:bg-hover", selected && "bg-active hover:bg-active")} style={{ marginLeft: depth * INDENT }}>
       <IconButton size="small" icon={Icon} label={t(open ? "collapse" : "expand")} onClick={onToggle} />
       <button type="button" aria-pressed={selected} className="flex h-full min-w-0 flex-1 items-center gap-2 text-left font-medium"
         onClick={() => select(members.map((n) => n.id), members[0]?.groups.slice(0, depth))}>
-        {t("groupOf", { n: count })}
+        {component ? <><Component aria-hidden className="size-4 shrink-0 stroke-[1.75] text-ink-soft" /><span className="truncate">{component.name}</span></> : t("groupOf", { n: count })}
       </button>
     </li>
   );

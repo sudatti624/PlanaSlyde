@@ -1,3 +1,4 @@
+import { copyStacks } from "@/engine/stack";
 /** Pointer gestures on the canvas. Each one previews its effect and commits a single undo step. */
 import { addNodes, cloneNodes, updateNodes } from "@/engine/commands";
 import { createShape, createText, fitTextBox } from "@/engine/factory";
@@ -33,6 +34,7 @@ export function moveGesture(start: PointerInput, slide: Slide, size: { width: nu
   const originals = selectedNodes().filter((n) => !n.locked);
   const bounds = unionBounds(originals.map(boundsOf));
   const clones = start.alt ? cloneNodes(originals, 0, slide.nodes) : null;
+  const stacks = clones ? copyStacks(slide.stacks, originals, clones) : [];
   const moving = new Set(originals.map((n) => n.id));
   const targets = [
     { x: 0, y: 0, ...size },
@@ -56,7 +58,7 @@ export function moveGesture(start: PointerInput, slide: Slide, size: { width: nu
       }
       const shift = (n: SceneNode): SceneNode => ({ ...n, x: n.x + dx, y: n.y + dy });
       previewChange((doc) =>
-        clones ? addNodes(doc, slide.id, clones.map(shift)) : updateNodes(doc, slide.id, moving, shift),
+        clones ? addNodes(doc, slide.id, clones.map(shift), stacks) : updateNodes(doc, slide.id, moving, shift),
       );
       return { guides };
     },

@@ -1,3 +1,4 @@
+import { composeDocument, composeSlide } from "@/engine/masters";
 /** Connects pointer input, the stores and the renderer. Runs outside of React. */
 import { createText, fitTextBox } from "@/engine/factory";
 import { defaultRoute } from "@/engine/flow";
@@ -218,8 +219,9 @@ export class CanvasController {
     }
     const { editing } = editorStore.getState();
     const shown = editing?.cell ? this.withoutCell(slide, editing.nodeId, editing.cell) : slide;
-    this.renderer.setScene({ slide: shown, size: doc.slideSize, hiddenNodeId: editing && !editing.cell ? editing.nodeId : null });
-    this.requestFonts(textsOf(slide.nodes));
+    const composed = composeSlide(doc, shown);
+    this.renderer.setScene({ slide: composed, size: doc.slideSize, hiddenNodeId: editing && !editing.cell ? editing.nodeId : null });
+    this.requestFonts(textsOf(composed.nodes));
     this.updateOverlay();
     this.updateCursor(null);
   };
@@ -235,7 +237,8 @@ export class CanvasController {
     return this.emptied.result;
   }
 
-  private syncFlow(doc: PlanaDocument): void {
+  private syncFlow(raw: PlanaDocument): void {
+    const doc = composeDocument(raw);
     const { flowSelection, edgeId } = editorStore.getState();
     if (this.route?.flow !== doc.flow) this.route = { flow: doc.flow, ids: new Set(defaultRoute(doc.flow)) };
     this.renderer.setFlow({

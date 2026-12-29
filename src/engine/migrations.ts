@@ -61,6 +61,14 @@ const STEPS: ((doc: RawDocument) => void)[] = [
   },
   // 11: free outlines. Older files have none.
   () => undefined,
+  // 12: automatic layout, components and masters.
+  ({ meta, slides }) => {
+    Object.assign(meta, { masters: [], components: {} });
+    for (const slide of slides.values()) {
+      Object.assign(slide, { stacks: [], masterId: null, masterBackground: false });
+      if (Array.isArray(slide.nodes)) slide.nodes = slide.nodes.map((n: unknown) => (isObject(n) ? { ...n, part: null } : n));
+    }
+  },
 ];
 
 export function migrate(doc: RawDocument): RawDocument {

@@ -3,7 +3,7 @@ import { persist } from "zustand/middleware";
 import { translate, type Language, type MessageKey } from "@/i18n/messages";
 
 export type Theme = "system" | "light" | "dark";
-export type LeftTab = "slides" | "layers";
+export type LeftTab = "slides" | "layers" | "components";
 export type RightTab = "format" | "motion";
 
 export interface Settings {

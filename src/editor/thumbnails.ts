@@ -1,3 +1,4 @@
+import { composeSlide } from "@/engine/masters";
 import type { PlanaDocument, Slide } from "@/engine/model";
 import { isImageAsset, pictureOf } from "@/engine/media";
 import { textsOf } from "@/engine/table";
@@ -40,7 +41,7 @@ export async function coverThumbnail(doc: PlanaDocument): Promise<Uint8Array | u
   const slide = doc.slides[doc.slideOrder[0] ?? ""];
   if (!slide) return undefined;
   const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), COVER_TIMEOUT));
-  const picture = slideImage(slide, doc, 480, "image/png").catch((e: unknown) => {
+  const picture = slideImage(composeSlide(doc, slide), doc, 480, "image/png").catch((e: unknown) => {
     console.warn("The cover picture could not be made", e);
     return null;
   });

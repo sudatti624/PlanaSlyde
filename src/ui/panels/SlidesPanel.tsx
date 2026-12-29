@@ -1,44 +1,16 @@
 import { ArrowDown, ArrowUp, Copy, Trash2 } from "lucide-react";
 import { ContextMenu } from "radix-ui";
-import { memo, useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { deleteSlide, duplicateSlide, moveSlide } from "@/editor/actions";
 import { showSlide } from "@/editor/editorStore";
-import { renderThumbnail } from "@/editor/thumbnails";
+import { composeSlide } from "@/engine/masters";
 import type { PlanaDocument, Slide } from "@/engine/model";
 import { useDocument, useEditor, useT } from "../hooks";
 import { cn } from "../primitives/cn";
+import { Masters } from "./Masters";
+import { Thumbnail } from "./Thumbnail";
 import { DropLine, useReorder, type Reorder } from "../primitives/reorder";
 import { menuContent, menuItem, menuSeparator } from "../primitives/menu";
-
-interface ThumbnailProps { slide: Slide; size: PlanaDocument["slideSize"]; assets: PlanaDocument["assets"] }
-
-/** Drawn by the canvas renderer, only while it is scrolled into view. */
-const Thumbnail = memo(function Thumbnail({ slide, size, assets }: ThumbnailProps) {
-  const holder = useRef<HTMLSpanElement>(null);
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    if (!holder.current) return;
-    const observer = new IntersectionObserver(([entry]) => setVisible(entry?.isIntersecting ?? false), { rootMargin: "200px" });
-    observer.observe(holder.current);
-    return () => observer.disconnect();
-  }, []);
-  useEffect(() => {
-    if (!visible) return;
-    let active = true;
-    const timer = setTimeout(() => {
-      void renderThumbnail(slide, { slideSize: size, assets }).then((canvas) => {
-        if (!active || !canvas) return;
-        canvas.className = "block size-full";
-        holder.current?.replaceChildren(canvas);
-      });
-    }, 120);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [slide, size, assets, visible]);
-  return <span ref={holder} className="block w-full overflow-hidden rounded-[10px] bg-white outline outline-line" style={{ aspectRatio: size.width / size.height }} />;
-});
 
 function SlideItem({ slide, index, count, current, connected, document: doc, reorder }: { reorder: Reorder; slide: Slide; index: number; count: number; current: boolean; connected: boolean; document: PlanaDocument }) {
   const t = useT();
@@ -59,7 +31,7 @@ function SlideItem({ slide, index, count, current, connected, document: doc, reo
             {...reorder.source(index)}
             className={cn("block w-full rounded-[13px] border-2 border-transparent p-0.5 transition-[border-color,box-shadow] hover:border-active", current && "border-selection shadow-float hover:border-selection")}
           >
-            <Thumbnail slide={slide} size={doc.slideSize} assets={doc.assets} />
+            <Thumbnail slide={composeSlide(doc, slide)} size={doc.slideSize} assets={doc.assets} />
           </button>
         </ContextMenu.Trigger>
         <ContextMenu.Portal>
@@ -103,6 +75,7 @@ export function SlidesPanel({ ready }: { ready: boolean }) {
           return slide && <SlideItem key={id} reorder={reorder} slide={slide} index={index} count={doc.slideOrder.length} current={id === slideId} connected={doc.flow.edges.some((e) => e.from === id && e.to === doc.slideOrder[index + 1])} document={doc} />;
         })}
       </ol>
+      {ready && <Masters doc={doc} />}
     </div>
   );
 }

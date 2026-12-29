@@ -39,6 +39,12 @@ React は文書の必要な部分だけを購読して、パネルを描画し�
 
 `engine/animation.ts` が時刻から表示用の差分を求め、`SlideView.pose` が重ねます。編集画面では `editor/animationPreview.ts`、発表では `editor/player.ts` が時刻を進めます([animation-engine.md](animation-engine.md))。
 
+## 自動レイアウト、部品、マスター
+
+- 自動レイアウトはグループに付く設定です(`src/engine/stack.ts`)。`updateSlide` が、変更の前後を比べて並べ直します。編集、AI、貼り付けのどこから変えても結果は同じです。
+- 部品を置くと、普通のオブジェクトのグループになります(`src/engine/components.ts`)。それぞれが、部品のどれに当たるかを `part` に持ちます。反映するときは、古い部品と違うところ(その場で変えた文字など)を残します。描画や書き出しは部品を知りません。
+- マスターは、一覧にも再生にも出ないスライドです(`src/engine/masters.ts`)。編集のしかたはスライドと同じです。見せる側は `composeDocument` か `composeSlide` で重ねたものを使います。編集する側は、重ねる前のものを使います。
+
 ## 書き出しと発表者ツール
 
 `editor/export.ts` がスライドを 1 枚ずつ描き、`engine/pdf.ts` が PDF に組み立てます。1 ページごとにファイルへ書くため、枚数が増えてもメモリに溜めません。ページは画像で、その上に見えない文字を重ねて検索と選択を可能にしています。

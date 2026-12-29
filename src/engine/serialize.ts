@@ -7,7 +7,7 @@ import { usedAssetIds } from "./commands";
 import { isImageAsset, isMediaAsset, isMediaNode, pictureOf } from "./media";
 import { migrate, type RawDocument } from "./migrations";
 import { ownersOf } from "./table";
-import { documentMetaSchema, flowSchema, LIMITS, slideSchema, type AssetInfo, type ImageMime, type MediaMime, type PlanaDocument, type Slide } from "./model";
+import { documentMetaSchema, flowSchema, LIMITS, slideSchema, type AssetInfo, type ImageMime, type MediaMime, type PlanaDocument, type SceneNode, type Slide } from "./model";
 
 export type Files = Map<string, Uint8Array>;
 
@@ -85,6 +85,14 @@ function upgrade(files: Files): RawDocument {
   return migrate({ meta: readObject(files, "document.json"), flow: readObject(files, "flows/main.json"), slides });
 }
 
+function checkNodes(nodes: readonly SceneNode[], path: string): void {
+  if (new Set(nodes.map((n) => n.id)).size !== nodes.length) throw new DocumentFormatError(`Duplicate object id: ${path}`);
+  for (const n of nodes)
+    if (n.type === "table" && (n.cells.length !== n.rows.length || n.cells.some((line) => line.length !== n.columns.length) || n.rows.length * n.columns.length > LIMITS.tableCells || !ownersOf(n.cells)))
+      throw new DocumentFormatError(`Invalid table: ${path}`);
+  if (nodes.some((n) => n.type === "chart" && !isValidChart(n))) throw new DocumentFormatError(`Invalid chart: ${path}`);
+}
+
 /** `media` lists the paths of the video and audio files that are present. */
 export function deserializeDocument(files: Files, media: ReadonlySet<string> = new Set()): { doc: PlanaDocument; assets: Map<string, Uint8Array> } {
   const raw = upgrade(files);
@@ -93,20 +101,21 @@ export function deserializeDocument(files: Files, media: ReadonlySet<string> = n
   const slides: Record<string, Slide> = {};
   const assets = new Map<string, Uint8Array>();
 
-  for (const id of meta.slideOrder) {
+  for (const id of [...meta.slideOrder, ...meta.masters]) {
     if (slides[id]) throw new DocumentFormatError(`Duplicate slide: ${id}`);
     const path = `slides/${id}.json`;
     const slide = parse(slideSchema, raw.slides.get(id), path);
     if (slide.id !== id) throw new DocumentFormatError(`Slide id mismatch: ${path}`);
-    if (new Set(slide.nodes.map((n) => n.id)).size !== slide.nodes.length) throw new DocumentFormatError(`Duplicate object id: ${path}`);
-    for (const n of slide.nodes)
-      if (n.type === "table" && (n.cells.length !== n.rows.length || n.cells.some((line) => line.length !== n.columns.length) || n.rows.length * n.columns.length > LIMITS.tableCells || !ownersOf(n.cells)))
-        throw new DocumentFormatError(`Invalid table: ${path}`);
-    if (slide.nodes.some((n) => n.type === "chart" && !isValidChart(n))) throw new DocumentFormatError(`Invalid chart: ${path}`);
+    checkNodes(slide.nodes, path);
+    if (slide.masterId !== null && !meta.masters.includes(slide.masterId)) throw new DocumentFormatError(`Unknown master: ${path}`);
     const nodeIds = new Set(slide.nodes.map((n) => n.id));
     if (slide.animations.some((a) => !nodeIds.has(a.nodeId)) || new Set(slide.animations.map((a) => a.id)).size !== slide.animations.length)
       throw new DocumentFormatError(`Invalid animations: ${path}`);
     slides[id] = slide;
+  }
+  for (const [key, component] of Object.entries(meta.components)) {
+    if (key !== component.id) throw new DocumentFormatError(`Component id mismatch: ${key}`);
+    checkNodes(component.nodes, "document.json");
   }
   for (const [key, info] of Object.entries(meta.assets)) {
     const bytes = files.get(assetPath(info));
@@ -117,14 +126,14 @@ export function deserializeDocument(files: Files, media: ReadonlySet<string> = n
   const doc: PlanaDocument = { ...meta, slides, flow };
   for (const id of usedAssetIds(doc)) if (!meta.assets[id]) throw new DocumentFormatError(`Unknown asset: ${id}`);
   // Every object needs a file of its own kind.
-  for (const slide of Object.values(slides))
-    for (const n of slide.nodes) {
+  for (const { nodes } of [...Object.values(slides), ...Object.values(meta.components)])
+    for (const n of nodes) {
       const picture = pictureOf(n);
       const file = isMediaNode(n) ? meta.assets[n.assetId] : undefined;
       if ((picture && !isImageAsset(meta.assets[picture] as AssetInfo)) || (isMediaNode(n) && !file?.mime.startsWith(`${n.type}/`)))
         throw new DocumentFormatError(`Wrong kind of asset: ${n.id}`);
     }
-  const known = (id: string) => Object.hasOwn(slides, id);
+  const known = (id: string) => Object.hasOwn(slides, id) && !meta.masters.includes(id);
   if ((flow.startSlideId !== null && !known(flow.startSlideId)) || flow.edges.some((e) => !known(e.from) || !known(e.to)))
     throw new DocumentFormatError("The flow refers to unknown slides");
   return { doc, assets };

@@ -7,11 +7,14 @@ import { z } from "zod";
 // The JIT mode of zod relies on `new Function`, which our CSP forbids.
 z.config({ jitless: true });
 
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 13;
 
 export const LIMITS = {
   slides: 2_000,
   nodesPerSlide: 5_000,
+  masters: 100,
+  components: 1_000,
+  stacks: 1_000,
   animationsPerSlide: 2_000,
   textLength: 100_000,
   notesLength: 50_000,
@@ -81,6 +84,8 @@ const nodeBase = {
   locked: z.boolean(),
   /** Groups that contain the object, the outermost first. */
   groups: z.array(id).max(8),
+  /** Set on the objects that a component consists of. */
+  part: z.object({ component: id, node: id }).nullable(),
   shadow: shadowSchema.nullable(),
   blur: blurSchema.nullable(),
   blend: z.enum(BLEND_MODES),
@@ -320,6 +325,30 @@ export const patternSchema = z.object({
   opacity: unit,
 });
 
+export const STACK_DIRECTIONS = ["row", "column"] as const;
+export const STACK_ALIGNS = ["start", "center", "end"] as const;
+
+/** A group whose members line up by themselves. */
+export const stackSchema = z.object({
+  group: id,
+  direction: z.enum(STACK_DIRECTIONS),
+  gap: z.number().min(0).max(5000),
+  align: z.enum(STACK_ALIGNS),
+  /** The lowest member lies behind the others and is as large as they need. */
+  backdrop: z.boolean(),
+  /** Around the content, up to the edge of the backdrop. */
+  padding: z.number().min(0).max(5000),
+});
+
+export const componentSchema = z.object({
+  id,
+  name,
+  /** The group that every use lies in. Null for a single object. */
+  group: id.nullable(),
+  nodes: z.array(sceneNode).min(1).max(LIMITS.nodesPerSlide),
+  stacks: z.array(stackSchema).max(LIMITS.stacks),
+});
+
 export const slideSchema = z.object({
   id,
   name,
@@ -329,6 +358,10 @@ export const slideSchema = z.object({
   notes: z.string().max(LIMITS.notesLength),
   /** Painted in order: the last node is on top. */
   nodes: z.array(sceneNode).max(LIMITS.nodesPerSlide),
+  stacks: z.array(stackSchema).max(LIMITS.stacks),
+  /** The slide whose objects lie below the own ones, and whether its background is used too. */
+  masterId: id.nullable(),
+  masterBackground: z.boolean(),
   /** In playback order. */
   animations: z.array(animationSchema).max(LIMITS.animationsPerSlide),
 });
@@ -393,6 +426,9 @@ export const documentMetaSchema = z.object({
   slideSize: z.object({ width: dimension, height: dimension }),
   /** Order in the slide list. Playback order is defined by the flow. */
   slideOrder: z.array(id).min(1).max(LIMITS.slides),
+  /** Slides that are only used by others. They are not in the list and not in the flow. */
+  masters: z.array(id).max(LIMITS.masters),
+  components: z.record(z.string(), componentSchema),
   assets: z.record(z.string(), asset),
 });
 
@@ -438,6 +474,8 @@ export type MediaMime = (typeof MEDIA_MIME_TYPES)[number];
 export type ImageAsset = z.infer<typeof imageAsset>;
 export type MediaAsset = z.infer<typeof mediaAsset>;
 export type AssetInfo = z.infer<typeof asset>;
+export type Stack = z.infer<typeof stackSchema>;
+export type Component = z.infer<typeof componentSchema>;
 export type DocumentMeta = z.infer<typeof documentMetaSchema>;
 export type CornerRadii = ShapeNode["cornerRadii"];
 
