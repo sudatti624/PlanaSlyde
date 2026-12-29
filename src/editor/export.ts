@@ -10,8 +10,9 @@ import { currentDocument, documentStore } from "./documentStore";
 import { editorStore } from "./editorStore";
 import { exportPresentation } from "./pptx";
 import { renderThumbnail } from "./thumbnails";
+import { planVideo, renderVideo, type VideoOptions } from "./video";
 
-export interface ExportOptions { format: "pdf" | "png" | "pptx"; slides: "all" | "current"; detail: "standard" | "high" }
+export interface ExportOptions { format: "pdf" | "png" | "pptx" | "video"; slides: "all" | "current"; detail: "standard" | "high"; video: VideoOptions }
 
 /** Pixels on the longer side. */
 export const EXPORT_PIXELS = { standard: 1920, high: 3840 } as const;
@@ -63,7 +64,7 @@ async function picture(slide: Slide, doc: PlanaDocument, detail: ExportOptions["
   return canvas;
 }
 
-export interface Exported { path: string; /** What another program will not get. */ losses: ReadonlyMap<WriteLoss, number> }
+export interface Exported { path: string; /** What another program will not get. */ losses: ReadonlyMap<WriteLoss | "file", number> }
 
 /** Resolves with the place of the result, or null when the user has cancelled. */
 export async function exportSlides(options: ExportOptions, onProgress: (done: number, total: number) => void, signal: AbortSignal): Promise<Exported | null> {
@@ -73,12 +74,18 @@ export async function exportSlides(options: ExportOptions, onProgress: (done: nu
   const ids = options.slides === "all" ? doc.slideOrder : [slideId ?? ""];
   const slides = ids.flatMap((id) => doc.slides[id] ?? []);
   const name = options.slides === "all" ? doc.title : `${doc.title} ${doc.slideOrder.indexOf(ids[0] ?? "") + 1}`;
-  const target = await platform.exports.pick(options.format !== "png" ? options.format : slides.length > 1 ? "pngs" : "png", name);
+  const target = await platform.exports.pick(options.format === "video" ? options.video.format : options.format !== "png" ? options.format : slides.length > 1 ? "pngs" : "png", name);
   if (target === null) return null;
   let complete = false;
   let losses: Exported["losses"] = new Map();
   try {
     onProgress(0, slides.length);
+    if (options.format === "video") {
+      const film = planVideo(doc, options.slides === "all" ? null : (slideId ?? ""), options.video.pause);
+      const missing = await renderVideo(film, options.video, platform.exports.writeAt, (part) => onProgress(Math.round(part * 100), 100), signal);
+      if (missing === null) return null;
+      if (missing > 0) losses = new Map([["file", missing]]);
+    }
     if (options.format === "pptx") {
       const out = await exportPresentation(doc, slides, (done) => onProgress(done, slides.length), signal);
       if (!out) return null;
@@ -87,7 +94,7 @@ export async function exportSlides(options: ExportOptions, onProgress: (done: nu
     }
     const pdf = options.format === "pdf" ? new PdfWriter(doc.title) : null;
     if (pdf) await platform.exports.write(pdf.begin());
-    if (options.format !== "pptx") for (const [i, slide] of slides.entries()) {
+    if (options.format === "pdf" || options.format === "png") for (const [i, slide] of slides.entries()) {
       if (signal.aborted) return null;
       const canvas = await picture(slide, doc, options.detail);
       if (pdf) {

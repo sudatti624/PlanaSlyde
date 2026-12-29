@@ -1,7 +1,7 @@
 //! Writes exported files. The web view only sends content: the place comes from
 //! a native dialog and never leaves this module as something to write to.
 
-use std::io::Write;
+use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
@@ -22,6 +22,9 @@ use crate::office;
 pub enum Kind {
     Pdf,
     Png,
+    Mp4,
+    Webm,
+    Gif,
     /// Arrives as a whole, see `write_presentation`.
     Pptx,
     /// One picture per slide, in a new folder.
@@ -80,6 +83,18 @@ impl Job {
         Ok(())
     }
 
+    /// Videos complete their beginning when the rest is known.
+    fn write_at(&mut self, data: &[u8], position: u64) -> Result<()> {
+        let Self::File { temp, .. } = self else { return Err(Error::BadRequest) };
+        let length = temp.as_file().metadata()?.len();
+        // Never leaves a gap.
+        if position > length {
+            return Err(Error::BadRequest);
+        }
+        temp.seek(SeekFrom::Start(position))?;
+        Ok(temp.write_all(data)?)
+    }
+
     fn write_presentation(&mut self, project: &Project, media: &Media) -> Result<()> {
         match self {
             Self::File { temp, .. } => office::write(temp.as_file_mut(), project, media),
@@ -133,6 +148,9 @@ pub fn pick_export(
     } else {
         let extension = match kind {
             Kind::Pdf => "pdf",
+            Kind::Mp4 => "mp4",
+            Kind::Webm => "webm",
+            Kind::Gif => "gif",
             Kind::Pptx => "pptx",
             Kind::Png | Kind::Pngs => "png",
         };
@@ -162,7 +180,11 @@ fn with_extension(path: PathBuf, extension: &str) -> PathBuf {
 
 #[tauri::command(async)]
 pub fn write_export(export: State<'_, Export>, request: Request<'_>) -> Result<()> {
-    export.write(body(&request)?)
+    let data = body(&request)?;
+    let Some(position) = request.headers().get("position") else { return export.write(data) };
+    let position = position.to_str().ok().and_then(|p| p.parse().ok()).ok_or(Error::BadRequest)?;
+    let mut job = export.0.lock().unwrap_or_else(PoisonError::into_inner);
+    job.as_mut().ok_or(Error::BadRequest)?.write_at(data, position)
 }
 
 /// Receives the parts of a PowerPoint file. Video and audio come from the store.
@@ -200,6 +222,13 @@ mod tests {
         job.write(b"file").unwrap();
         job.finish(true).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"new file");
+        let mut job = Job::file(path.clone()).unwrap();
+        job.write_at(b"abcd", 0).unwrap();
+        job.write_at(b"efgh", 4).unwrap();
+        job.write_at(b"XY", 1).unwrap();
+        assert!(job.write_at(b"x", 9).is_err());
+        job.finish(true).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"aXYdefgh");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 

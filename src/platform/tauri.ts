@@ -70,6 +70,7 @@ export const tauriPlatform: Platform = {
   exports: {
     pick: (kind, suggested) => call("pick_export", { kind, suggested }),
     write: (data) => call("write_export", data),
+    writeAt: (data, position) => call("write_export", data, { headers: { position: String(position) } }),
     writePresentation: (files, media) => call("write_presentation", encodeFrame({ files, media: new Set(media.keys()) })),
     finish: (keep) => call("finish_export", { keep }),
   },

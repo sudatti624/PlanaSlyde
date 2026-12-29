@@ -19,8 +19,8 @@ export class SlideTextures {
 
   constructor(private readonly renderer: Renderer, private readonly images: TextureStore, private readonly onChange: () => void, private readonly bare = false) {}
 
-  beginFrame(): void {
-    this.budget = PER_FRAME;
+  beginFrame(unlimited = false): void {
+    this.budget = unlimited ? Infinity : PER_FRAME;
     this.clock++;
     this.pending = false;
   }

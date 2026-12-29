@@ -55,7 +55,8 @@ test("stores, plays and recovers video and audio", async () => {
     expect(await invoke(page, "finish_media", { extension: "mp4" })).toContain("bad-request");
     const read = (path: string) => page.evaluate((p) => fetch(`http://media.localhost/${p}`).then(() => "read", () => "refused"), path);
     expect(await read("..%2Frecent.json")).toBe("refused");
-    expect(app.errors.filter((e) => !e.includes("media.localhost"))).toEqual([]);
+    // The page may ask, but the backend refuses. That leaves exactly one message.
+    expect(app.errors.filter((e) => !e.includes("media.localhost"))).toEqual(["Failed to load resource: net::ERR_FAILED"]);
   } finally {
     await app.close();
   }

@@ -20,9 +20,11 @@ PlanaSlyde は **GPL-3.0-only** です。配布するバイナリに対応する
 
 Inter と Noto Sans JP を OFL-1.1 で同梱しています。利用者のフォントを文書に埋め込む機能を作るときは、フォントの埋め込み許可情報(OS/2 テーブルの `fsType`)を確認します。
 
-## FFmpeg(未決定)
+## 動画の書き出し
 
-まだ使用していません。導入時の前提は次のとおりです。
+動画の圧縮には、WebView2 と Windows が持つ機能(WebCodecs)を使います。圧縮のプログラムは同梱していません。ファイルの形に組み立てる部分には [Mediabunny](https://mediabunny.dev/)(MPL-2.0)を改変せずに使っています。
+
+FFmpeg は使用していません。導入する場合の前提は次のとおりです。
 
 - FFmpeg は LGPL-2.1 以降が基本です。`--enable-gpl` を付けたビルドには GPL が適用されます。PlanaSlyde は GPL-3.0 なので、どちらとも組み合わせられます。
 - `--enable-nonfree` を付けたビルドは再配布できないため、使いません。

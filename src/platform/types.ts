@@ -102,9 +102,11 @@ export interface MediaFiles {
 /** Files that are written but never read again. One at a time. */
 export interface Exports {
   /** Asks for the place. pngs creates a new folder. Null when the user cancels. */
-  pick(kind: "pdf" | "png" | "pngs" | "pptx", suggested: string): Promise<string | null>;
+  pick(kind: "pdf" | "png" | "pngs" | "pptx" | "mp4" | "webm" | "gif", suggested: string): Promise<string | null>;
   /** Continues the file. With pngs, every call adds a complete one. */
   write(data: Uint8Array): Promise<void>;
+  /** Puts data at a place in the file, or replaces what is there. Not beyond its end. */
+  writeAt(data: Uint8Array, position: number): Promise<void>;
   /** All parts of a PowerPoint file at once. Video and audio by their path, with the names of the stored files. */
   writePresentation(files: Files, media: ReadonlyMap<string, string>): Promise<void>;
   /** Without keep, everything written so far is removed. */

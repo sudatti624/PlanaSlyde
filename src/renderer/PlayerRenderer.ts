@@ -1,11 +1,10 @@
 import "pixi.js/unsafe-eval";
-import { autoDetectRenderer, Container, Graphics, Sprite, Ticker, type Renderer } from "pixi.js";
+import { autoDetectRenderer, Container, Graphics, Sprite, Ticker, type Renderer, type Texture } from "pixi.js";
 import type { Poses } from "@/engine/animation";
 import { slideRect } from "@/engine/flowGeometry";
 import { rectsIntersect, toRadians, type Point, type Rect } from "@/engine/geometry";
 import type { ImageMime, PlanaDocument, Slide } from "@/engine/model";
 import { cameraBounds, type Layer, type TransitionFrame } from "@/engine/transition";
-import type { MediaStage } from "./MediaStage";
 import { SlideTextures } from "./SlideTextures";
 import { SlideView } from "./SlideView";
 import { TextureStore } from "./TextureStore";
@@ -35,7 +34,9 @@ export class PlayerRenderer {
   private destroyed = false;
   private force = false;
   /** Whatever plays on the slides. */
-  media: MediaStage | null = null;
+  media: { texture(nodeId: string): Texture | null } | null = null;
+  /** For files: nothing may be missing in a frame, however long it takes. */
+  offline = false;
   /** Number of frames drawn. Used by the tests. */
   frames = 0;
 
@@ -63,8 +64,8 @@ export class PlayerRenderer {
     return new PlayerRenderer(renderer, transparent);
   }
 
-  resize(width: number, height: number): void {
-    this.renderer.resize(Math.max(1, width), Math.max(1, height), window.devicePixelRatio);
+  resize(width: number, height: number, resolution = window.devicePixelRatio): void {
+    this.renderer.resize(Math.max(1, width), Math.max(1, height), resolution);
     this.invalidate();
   }
 
@@ -97,7 +98,7 @@ export class PlayerRenderer {
     const { width: sw, height: sh } = this.renderer.screen;
     const fit = Math.min(sw / w, sh / h);
     Ticker.system.update(performance.now());
-    this.textures.beginFrame();
+    this.textures.beginFrame(this.offline);
     // Setting a color would also make it opaque.
     if (!this.transparent) this.renderer.background.color = doc.flow.background;
 

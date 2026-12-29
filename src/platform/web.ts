@@ -3,7 +3,7 @@ import { PlatformError, type Platform } from "./types";
 
 const unavailable = () => Promise.reject(new PlatformError("unknown", "File access requires the desktop app"));
 
-let download: { kind: "pdf" | "png" | "pngs" | "pptx"; name: string; parts: Uint8Array<ArrayBuffer>[] } | null = null;
+let download: { kind: Parameters<Platform["exports"]["pick"]>[0]; name: string; parts: Uint8Array<ArrayBuffer>[] } | null = null;
 const mediaUrls = new Map<string, string>();
 let presenter: Window | null = null;
 
@@ -27,6 +27,17 @@ export const webPlatform: Platform = {
     },
     write: (data) => {
       download?.parts.push(new Uint8Array(data));
+      return Promise.resolve();
+    },
+    writeAt: (data, position) => {
+      let start = 0;
+      for (const part of download?.parts ?? []) {
+        const from = Math.max(position, start);
+        const to = Math.min(position + data.length, start + part.length);
+        if (from < to) part.set(data.subarray(from - position, to - position), from - start);
+        start += part.length;
+      }
+      if (position + data.length > start) download?.parts.push(new Uint8Array(data.subarray(start - position)));
       return Promise.resolve();
     },
     writePresentation: async (files, media) => {
