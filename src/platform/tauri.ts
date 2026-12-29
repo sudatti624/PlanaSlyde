@@ -1,4 +1,4 @@
-import { invoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { decodeFrame, encodeFrame } from "./frame";
@@ -13,6 +13,10 @@ async function call<T>(command: string, args?: InvokeArgs, options?: InvokeOptio
     throw new PlatformError("unknown", String(e));
   }
 }
+
+/** Large files travel in parts, so that they are never in memory as a whole. WebView2 hands over about
+ * 22 MB in a second and the window waits meanwhile, so the parts are small. */
+const PART = 1 << 20;
 
 const quietly = (p: Promise<unknown>) => void p.catch((e: unknown) => console.warn(e));
 
@@ -37,6 +41,29 @@ export const tauriPlatform: Platform = {
     write: (data) => call("write_export", data),
     finish: (keep) => call("finish_export", { keep }),
   },
+  media: {
+    pick: async (label, extensions) =>
+      (await call<{ name: string; size: number; head: number[] }[]>("pick_media", { label, extensions })).map(({ name, size, head }, index) => ({
+        name, size,
+        head: () => Promise.resolve(Uint8Array.from(head)),
+        bytes: async () => new Uint8Array(await call<ArrayBuffer>("read_picked", { index })),
+        store: (extension) => call<string>("take_picked", { index, extension }),
+      })),
+    async store(file, extension, onProgress) {
+      await call("begin_media");
+      try {
+        for (let at = 0; at < file.size; at += PART) {
+          await call("write_media", new Uint8Array(await file.slice(at, at + PART).arrayBuffer()));
+          onProgress(Math.min(1, (at + PART) / file.size));
+        }
+      } catch (e) {
+        await call("cancel_media").catch(console.warn);
+        throw e;
+      }
+      return call<string>("finish_media", { extension });
+    },
+    url: (name) => convertFileSrc(name, "media"),
+  },
   presenter: {
     open: (id, title) => call("open_presenter", { id, title }),
     swap: () => call("swap_displays"),
@@ -48,11 +75,11 @@ export const tauriPlatform: Platform = {
   pickSavePath: (suggested) => call("pick_save_path", { suggested }),
   readProject: async (path) => decodeFrame(await call<ArrayBuffer>("read_project", { path })),
   parseProject: async (bytes) => decodeFrame(await call<ArrayBuffer>("parse_project", bytes)),
-  writeProject: (path, files) => call("write_project", encodeFrame(files, path)),
+  writeProject: (path, project) => call("write_project", encodeFrame(project, path)),
   listRecent: () => call<RecentProject[]>("list_recent"),
   removeRecent: (path) => call("remove_recent", { path }),
   recentThumbnail: async (path) => new Uint8Array(await call<ArrayBuffer>("recent_thumbnail", { path })),
-  storeRecovery: (path, files) => call("store_recovery", encodeFrame(files, path ?? undefined)),
+  storeRecovery: (path, project) => call("store_recovery", encodeFrame(project, path ?? undefined)),
   clearRecovery: () => call("clear_recovery"),
   findRecovery: () => call<RecoverySnapshot | null>("find_recovery"),
   readRecovery: async (id) => decodeFrame(await call<ArrayBuffer>("read_recovery", { id })),

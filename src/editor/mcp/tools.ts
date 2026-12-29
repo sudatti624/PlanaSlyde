@@ -9,7 +9,7 @@ import { checkSlide } from "@/engine/checks";
 import { DEFAULT_TEXT_STYLE, createImage, createShape, createSlide, createText, solid } from "@/engine/factory";
 import * as flow from "@/engine/flow";
 import { groupNodes, ungroupNodes } from "@/engine/groups";
-import { CHART_KINDS, chartSeriesSchema, chartStyleSchema, LEGEND_PLACES, animationSchema, cellStyleSchema, IMAGE_MIME_TYPES, DEFAULT_PATTERN, LIMITS, paintSchema, patternSchema, tableHeaderSchema, VALIGNS, SHAPE_KINDS, shadowSchema, strokeSchema, textStyleSchema, transitionSchema, type PlanaDocument, type SceneNode, type Slide, type ChartNode, type TableNode } from "@/engine/model";
+import { CHART_KINDS, chartSeriesSchema, chartStyleSchema, LEGEND_PLACES, animationSchema, cellStyleSchema, playbackSchema, IMAGE_MIME_TYPES, DEFAULT_PATTERN, LIMITS, paintSchema, patternSchema, tableHeaderSchema, VALIGNS, SHAPE_KINDS, shadowSchema, strokeSchema, textStyleSchema, transitionSchema, type PlanaDocument, type SceneNode, type Slide, type ChartNode, type TableNode } from "@/engine/model";
 import { createChart, isValidChart, styleChart } from "@/engine/chart";
 import * as table from "@/engine/table";
 import type { McpPermission } from "@/platform";
@@ -142,7 +142,10 @@ const objectPatch = z.strictObject({
     style: cellStyleSchema.optional(), fill: color.nullable().optional(), valign: z.enum(VALIGNS).nullable().optional(),
   })).max(LIMITS.tableCells).optional().describe("Tables only. Rows and columns count from 0"),
   fill: paint.nullable().optional(), stroke: strokeSchema.nullable().optional(), cornerRadius: radius.optional(),
-  fit: z.enum(["cover", "contain", "fill"]).optional().describe("Images only"),
+  fit: z.enum(["cover", "contain", "fill"]).optional().describe("Images and videos only"),
+  playback: playbackSchema.partial().optional().describe("Video and audio only. start auto: as soon as the object is seen. from and to: the part to play, in milliseconds; to null: until the end"),
+  across: z.boolean().optional().describe("Audio only. Goes on playing on the following slides"),
+  hidden: z.boolean().optional().describe("Audio only. The audience does not see the button"),
 });
 type ObjectPatch = z.infer<typeof objectPatch>;
 
@@ -214,7 +217,7 @@ function build(input: ObjectInput): SceneNode {
 }
 
 function patchNode(node: SceneNode, patch: ObjectPatch): SceneNode {
-  const { id: _id, text, style, fill, stroke, cornerRadius, fit, height, cells, columnWidths, header, stripe, tableFill, border, padding, valign, categories, series, kind, colors, stacked, legend, labels, axis, min, max, ...common } = patch;
+  const { id: _id, text, style, fill, stroke, cornerRadius, fit, playback, across, hidden, height, cells, columnWidths, header, stripe, tableFill, border, padding, valign, categories, series, kind, colors, stacked, legend, labels, axis, min, max, ...common } = patch;
   const charted = { categories, series, kind, colors, stacked, legend, labels, axis, min, max };
   const options = { columnWidths, header, stripe, tableFill, border, padding, valign };
   const wrong = (field: string) => new ToolError(`"${field}" does not apply to the ${node.type} object ${node.id}.`);
@@ -225,7 +228,10 @@ function patchNode(node: SceneNode, patch: ObjectPatch): SceneNode {
   const stray = node.type === "table" ? undefined : cells ? "cells" : TABLE_FIELDS.find((key) => options[key] !== undefined);
   if (stray) throw wrong(stray);
   if (node.type !== "shape" && (fill !== undefined || stroke !== undefined)) throw wrong(fill !== undefined ? "fill" : "stroke");
-  if (node.type !== "image" && fit) throw wrong("fit");
+  if (node.type !== "image" && node.type !== "video" && fit) throw wrong("fit");
+  if (node.type !== "video" && node.type !== "audio" && playback) throw wrong("playback");
+  if (node.type !== "audio" && (across !== undefined || hidden !== undefined)) throw wrong(across !== undefined ? "across" : "hidden");
+  if (node.type === "audio" && cornerRadius !== undefined) throw wrong("cornerRadius");
   if (node.type === "text" && (height !== undefined || cornerRadius !== undefined)) throw wrong(height !== undefined ? "height" : "cornerRadius");
   if (node.type === "chart") {
     if (cornerRadius !== undefined) throw wrong("cornerRadius");
@@ -242,6 +248,13 @@ function patchNode(node: SceneNode, patch: ObjectPatch): SceneNode {
       })), styled);
     // The new widths first: a changed frame scales whatever the columns are.
     return fitText({ ...fitText(filled), ...defined(common), ...(height !== undefined && { height }) });
+  }
+  if (node.type === "video" || node.type === "audio") {
+    const played = { ...node.playback, ...defined(playback ?? {}) };
+    if (played.to !== null && played.to <= played.from) throw new ToolError("to has to be later than from.");
+    const box = { ...defined(common), height: height ?? node.height, playback: played };
+    if (node.type === "audio") return { ...node, ...box, across: across ?? node.across, hidden: hidden ?? node.hidden };
+    return { ...node, ...box, fit: fit ?? node.fit, ...(cornerRadius !== undefined && { cornerRadii: corners(cornerRadius) }) };
   }
   const next = { ...node, ...defined(common) };
   if (next.type === "text") return fitText({ ...next, text: text ?? next.text, style: { ...next.style, ...defined(style ?? {}) } });
@@ -502,7 +515,7 @@ export const TOOLS: readonly Tool[] = [
   }),
   define({
     name: "add_image", title: "Add image", permission: "assets",
-    description: "Adds a PNG, JPEG or WebP picture given as base64. Without height, the proportions are kept.",
+    description: "Adds a PNG, JPEG, WebP or GIF picture given as base64. Pictures with several frames move during the presentation. Video and audio can only be added by the user. Without height, the proportions are kept.",
     input: z.strictObject({ slideId: id, data: z.string().min(1).describe("Base64, without a data: prefix"), name: z.string().max(200).default("image"), x: coordinate, y: coordinate, width: length, height: length.optional(), cornerRadius: radius.optional() }),
     output: changed,
     run: async ({ slideId, data, name, x, y, width, height, cornerRadius }, context) => {
@@ -527,7 +540,7 @@ export const TOOLS: readonly Tool[] = [
   }),
   define({
     name: "update_objects", title: "Update objects", permission: "objects",
-    description: "Changes objects of one slide. Only the given properties change; style is merged. For tables, cells changes single cells, and style without cells applies to all of them; use edit_table for rows, columns and merging. For charts, categories and series replace the old ones.",
+    description: "Changes objects of one slide. Only the given properties change; style is merged. For tables, cells changes single cells, and style without cells applies to all of them; use edit_table for rows, columns and merging. For charts, categories and series replace the old ones. playback says how a video or audio object is played.",
     input: z.strictObject({ slideId: id, objects: z.array(objectPatch).min(1).max(500), ifRevision }),
     output: changed,
     run: async ({ slideId, objects, ifRevision }, context) => {

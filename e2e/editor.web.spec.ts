@@ -195,7 +195,7 @@ test("imports images by content and rejects others", async ({ page }) => {
   await input.setInputFiles({ name: "画像.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
   await expect(layers(page)).toHaveText(["画像.png"]);
   await input.setInputFiles({ name: "fake.png", mimeType: "image/png", buffer: Buffer.from("<svg/>") });
-  await expect(page.getByRole("alert")).toContainText("PNG、JPEG、WebP");
+  await expect(page.getByRole("alert")).toContainText("PNG・JPEG・WebP");
   await expect(layers(page)).toHaveCount(1);
 });
 

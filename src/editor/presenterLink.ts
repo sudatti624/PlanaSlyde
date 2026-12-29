@@ -72,7 +72,7 @@ export class PresenterLink {
       state: {
         slideId: slide.id, name: slide.name, index: doc.slideOrder.indexOf(slide.id), total: doc.slideOrder.length,
         aspect: doc.slideSize.width / doc.slideSize.height, notes: slide.notes, next: next ? { id: next.id, name: next.name } : null,
-        step: state.step, steps: state.steps, ended: state.ended, canGoBack: state.canGoBack,
+        step: state.step, steps: state.steps, ended: state.ended, canGoBack: state.canGoBack, media: state.media,
         choices: state.choices.map((e) => doc.slides[e.to]?.name ?? ""), startedAt: this.startedAt, displays: this.displays,
       },
     });

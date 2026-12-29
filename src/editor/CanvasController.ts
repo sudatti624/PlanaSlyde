@@ -11,6 +11,7 @@ import { HANDLES, handleAtPoint, handleDirection, selectionFrame, type Handle } 
 import { fitRect, toWorld, zoomAt, type Insets, type Viewport } from "@/engine/viewport";
 import { EMPTY_OVERLAY, rotateHandlePosition, type OverlayState } from "@/renderer/Overlay";
 import type { SceneRenderer } from "@/renderer/SceneRenderer";
+import { isImageAsset } from "@/engine/media";
 import { cssFontFamily, loadFonts } from "@/renderer/text";
 import { finishTextEditing, startCellEditing, startTextEditing } from "./actions";
 import { assetBytes, onAssetRegistered } from "./assets";
@@ -83,7 +84,7 @@ export class CanvasController {
     ];
     for (const info of Object.values(currentDocument(documentStore.getState())?.assets ?? {})) {
       const bytes = assetBytes(info.id);
-      if (bytes) void renderer.loadTexture(info.id, bytes, info.mime);
+      if (bytes && isImageAsset(info)) void renderer.loadTexture(info.id, bytes, info.mime);
     }
     this.sync();
   }

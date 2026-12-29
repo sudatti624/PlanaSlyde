@@ -5,7 +5,7 @@ import { channelName, toPresenterSchema, type PresenterCommand, type PresenterSt
 import { useSettings, useT } from "../hooks";
 import { Button, IconButton } from "../primitives/Button";
 import { cn } from "../primitives/cn";
-import { BACK_KEYS, NEXT_KEYS } from "./keys";
+import { BACK_KEYS, MEDIA_KEY, NEXT_KEYS } from "./keys";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 function duration(ms: number): string {
@@ -89,6 +89,7 @@ export function PresenterView({ id }: { id: string }) {
       else if (NEXT_KEYS.has(e.key)) post({ type: "next" });
       else if (BACK_KEYS.has(e.key)) post({ type: "back" });
       else if (e.key === "Home") post({ type: "restart" });
+      else if (e.key.toLowerCase() === MEDIA_KEY) post({ type: "media" });
       else if (/^[1-9]$/.test(e.key)) post({ type: "choose", index: Number(e.key) - 1 });
       else return;
       e.preventDefault();
@@ -147,6 +148,7 @@ export function PresenterView({ id }: { id: string }) {
           {state.choices.length > 1 && !state.ended && state.choices.map((name, i) => (
             <Button key={i} variant="soft" onClick={() => send({ type: "choose", index: i })}><kbd className="font-sans opacity-60">{i + 1}</kbd>{name}</Button>
           ))}
+          {state.media !== "none" && <Button variant="soft" className="h-12" title="K" onClick={() => send({ type: "media" })}>{state.media === "playing" ? <Pause aria-hidden /> : <Play aria-hidden />}{t(state.media === "playing" ? "mediaPause" : "mediaPlay")}</Button>}
           <Button variant="soft" className="h-12 w-28" aria-label={t("previousSlide")} disabled={!state.canGoBack} onClick={() => send({ type: "back" })}><ArrowLeft aria-hidden /></Button>
           <span className="min-w-20 text-center text-lg tabular-nums">{state.index + 1} / {state.total}</span>
           <Button variant="primary" className="h-12 w-28" aria-label={t("nextSlide")} onClick={() => send({ type: "next" })}><ArrowRight aria-hidden /></Button>

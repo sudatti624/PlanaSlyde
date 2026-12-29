@@ -3,10 +3,11 @@ import { chartGrid } from "@/engine/chart";
 import { cloneNodes } from "@/engine/commands";
 import { createText, fitTextBox } from "@/engine/factory";
 import { boundsOf, unionBounds, type Point } from "@/engine/geometry";
+import { assetsOf } from "@/engine/media";
 import { parseTabText, toTabText } from "@/engine/table";
 import { documentMetaSchema, slideSchema, type AssetInfo, type SceneNode } from "@/engine/model";
-import { addNodes, deleteSelection, insertImages } from "./actions";
-import { assetBytes } from "./assets";
+import { addNodes, deleteSelection, insertFiles } from "./actions";
+import { hasAsset, isAvailable } from "./assets";
 import { currentDocument, documentStore } from "./documentStore";
 import { cellsIn, editorStore, notify, selectedNodes, selectedTable } from "./editorStore";
 import { clearCells, insertTable, pasteCells } from "./tableActions";
@@ -21,8 +22,10 @@ function serializeSelection(): { json: string; text: string } | null {
   if (nodes.length === 0 || !doc) return null;
   const assets: Record<string, AssetInfo> = {};
   for (const n of nodes) {
-    const info = n.type === "image" ? doc.assets[n.assetId] : undefined;
-    if (info) assets[info.id] = info;
+    for (const id of assetsOf(n)) {
+      const info = doc.assets[id];
+      if (info) assets[id] = info;
+    }
   }
   const text = nodes.flatMap((n) => (n.type === "text" ? [n.text] : n.type === "table" ? [toTabText(n)] : n.type === "chart" ? [chartGrid(n).map((line) => line.join("\t")).join("\n")] : [])).join("\n");
   return { json: JSON.stringify({ nodes, assets }), text };
@@ -81,12 +84,12 @@ function pasteNodes(json: string, at?: Point): void {
   const content = contentSchema.safeParse(raw);
   if (!content.success) return;
   const { nodes, assets } = content.data;
-  const available = nodes.filter((n) => n.type !== "image" || (assets[n.assetId]?.id === n.assetId && assetBytes(n.assetId)));
+  const available = nodes.filter((n) => assetsOf(n).every((id) => isAvailable(assets[id], id)));
   const bounds = at && unionBounds(available.map(boundsOf));
   const placed = bounds
     ? cloneNodes(available).map((n) => ({ ...n, x: n.x + at.x - bounds.x - bounds.width / 2, y: n.y + at.y - bounds.y - bounds.height / 2 }))
     : cloneNodes(available, 32);
-  addNodes(placed, "paste", Object.values(assets).filter((a) => assetBytes(a.id)));
+  addNodes(placed, "paste", Object.values(assets).filter((a) => hasAsset(a.id)));
 }
 
 export function handlePaste(e: ClipboardEvent): void {
@@ -101,8 +104,8 @@ export function handlePaste(e: ClipboardEvent): void {
   if (table) return pasteCells(table) ? undefined : insertTable(table, undefined, "paste");
   const plain = data.getData("text/plain");
   if (plain && data.files.length === 0 && pasteCells([[plain]])) return;
-  const images = [...data.files].filter((f) => f.type.startsWith("image/"));
-  if (images.length > 0) return void insertImages(images);
+  const files = [...data.files].filter((f) => /^(image|video|audio)\//.test(f.type));
+  if (files.length > 0) return void insertFiles(files);
   pasteText(plain);
 }
 
@@ -142,7 +145,7 @@ export async function pasteAt(at: Point): Promise<void> {
   const table = own ? null : parseTabText(text, /<table[\s>]/i.test(html));
   if (table) {
     if (!pasteCells(table)) insertTable(table, at, "paste");
-  } else if (images.length > 0) await insertImages(images, at);
+  } else if (images.length > 0) await insertFiles(images, at);
   else if (copied && own) pasteNodes(copied.json, at);
   else if (!text || !pasteCells([[text]])) pasteText(text, at);
 }

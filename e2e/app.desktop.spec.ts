@@ -5,13 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, expect, test, type Page } from "@playwright/test";
 import { EXE, invoke, launch } from "./desktop-app";
+import { memory } from "./memory";
 import { createPlanaFile } from "./plana-file";
-
-/** Private memory of the app and its WebView2 processes in MB. */
-function memory(pid: number | undefined): number {
-  const script = `$all = Get-CimInstance Win32_Process; $ids = @(${pid}); do { $n = $ids.Count; $ids += @($all | Where-Object { $_.ParentProcessId -in $ids -and $_.ProcessId -notin $ids } | ForEach-Object ProcessId) } while ($ids.Count -gt $n); ($all | Where-Object ProcessId -in $ids | Measure-Object PrivatePageCount -Sum).Sum`;
-  return Math.round(Number(execFileSync("powershell", ["-NoProfile", "-Command", script], { encoding: "utf8" })) / 2 ** 20);
-}
 
 let folder: string;
 test.beforeAll(() => {

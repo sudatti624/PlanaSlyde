@@ -6,13 +6,15 @@ import { changeSelectedCells, changeTable } from "@/editor/tableActions";
 import { cellOf } from "@/engine/table";
 import { changeChart, openChartData } from "@/editor/chartActions";
 import { isRound, parseNumber } from "@/engine/chart";
-import { CHART_KINDS, LEGEND_PLACES, PATTERN_TYPES, VALIGNS, type ChartNode, type TableNode, type CornerRadii, type ImageNode, type ListType, type Paint, type SceneNode, type ShapeNode, type Slide, type SlidePattern, type TextStyle } from "@/engine/model";
+import { isMediaNode } from "@/engine/media";
+import { CHART_KINDS, LEGEND_PLACES, PATTERN_TYPES, VALIGNS, type ChartNode, type TableNode, type CornerRadii, type ImageNode, type ListType, type Paint, type SceneNode, type ShapeNode, type Slide, type SlidePattern, type TextStyle, type VideoNode } from "@/engine/model";
 import type { MessageKey } from "@/i18n/messages";
 import { CHART_ICONS, setChartKind } from "../editor/ChartTools";
 import { useCells } from "../editor/TableTools";
 import { useEditor, useSelectedNodes, useSlide, useT } from "../hooks";
 import { Button } from "../primitives/Button";
 import { ColorRow, NumberInput, Row, Segmented, SliderRow } from "../primitives/Fields";
+import { MediaSections } from "./MediaSections";
 import { Corners, setCorners } from "./Corners";
 import { ShadowEditor, TextBackgroundEditor, TextOutlineEditor } from "./Effects";
 import { PaintEditor } from "./PaintEditor";
@@ -30,7 +32,7 @@ const TOGGLES = [["bold", Bold, "toggleBold"], ["italic", Italic, "toggleItalic"
 const isType = <T extends SceneNode["type"]>(type: T) => (n: SceneNode): n is Extract<SceneNode, { type: T }> => n.type === type;
 
 const setShape = (change: (n: ShapeNode) => ShapeNode, key?: string) => updateSelection("hStyle", (n) => (n.type === "shape" ? change(n) : n), key);
-const setImage = (change: (n: ImageNode) => ImageNode) => updateSelection("hStyle", (n) => (n.type === "image" ? change(n) : n));
+const setFit = (fit: ImageNode["fit"]) => updateSelection("hStyle", (n) => (n.type === "image" || n.type === "video" ? { ...n, fit } : n));
 
 const VALIGN_LABELS = { top: "alignTop", middle: "alignMiddle", bottom: "alignBottom" } as const;
 const VALIGN_ICONS = { top: AlignVerticalJustifyStart, middle: AlignVerticalJustifyCenter, bottom: AlignVerticalJustifyEnd } as const;
@@ -184,7 +186,7 @@ function TextSection({ style, presets, flowing }: { style: TextStyle; presets: b
   );
 }
 
-function CornerSection({ node }: { node: ShapeNode | ImageNode }) {
+function CornerSection({ node }: { node: ShapeNode | ImageNode | VideoNode }) {
   const t = useT();
   return (
     <Section title={t("cornerRadius")}>
@@ -285,12 +287,13 @@ export function DesignPanel() {
   const styled = text ?? table ?? chart;
   const style = styled ? textStyleOf(styled, { cells, selection }) : null;
   const shape = nodes.find(isType("shape"));
-  const image = nodes.find(isType("image"));
+  const image: ImageNode | VideoNode | undefined = nodes.find(isType("image")) ?? nodes.find(isType("video"));
   return (
     <>
       {nodes.length > 1 && <p className="px-4 pb-2 text-ink-soft">{t("selectedCount", { n: nodes.length })}</p>}
       {table && nodes.length === 1 && <TableSections node={table} />}
       {chart && nodes.length === 1 && <ChartSections node={chart} />}
+      {nodes.length === 1 && isMediaNode(first) && <MediaSections node={first} />}
       {style && <TextSection style={style} presets={text !== undefined} flowing={text !== undefined || table !== undefined} />}
       {text && <Section title={t("textBackground")}><TextBackgroundEditor node={text} /></Section>}
       {shape && <ShapeSections node={shape} />}
@@ -300,7 +303,7 @@ export function DesignPanel() {
             <Segmented<ImageNode["fit"]>
               label={t("imageFit")}
               value={image.fit}
-              onChange={(fit) => setImage((n) => ({ ...n, fit }))}
+              onChange={setFit}
               options={[{ value: "cover", label: t("fitCover"), title: t("fitCover") }, { value: "contain", label: t("fitContain"), title: t("fitContain") }, { value: "fill", label: t("fitFill"), title: t("fitFill") }]}
             />
           </Section>

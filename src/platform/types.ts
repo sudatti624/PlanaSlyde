@@ -53,6 +53,30 @@ export interface McpBridge {
   test(): Promise<boolean>;
 }
 
+/** A project as it is stored. Video and audio are only named, their content stays outside of the web view. */
+export interface StoredProject { files: Files; media: ReadonlySet<string> }
+
+/** A file on its way into the project, from wherever it comes. */
+export interface SourceFile {
+  name: string;
+  size: number;
+  /** The first bytes, which tell the format. */
+  head(): Promise<Uint8Array>;
+  bytes(): Promise<Uint8Array<ArrayBuffer>>;
+  /** Keeps a copy of video or audio until the app ends. Returns the SHA-256 of its content. */
+  store(extension: string, onProgress: (part: number) => void): Promise<string>;
+}
+
+/** Video and audio files. They are played from where the platform keeps them. */
+export interface MediaFiles {
+  /** Asks for files. Null where the page has to do that itself. */
+  readonly pick: ((label: string, extensions: readonly string[]) => Promise<SourceFile[]>) | null;
+  /** For files that were dropped or pasted. Large ones take longer this way. One at a time. */
+  store(file: Blob, extension: string, onProgress: (part: number) => void): Promise<string>;
+  /** Address for a player. The name is the hash and the extension. */
+  url(name: string): string;
+}
+
 /** Files that are written but never read again. One at a time. */
 export interface Exports {
   /** Asks for the place. pngs creates a new folder. Null when the user cancels. */
@@ -78,23 +102,24 @@ export interface Platform {
   /** Null where no server can run. */
   readonly mcp: McpBridge | null;
   readonly exports: Exports;
+  readonly media: MediaFiles;
   readonly presenter: PresenterWindow;
   /** Names of the installed font families. */
   listFonts(): Promise<string[]>;
   launchFile(): Promise<string | null>;
   pickProject(): Promise<string | null>;
   pickSavePath(suggested: string): Promise<string | null>;
-  readProject(path: string): Promise<Files>;
-  parseProject(bytes: Uint8Array): Promise<Files>;
-  writeProject(path: string, files: Files): Promise<void>;
+  readProject(path: string): Promise<StoredProject>;
+  parseProject(bytes: Uint8Array): Promise<StoredProject>;
+  writeProject(path: string, project: StoredProject): Promise<void>;
   listRecent(): Promise<RecentProject[]>;
   removeRecent(path: string): Promise<void>;
   recentThumbnail(path: string): Promise<Uint8Array>;
-  storeRecovery(path: string | null, files: Files): Promise<void>;
+  storeRecovery(path: string | null, project: StoredProject): Promise<void>;
   clearRecovery(): Promise<void>;
   /** Unsaved work of an app that did not end normally. */
   findRecovery(): Promise<RecoverySnapshot | null>;
-  readRecovery(id: string): Promise<Files>;
+  readRecovery(id: string): Promise<StoredProject>;
   discardRecovery(id: string): Promise<void>;
   setTitle(title: string): void;
   setFullscreen(on: boolean): Promise<void>;

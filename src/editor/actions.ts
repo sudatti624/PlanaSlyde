@@ -1,15 +1,19 @@
 /** User actions. Everything the UI, the shortcuts and the canvas trigger goes through here. */
 import { styleChart } from "@/engine/chart";
 import * as commands from "@/engine/commands";
-import { createImage, createSlide } from "@/engine/factory";
+import { createAudio, createImage, createSlide, createVideo } from "@/engine/factory";
+import type { Rect } from "@/engine/geometry";
 import { layoutNodes, type SlideLayout } from "@/engine/layouts";
 import { groupNodes, pickUnit, ungroupNodes } from "@/engine/groups";
-import { LIMITS, type AssetInfo, type PlanaDocument, type SceneNode, type Slide, type SlidePattern, type TextStyle } from "@/engine/model";
+import { isMediaNode } from "@/engine/media";
+import { IMAGE_MIME_TYPES, LIMITS, MEDIA_MIME_TYPES, type AssetInfo, type PlanaDocument, type Playback, type SceneNode, type Slide, type SlidePattern, type TextStyle } from "@/engine/model";
+import { EXTENSIONS } from "@/engine/serialize";
 import { cellOf, cellRange, changeCells, fitTable, styleCells, textsOf, type CellAddress } from "@/engine/table";
 import { resizeAnchored } from "@/engine/transform";
 import type { MessageKey } from "@/i18n/messages";
+import { platform, PlatformError, type SourceFile } from "@/platform";
 import { fontsReady, layoutText, loadFonts } from "@/renderer/text";
-import { importImage, UnsupportedImageError } from "./assets";
+import { captureFrame, importFile, sourceOf, UnsupportedImageError, UnsupportedMediaError, type Imported } from "./assets";
 import { amendDocument, applyChange, commitPreview, currentDocument, discardPreview, documentStore, previewChange } from "./documentStore";
 import { cellsIn, currentSlide, editorStore, notify, select, selectedNodes, showSlide, textStyleOf } from "./editorStore";
 import { t } from "./settings";
@@ -217,26 +221,78 @@ export function finishTextEditing(): void {
   if (node) void refitWhenFontsReady([node]);
 }
 
-// Images
+// Pictures, video and audio
 
-export async function insertImages(files: Iterable<File>, at?: { x: number; y: number }): Promise<void> {
+const importError = (e: unknown): MessageKey => {
+  if (e instanceof UnsupportedImageError) return "errFileType";
+  if (e instanceof UnsupportedMediaError) return "errMediaCodec";
+  if (e instanceof PlatformError) return e.code === "limit-exceeded" ? "errMediaSize" : `err.${e.code}`;
+  return "err.invalid-file";
+};
+
+function nodeFor({ info, poster }: Imported, rect: Rect): SceneNode {
+  if (poster === undefined) return createImage(info, rect);
+  return info.width > 0 ? createVideo(info, poster, rect) : createAudio(info, rect);
+}
+
+/** Asks for files where the platform can do that faster than a page. Returns false where it cannot. */
+export function pickFiles(): boolean {
+  const { pick } = platform.media;
+  if (!pick) return false;
+  const extensions = [...IMAGE_MIME_TYPES, ...MEDIA_MIME_TYPES].map((mime) => EXTENSIONS[mime]);
+  pick(t("toolMedia"), [...extensions, "jpeg", "mov", "m4b", "oga"]).then(insertSources, (e: unknown) => {
+    console.warn(e);
+    notify("errImport", e instanceof PlatformError ? `err.${e.code}` : "err.unknown");
+  });
+  return true;
+}
+
+export const insertFiles = (files: Iterable<File>, at?: { x: number; y: number }): Promise<void> => insertSources(Array.from(files, sourceOf), at);
+
+async function insertSources(files: readonly SourceFile[], at?: { x: number; y: number }): Promise<void> {
   const nodes: SceneNode[] = [];
   const assets: AssetInfo[] = [];
+  const project = currentDocument(documentStore.getState())?.id;
   for (const file of files) {
     try {
-      const info = await importImage(file);
-      const size = currentDocument(documentStore.getState())?.slideSize;
-      if (!size) return;
-      const scale = Math.min(1, (size.width * 0.6) / info.width, (size.height * 0.6) / info.height);
-      const width = info.width * scale;
-      const height = info.height * scale;
+      const imported = await importFile(file, (part) => editorStore.setState({ importing: { name: file.name, part } }));
+      const { info, poster } = imported;
+      const doc = currentDocument(documentStore.getState());
+      // Another project may have been opened meanwhile.
+      if (!doc || doc.id !== project) return;
+      const size = doc.slideSize;
+      const button = Math.min(size.width, size.height) * 0.12;
+      const [w, h] = info.width > 0 ? [info.width, info.height] : [button, button];
+      const scale = Math.min(1, (size.width * 0.6) / w, (size.height * 0.6) / h);
+      const width = w * scale;
+      const height = h * scale;
       const offset = nodes.length * 32;
       const center = at ?? { x: size.width / 2, y: size.height / 2 };
-      assets.push(info);
-      nodes.push(createImage(info, { x: center.x - width / 2 + offset, y: center.y - height / 2 + offset, width, height }));
+      assets.push(info, ...(poster ? [poster] : []));
+      nodes.push(nodeFor(imported, { x: center.x - width / 2 + offset, y: center.y - height / 2 + offset, width, height }));
     } catch (e) {
-      notify("errImage", e instanceof UnsupportedImageError ? "errImageType" : "err.invalid-file");
+      console.warn(e);
+      notify("errImport", importError(e), { name: file.name });
+    } finally {
+      editorStore.setState({ importing: null });
     }
   }
   addNodes(nodes, "hAdd", assets);
+}
+
+export const changePlayback = (change: (p: Playback) => Playback, key?: string): void =>
+  updateSelection("hStyle", (n) => (isMediaNode(n) ? { ...n, playback: change(n.playback) } : n), key);
+
+/** Lets the picture a player shows stand for the video. */
+export async function setPoster(nodeId: string, player: HTMLVideoElement): Promise<void> {
+  const slide = currentSlide();
+  const node = slide?.nodes.find((n) => n.id === nodeId);
+  if (!slide || node?.type !== "video") return;
+  try {
+    const info = await captureFrame(player, node.name);
+    applyChange("hStyle", (doc) => commands.updateNodes(commands.addAsset(doc, info), slide.id, [nodeId], (n) => (n.type === "video" ? { ...n, posterId: info.id } : n)));
+  } catch (e) {
+    console.warn(e);
+    notify("posterSet", "err.unknown");
+  }
 }

@@ -7,7 +7,7 @@ import { z } from "zod";
 // The JIT mode of zod relies on `new Function`, which our CSP forbids.
 z.config({ jitless: true });
 
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 export const LIMITS = {
   slides: 2_000,
@@ -23,6 +23,8 @@ export const LIMITS = {
   chartCategories: 200,
   chartName: 200,
   chartValue: 1e15,
+  /** A day, in milliseconds. */
+  mediaDuration: 86_400_000,
   coordinate: 1_000_000,
   slideSize: { min: 64, max: 8192 },
 } as const;
@@ -121,6 +123,41 @@ const imageNode = z.object({
   cornerRadii: z.tuple([size, size, size, size]),
 });
 
+export const PLAYBACK_STARTS = ["auto", "click"] as const;
+export const playbackSchema = z.object({
+  /** auto: as soon as the object is seen. click: on a click on the object. */
+  start: z.enum(PLAYBACK_STARTS),
+  loop: z.boolean(),
+  volume: unit,
+  /** The part to play, in milliseconds. Null: until the end. */
+  from: z.number().min(0).max(LIMITS.mediaDuration),
+  to: z.number().min(0).max(LIMITS.mediaDuration).nullable(),
+});
+
+const videoNode = z.object({
+  ...nodeBase,
+  type: z.literal("video"),
+  assetId: id,
+  /** The picture shown until the video plays, and wherever nothing can move. */
+  posterId: id.nullable(),
+  fit: z.enum(["cover", "contain", "fill"]),
+  cornerRadii: z.tuple([size, size, size, size]),
+  playback: playbackSchema,
+});
+
+const audioNode = z.object({
+  ...nodeBase,
+  type: z.literal("audio"),
+  assetId: id,
+  /** Of the button. */
+  color,
+  playback: playbackSchema,
+  /** Goes on playing on the following slides. */
+  across: z.boolean(),
+  /** The button is seen only while editing. */
+  hidden: z.boolean(),
+});
+
 export const VALIGNS = ["top", "middle", "bottom"] as const;
 /** What a cell may set on its own. Everything else comes from the table. */
 export const cellStyleSchema = textStyleSchema.pick({ fontFamily: true, fontSize: true, fontWeight: true, italic: true, underline: true, color: true, align: true, list: true }).partial();
@@ -188,7 +225,7 @@ const chartNode = z.object({
   style: chartStyleSchema,
 });
 
-const sceneNode = z.discriminatedUnion("type", [textNode, shapeNode, imageNode, tableNode, chartNode]);
+const sceneNode = z.discriminatedUnion("type", [textNode, shapeNode, imageNode, videoNode, audioNode, tableNode, chartNode]);
 
 const curveValue = z.number().min(-3).max(4);
 /** Control points of a cubic Bezier curve. */
@@ -288,17 +325,31 @@ export const flowSchema = z.object({
   edges: z.array(z.object({ id, from: id, to: id, isDefault: z.boolean(), allowLoop: z.boolean(), transition: transitionSchema })).max(20_000),
 });
 
-export const IMAGE_MIME_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
+export const IMAGE_MIME_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
+export const MEDIA_MIME_TYPES = ["video/mp4", "video/webm", "audio/mpeg", "audio/wav", "audio/ogg", "audio/mp4", "audio/flac"] as const;
 
-const asset = z.object({
+const assetBase = {
   /** SHA-256 of the content, so identical files are stored once. */
   id: z.string().regex(/^[0-9a-f]{64}$/),
-  mime: z.enum(IMAGE_MIME_TYPES),
   name,
   byteLength: z.number().int().min(1),
+};
+const imageAsset = z.object({
+  ...assetBase,
+  mime: z.enum(IMAGE_MIME_TYPES),
   width: z.number().int().min(1).max(32_768),
   height: z.number().int().min(1).max(32_768),
 });
+const mediaAsset = z.object({
+  ...assetBase,
+  mime: z.enum(MEDIA_MIME_TYPES),
+  /** 0 for audio. */
+  width: z.number().int().min(0).max(32_768),
+  height: z.number().int().min(0).max(32_768),
+  /** Milliseconds. */
+  duration: z.number().min(0).max(LIMITS.mediaDuration),
+});
+const asset = z.union([imageAsset, mediaAsset]);
 
 const dimension = z.number().min(LIMITS.slideSize.min).max(LIMITS.slideSize.max);
 
@@ -326,6 +377,9 @@ export type TextNode = z.infer<typeof textNode>;
 export type ShapeNode = z.infer<typeof shapeNode>;
 export type ShapeKind = ShapeNode["shape"];
 export type ImageNode = z.infer<typeof imageNode>;
+export type VideoNode = z.infer<typeof videoNode>;
+export type AudioNode = z.infer<typeof audioNode>;
+export type Playback = z.infer<typeof playbackSchema>;
 export type TableNode = z.infer<typeof tableNode>;
 export type TableCell = z.infer<typeof tableCellSchema>;
 export type CellStyle = z.infer<typeof cellStyleSchema>;
@@ -344,6 +398,9 @@ export type Flow = z.infer<typeof flowSchema>;
 export type Transition = z.infer<typeof transitionSchema>;
 export type FlowEdge = Flow["edges"][number];
 export type ImageMime = (typeof IMAGE_MIME_TYPES)[number];
+export type MediaMime = (typeof MEDIA_MIME_TYPES)[number];
+export type ImageAsset = z.infer<typeof imageAsset>;
+export type MediaAsset = z.infer<typeof mediaAsset>;
 export type AssetInfo = z.infer<typeof asset>;
 export type DocumentMeta = z.infer<typeof documentMetaSchema>;
 export type CornerRadii = ShapeNode["cornerRadii"];

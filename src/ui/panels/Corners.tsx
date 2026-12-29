@@ -1,11 +1,11 @@
 import { updateSelection } from "@/editor/actions";
-import type { CornerRadii, ImageNode, SceneNode, ShapeNode } from "@/engine/model";
+import type { CornerRadii, ImageNode, SceneNode, ShapeNode, VideoNode } from "@/engine/model";
 import type { MessageKey } from "@/i18n/messages";
 import { useT } from "../hooks";
 import { SliderRow } from "../primitives/Fields";
 
-export type CornerNode = ShapeNode | ImageNode;
-export const hasCorners = (n: SceneNode): n is CornerNode => n.type === "image" || (n.type === "shape" && n.shape === "rectangle");
+export type CornerNode = ShapeNode | ImageNode | VideoNode;
+export const hasCorners = (n: SceneNode): n is CornerNode => n.type === "image" || n.type === "video" || (n.type === "shape" && n.shape === "rectangle");
 
 /** Fractions of the shorter side, and the radius of the sample. Half of the side makes a circle out of a square. */
 const PRESETS: [MessageKey, number, number][] = [["cornerNone", 0, 0], ["cornerSoft", 0.06, 5], ["cornerRound", 0.16, 9], ["cornerFull", 0.5, 14]];

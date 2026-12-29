@@ -1,9 +1,10 @@
 import { createId } from "./id";
 import {
   DEFAULT_PATTERN, SCHEMA_VERSION,
-  type AssetInfo, type ImageNode, type Paint, type PlanaDocument, type ShapeKind, type ShapeNode, type Slide, type TextNode, type TextStyle,
+  type AudioNode, type ImageAsset, type ImageNode, type MediaAsset, type VideoNode, type Paint, type PlanaDocument, type ShapeKind, type ShapeNode, type Slide, type TextNode, type TextStyle,
 } from "./model";
 import type { Rect } from "./geometry";
+import { DEFAULT_PLAYBACK } from "./media";
 
 export const SLIDE_SIZES = {
   "16:9": { width: 1920, height: 1080 },
@@ -37,8 +38,16 @@ export const createShape = (name: string, shape: ShapeKind, rect: Rect): ShapeNo
   cornerRadii: shape === "rectangle" ? [24, 24, 24, 24] : [0, 0, 0, 0],
 });
 
-export const createImage = (asset: AssetInfo, rect: Rect): ImageNode => ({
+export const createImage = (asset: ImageAsset, rect: Rect): ImageNode => ({
   ...base(asset.name, rect), type: "image", assetId: asset.id, fit: "cover", cornerRadii: [0, 0, 0, 0],
+});
+
+export const createVideo = (asset: MediaAsset, poster: ImageAsset | null, rect: Rect): VideoNode => ({
+  ...base(asset.name, rect), type: "video", assetId: asset.id, posterId: poster?.id ?? null, fit: "cover", cornerRadii: [0, 0, 0, 0], playback: DEFAULT_PLAYBACK,
+});
+
+export const createAudio = (asset: MediaAsset, rect: Rect): AudioNode => ({
+  ...base(asset.name, rect), type: "audio", assetId: asset.id, color: "#8068F5", playback: DEFAULT_PLAYBACK, across: false, hidden: false,
 });
 
 export const createSlide = (name: string): Slide => ({ id: createId(), name, background: solid("#FFFFFF"), pattern: DEFAULT_PATTERN, notes: "", nodes: [], animations: [] });

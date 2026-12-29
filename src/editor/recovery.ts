@@ -1,6 +1,6 @@
 /** Keeps a copy of unsaved work, so that a crash or power failure loses only seconds. */
 import type { PlanaDocument } from "@/engine/model";
-import { serializeDocument } from "@/engine/serialize";
+import { mediaPaths, serializeDocument } from "@/engine/serialize";
 import { platform } from "@/platform";
 import { assetBytes } from "./assets";
 import { documentStore, hasUnsavedChanges } from "./documentStore";
@@ -26,7 +26,7 @@ export async function storeRecoveryCopy(): Promise<boolean> {
     const state = documentStore.getState();
     const doc = state.history?.present;
     if (!doc || doc === stored || !hasUnsavedChanges(state)) return;
-    await platform.storeRecovery(state.path, serializeDocument(doc, assetBytes));
+    await platform.storeRecovery(state.path, { files: serializeDocument(doc, assetBytes), media: new Set(mediaPaths(doc)) });
     stored = doc;
   });
   return stored !== null && stored === documentStore.getState().history?.present;

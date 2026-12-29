@@ -22,10 +22,18 @@ function NoticeCard({ notice }: { notice: Notice }) {
 }
 
 export const Notices = () => {
+  const t = useT();
   const notices = useEditor((s) => s.notices);
+  const importing = useEditor((s) => s.importing);
   return (
-    <div role="alert" className="pointer-events-none fixed bottom-16 left-1/2 z-50 grid -translate-x-1/2 gap-2 *:pointer-events-auto">
-      {notices.map((n) => <NoticeCard key={n.id} notice={n} />)}
+    <div className="pointer-events-none fixed bottom-16 left-1/2 z-50 grid -translate-x-1/2 gap-2 *:pointer-events-auto">
+      {importing && (
+        <div role="status" className="w-[380px] rounded-2xl border border-line bg-popover px-4 py-3 shadow-float">
+          <p className="truncate font-semibold">{t("importing", { name: importing.name })}</p>
+          <progress key={String(importing.part === null)} {...(importing.part !== null && { value: importing.part })} max={1} aria-label={t("importing", { name: importing.name })} className="mt-2 h-1.5 w-full accent-selection" />
+        </div>
+      )}
+      <div role="alert" className="grid gap-2">{notices.map((n) => <NoticeCard key={n.id} notice={n} />)}</div>
     </div>
   );
 };

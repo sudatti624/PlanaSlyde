@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { addFile } from "./media";
 import { addPicture } from "./pictures";
 import { findOverflow } from "./overflow";
 
@@ -79,6 +80,15 @@ for (const language of ["ja", "en"] as const)
       await page.getByTestId("canvas").focus();
       await page.keyboard.press("Control+a");
       await check("several");
+
+      for (const [file, name] of [["colors.mp4", "video"], ["tone.mp3", "audio"]] as const) {
+        await addFile(page, file);
+        await expect(layer).toHaveCount(4);
+        await check(name);
+        await page.getByTestId("canvas").focus();
+        await page.keyboard.press("Delete");
+        await expect(layer).toHaveCount(3);
+      }
 
       await button(n.addTable).click();
       await check("table-insert");

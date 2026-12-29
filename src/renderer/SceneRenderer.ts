@@ -115,7 +115,7 @@ export class SceneRenderer {
     }
     if (this.scene?.slide.id !== scene.slide.id) {
       this.slideView?.destroy();
-      this.slideView = new SlideView(this.textures);
+      this.slideView = new SlideView(this.textures, true);
       this.world.addChild(this.slideView.container);
     }
     this.scene = scene;

@@ -6,9 +6,12 @@ import type { FlowEdge, PlanaDocument, Transition } from "@/engine/model";
 import { textsOf } from "@/engine/table";
 import { evaluateTransition } from "@/engine/transition";
 import { usedAssetIds } from "@/engine/commands";
+import { toLocal } from "@/engine/geometry";
+import { isImageAsset, isMediaNode } from "@/engine/media";
+import { MediaStage, type MediaState } from "@/renderer/MediaStage";
 import type { PlayerRenderer } from "@/renderer/PlayerRenderer";
 import { loadFonts } from "@/renderer/text";
-import { assetBytes } from "./assets";
+import { assetBytes, mediaUrl } from "./assets";
 
 /** Milliseconds without a frame. */
 const STALLED = 1000;
@@ -25,10 +28,14 @@ export interface PlayerState {
   steps: number;
   ended: boolean;
   canGoBack: boolean;
+  /** Video and audio that can be heard or seen now. */
+  media: MediaState;
 }
 
 export class Player {
   private current: string;
+  private readonly media: MediaStage | null = null;
+  private poses: Poses = new Map();
   private readonly visited: string[] = [];
   private running: { edge: FlowEdge; transition: Transition; start: number | null } | null = null;
   private ended = false;
@@ -46,8 +53,15 @@ export class Player {
     start: string,
     private readonly onChange: (state: PlayerState) => void,
     private readonly reducedMotion: boolean,
+    /** Without, videos stay still. */
+    withMedia = true,
   ) {
     this.current = start;
+    if (!withMedia) return;
+    this.media = new MediaStage(doc, { urlOf: mediaUrl, bytesOf: assetBytes });
+    this.media.onFrame = () => renderer.invalidate();
+    this.media.onChange = () => this.onChange(this.state);
+    renderer.media = this.media;
   }
 
   /** Loads pictures and fonts before the first frame. `finished` shows the first slide after its animations. */
@@ -55,7 +69,7 @@ export class Player {
     const images = [...usedAssetIds(this.doc)].map((id) => {
       const info = this.doc.assets[id];
       const bytes = assetBytes(id);
-      return info && bytes ? this.renderer.loadTexture(id, bytes, info.mime) : undefined;
+      return info && isImageAsset(info) && bytes ? this.renderer.loadTexture(id, bytes, info.mime) : undefined;
     });
     const texts = Object.values(this.doc.slides).flatMap((s) => textsOf(s.nodes));
     await Promise.all([loadFonts(texts), ...images]);
@@ -66,6 +80,8 @@ export class Player {
     clearTimeout(this.guard);
     cancelAnimationFrame(this.frame);
     this.running = null;
+    this.renderer.media = null;
+    this.media?.dispose();
   }
 
   /**
@@ -89,6 +105,7 @@ export class Player {
       slideId: this.current, choices, moving: this.running !== null, ended: this.ended,
       canGoBack: this.visited.length > 0 || this.ended || this.starts.length > 1,
       animating: !this.settled, step: Math.max(0, this.starts.length - 1), steps: this.timeline(this.current).steps.length - 1,
+      media: this.ended ? "none" : (this.media?.state ?? "none"),
     };
   }
 
@@ -110,6 +127,7 @@ export class Player {
       if (edge) this.follow(edge);
       else {
         this.ended = true;
+        this.media?.stop();
         this.onChange(this.state);
       }
     }
@@ -119,6 +137,25 @@ export class Player {
   choose(index: number): void {
     const edge = this.running || this.ended ? undefined : this.state.choices[index];
     if (edge) this.follow(edge);
+  }
+
+  /** The video or audio button at a place in the window. */
+  mediaAt(x: number, y: number): string | null {
+    if (this.running || this.ended || !this.media) return null;
+    const p = this.renderer.slidePoint(x, y);
+    const hit = this.doc.slides[this.current]?.nodes.findLast((n) => {
+      if (!isMediaNode(n) || !n.visible || (n.type === "audio" && n.hidden) || this.poses.get(n.id)?.visible === false) return false;
+      const { x: lx, y: ly } = toLocal(p, n);
+      return lx >= n.x && ly >= n.y && lx <= n.x + n.width && ly <= n.y + n.height;
+    });
+    return hit?.id ?? null;
+  }
+
+  /** Plays or pauses one object, or everything on the slide. */
+  toggleMedia(nodeId?: string): void {
+    if (this.running || this.ended) return;
+    if (nodeId) this.media?.toggle(nodeId);
+    else this.media?.toggleAll(this.poses);
   }
 
   back(): void {
@@ -146,6 +183,7 @@ export class Player {
     if (!start) return;
     this.running = null;
     this.ended = false;
+    this.media?.stop();
     cancelAnimationFrame(this.frame);
     if (this.current !== start) this.visited.push(this.current);
     this.current = start;
@@ -156,6 +194,7 @@ export class Player {
     cancelAnimationFrame(this.frame);
     const transition: Transition = this.reducedMotion && edge.transition.type !== "none" ? { ...edge.transition, type: "fade", duration: 200 } : edge.transition;
     this.running = { edge, transition, start: null };
+    this.media?.leave(transition.duration);
     if (transition.type === "none" || transition.duration === 0) return this.finish();
     this.onChange(this.state);
     this.step(null);
@@ -197,6 +236,7 @@ export class Player {
     cancelAnimationFrame(this.frame);
     const now = performance.now();
     const { steps } = this.timeline(this.current);
+    this.media?.enter(this.current, this.doc.flow.edges.filter((e) => e.from === this.current).map((e) => e.to));
     this.starts = finished ? steps.map((s) => now - s.duration) : [now];
     if (this.reducedMotion) return this.skipStep();
     this.play();
@@ -228,7 +268,9 @@ export class Player {
     const timeline = this.timeline(this.current);
     const { starts } = this;
     const poses: Poses = evaluate(timeline, starts, now);
+    this.poses = poses;
     this.renderer.draw({ doc: this.doc, current: this.current, transition: null, poses: new Map([[this.current, poses]]) });
+    this.media?.sync(poses);
     const index = starts.length - 1;
     const wasSettled = this.settled;
     this.settled = now - (starts[index] ?? 0) >= (timeline.steps[index]?.duration ?? 0);

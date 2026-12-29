@@ -1,4 +1,4 @@
-import { Container, Graphics, type FillGradient } from "pixi.js";
+import { Container, Graphics, type FillGradient, type Texture } from "pixi.js";
 import type { Poses } from "@/engine/animation";
 import { boundsOf, rectsIntersect, type Rect } from "@/engine/geometry";
 import type { Paint, Slide } from "@/engine/model";
@@ -21,11 +21,12 @@ export class SlideView {
   private posed = false;
   private size: Size = { width: 0, height: 0 };
 
-  constructor(private readonly textures: TextureStore) {
+  /** `editing` also shows what the audience does not see. */
+  constructor(private readonly textures: TextureStore, private readonly editing = false) {
     this.container.addChild(this.background, this.pattern.sprite, this.layer);
   }
 
-  update(slide: Slide, size: Size, resolution: number, options: { hiddenNodeId?: string | null; force?: boolean; visible?: Rect } = {}): void {
+  update(slide: Slide, size: Size, resolution: number, options: { hiddenNodeId?: string | null; force?: boolean; visible?: Rect; live?: ((nodeId: string) => Texture | null) | undefined } = {}): void {
     if (slide.background !== this.paint || size.width !== this.size.width || size.height !== this.size.height) {
       this.paint = slide.background;
       this.size = size;
@@ -45,14 +46,14 @@ export class SlideView {
       remaining.delete(node.id);
       let view = this.views.get(node.id);
       if (!view) {
-        view = new NodeView(this.textures);
+        view = new NodeView(this.textures, this.editing);
         this.views.set(node.id, view);
       }
       // Text out of sight stays coarse. Sharp pictures of everything would take gigabytes.
       const seen = (node.type !== "text" && node.type !== "table" && node.type !== "chart") || !options.visible || rectsIntersect(boundsOf(node), options.visible);
-      view.update(node, seen ? resolution : Math.min(resolution, 1), options.force);
+      view.update(node, seen ? resolution : Math.min(resolution, 1), options.force, options.live?.(node.id));
       if (node.id === options.hiddenNodeId) view.container.visible = false;
-      else view.container.visible = node.visible;
+      else view.container.visible = node.visible && (this.editing || node.type !== "audio" || !node.hidden);
       if (this.layer.children[index] !== view.container) this.layer.addChildAt(view.container, Math.min(index, this.layer.children.length));
     });
     for (const id of remaining) {

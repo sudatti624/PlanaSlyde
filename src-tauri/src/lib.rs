@@ -5,6 +5,7 @@ mod error;
 mod export;
 mod fonts;
 mod mcp;
+mod media;
 mod presenter;
 mod recovery;
 
@@ -14,6 +15,7 @@ use tauri::{Manager, WebviewWindowBuilder, WindowEvent};
 
 use access::{Access, is_project};
 use commands::{LaunchFile, RecoveryState};
+use media::Media;
 use recovery::Recovery;
 
 fn launch_path() -> Option<PathBuf> {
@@ -24,6 +26,18 @@ fn launch_path() -> Option<PathBuf> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        // Lets the player read video and audio in parts. Only the editor window may.
+        .register_asynchronous_uri_scheme_protocol("media", |context, request, responder| {
+            let app = context.app_handle().clone();
+            let allowed = context.webview_label() == "main";
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(if allowed {
+                    app.state::<Media>().answer(&request)
+                } else {
+                    media::refuse()
+                });
+            });
+        })
         .setup(|app| {
             let access = Access::load(app.path().app_data_dir()?.join("recent.json"));
             let launch = launch_path();
@@ -31,9 +45,14 @@ pub fn run() {
                 access.grant(path);
             }
             app.manage(access);
-            app.manage(RecoveryState(
-                Recovery::start(app.path().app_data_dir()?.join("recovery")).ok(),
-            ));
+            let recovery = Recovery::start(app.path().app_data_dir()?.join("recovery")).ok();
+            let folder = recovery.as_ref().map_or_else(
+                || std::env::temp_dir().join(format!("planaslyde-{}.media", std::process::id())),
+                Recovery::media_folder,
+            );
+            app.manage(Media::new(folder));
+            app.manage(media::Picked::default());
+            app.manage(RecoveryState(recovery));
             app.manage(mcp::Mcp::new(
                 app.path().app_data_dir()?.join("mcp.json"),
                 app.handle().clone(),
@@ -52,6 +71,9 @@ pub fn run() {
             // The app ends with its main window.
             if window.label() == "main" && matches!(event, WindowEvent::Destroyed) {
                 presenter::close(window.app_handle());
+                if let Ok(recovery) = window.state::<RecoveryState>().get() {
+                    recovery.clear_media();
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -69,6 +91,13 @@ pub fn run() {
             commands::find_recovery,
             commands::read_recovery,
             commands::discard_recovery,
+            commands::pick_media,
+            commands::read_picked,
+            commands::take_picked,
+            commands::begin_media,
+            commands::write_media,
+            commands::finish_media,
+            commands::cancel_media,
             export::pick_export,
             export::write_export,
             export::finish_export,

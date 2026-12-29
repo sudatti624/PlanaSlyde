@@ -3,6 +3,7 @@ import { PlatformError, type Platform } from "./types";
 const unavailable = () => Promise.reject(new PlatformError("unknown", "File access requires the desktop app"));
 
 let download: { kind: "pdf" | "png" | "pngs"; name: string; parts: Uint8Array<ArrayBuffer>[] } | null = null;
+const mediaUrls = new Map<string, string>();
 let presenter: Window | null = null;
 
 function save(parts: Uint8Array<ArrayBuffer>[], name: string): void {
@@ -34,6 +35,17 @@ export const webPlatform: Platform = {
       else save(parts, `${name}.${kind}`);
       return Promise.resolve();
     },
+  },
+  media: {
+    pick: null,
+    async store(file, extension, onProgress) {
+      const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+      const id = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+      mediaUrls.set(`${id}.${extension}`, URL.createObjectURL(file));
+      onProgress(1);
+      return id;
+    },
+    url: (name) => mediaUrls.get(name) ?? "",
   },
   presenter: {
     open: (id) => {

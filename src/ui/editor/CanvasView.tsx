@@ -1,6 +1,6 @@
 import { ContextMenu } from "radix-ui";
 import { useEffect, useRef, useState, type DragEvent } from "react";
-import { insertImages } from "@/editor/actions";
+import { insertFiles } from "@/editor/actions";
 import { CanvasController } from "@/editor/CanvasController";
 import { installShortcuts } from "@/editor/shortcuts";
 import { setThumbnailRenderer } from "@/editor/thumbnails";
@@ -71,7 +71,7 @@ export function CanvasView({ dark, controller, onReady }: CanvasViewProps) {
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
-    if (controller && view === "slide") void insertImages([...e.dataTransfer.files], controller.worldAt(e.clientX, e.clientY));
+    if (controller && view === "slide") void insertFiles([...e.dataTransfer.files], controller.worldAt(e.clientX, e.clientY));
   };
 
   if (failed) return <p role="alert" className="absolute inset-0 m-auto h-fit max-w-md text-center leading-relaxed">{t("errRenderer")}</p>;

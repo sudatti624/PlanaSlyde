@@ -1,8 +1,10 @@
 import { Container, Graphics, Rectangle, Sprite, Text, Texture, type FillGradient } from "pixi.js";
 import { toRadians } from "@/engine/geometry";
 import { REST, type Pose } from "@/engine/animation";
-import type { ChartNode, ImageNode, SceneNode, Shadow, ShapeNode, TableNode, TextNode } from "@/engine/model";
+import type { ChartNode, ImageNode, SceneNode, Shadow, ShapeNode, TableNode, TextNode, VideoNode } from "@/engine/model";
 import { applyFill, roundedRect, shapePath } from "./paint";
+import { pictureOf } from "@/engine/media";
+import { drawAudio, drawPlayMark } from "./audio";
 import { paintChart } from "./chart";
 import { CanvasPath, castShadow, softEdge } from "./shadow";
 import { borderAreas, cellAreas, fontFamilies, layoutText, measureLines, paintCells, paintLetters, textBackdrop, underlines } from "./text";
@@ -21,13 +23,18 @@ export class NodeView {
   private resolution = 1;
   private wipe: Graphics | null = null;
 
-  constructor(private readonly textures: TextureStore) {}
+  /** What a player shows right now, instead of the picture. */
+  private live: Texture | null = null;
 
-  update(node: SceneNode, resolution: number, force = false): void {
+  constructor(private readonly textures: TextureStore, private readonly editing = false) {}
+
+  update(node: SceneNode, resolution: number, force = false, live: Texture | null = null): void {
     const previous = this.node;
     const rescaled = (node.type === "text" || node.type === "table" || node.type === "chart") && resolution !== this.resolution;
-    if (node === previous && !rescaled && !force) return;
+    const switched = live !== this.live;
+    if (node === previous && !rescaled && !force && !switched) return;
     this.node = node;
+    this.live = live;
     this.resolution = resolution;
 
     const c = this.container;
@@ -37,14 +44,22 @@ export class NodeView {
     c.alpha = node.opacity;
     c.visible = node.visible;
 
-    const moved = previous !== null && !force && !rescaled && sameContent(previous, node);
+    const moved = previous !== null && !force && !rescaled && !switched && sameContent(previous, node);
     if (moved) return;
     this.clear();
     if (node.type === "shape") this.drawShape(node);
     else if (node.type === "text") this.drawText(node);
     else if (node.type === "table") this.drawTable(node);
     else if (node.type === "chart") this.drawChart(node);
-    else this.drawImage(node);
+    else if (node.type === "audio") {
+      this.drawShadow(node, (ctx) => {
+        ctx.beginPath();
+        ctx.roundRect(0, 0, node.width, node.height, Math.min(node.width, node.height) * 0.28);
+        ctx.fill();
+      });
+      this.container.addChild(drawAudio(node));
+    } else this.drawImage(node);
+    if (node.type === "video" && this.editing) this.container.addChild(drawPlayMark(node.width, node.height));
   }
 
   /** Moves away from the design, as calculated by an animation. Null returns to it. */
@@ -243,9 +258,10 @@ export class NodeView {
     this.container.addChild(sprite);
   }
 
-  private drawImage(node: ImageNode): void {
+  private drawImage(node: ImageNode | VideoNode): void {
     const { width: w, height: h } = node;
-    const texture = this.textures.get(node.assetId);
+    const still = this.textures.get(pictureOf(node) ?? "");
+    const texture = this.live ?? still;
     const rounded = node.cornerRadii.some((r) => r > 0);
     if (!texture) {
       const g = new Graphics();
@@ -254,15 +270,17 @@ export class NodeView {
       this.container.addChild(g);
       return;
     }
-    const picture: unknown = texture.source.resource;
+    // The shadow is made only once. The outline of a video hardly ever changes.
+    const picture: unknown = (still ?? texture).source.resource;
+    const { width: pw, height: ph } = still ?? texture;
     if (picture instanceof ImageBitmap)
       this.drawShadow(node, (ctx) => {
         ctx.beginPath();
         roundedRect(new CanvasPath(ctx), w, h, node.cornerRadii);
         ctx.clip();
         // The same places as below. What reaches over the frame is clipped.
-        const scale = Math[node.fit === "contain" ? "min" : "max"](w / texture.width, h / texture.height);
-        const [dw, dh] = node.fit === "fill" ? [w, h] : [texture.width * scale, texture.height * scale];
+        const scale = Math[node.fit === "contain" ? "min" : "max"](w / pw, h / ph);
+        const [dw, dh] = node.fit === "fill" ? [w, h] : [pw * scale, ph * scale];
         ctx.drawImage(picture, (w - dw) / 2, (h - dh) / 2, dw, dh);
       });
     const sprite = new Sprite(texture);
@@ -301,7 +319,7 @@ export class NodeView {
 
 /** How far the object itself is drawn over its frame. */
 function bleed(node: SceneNode): number {
-  if (node.type === "image") return 0;
+  if (node.type === "image" || node.type === "video" || node.type === "audio") return 0;
   if (node.type === "shape") return node.stroke?.width ?? 0;
   if (node.type === "table") return (node.border?.width ?? 0) / 2;
   if (node.type === "chart") return node.style.fontSize * 0.5;
@@ -328,7 +346,8 @@ function sameContent(a: SceneNode, b: SceneNode): boolean {
   if (a.type === "chart" && b.type === "chart")
     return a.kind === b.kind && a.categories === b.categories && a.series === b.series && a.colors === b.colors && a.stacked === b.stacked && a.legend === b.legend
       && a.labels === b.labels && a.axis === b.axis && a.min === b.min && a.max === b.max && a.style === b.style;
-  if (a.type === "image" && b.type === "image")
-    return a.assetId === b.assetId && a.fit === b.fit && a.cornerRadii === b.cornerRadii;
+  if (a.type === "audio" && b.type === "audio") return a.color === b.color;
+  if ((a.type === "image" || a.type === "video") && a.type === b.type)
+    return pictureOf(a) === pictureOf(b) && a.fit === b.fit && a.cornerRadii === b.cornerRadii;
   return false;
 }

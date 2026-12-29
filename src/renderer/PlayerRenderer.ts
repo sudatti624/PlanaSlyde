@@ -2,9 +2,10 @@ import "pixi.js/unsafe-eval";
 import { autoDetectRenderer, Container, Graphics, Sprite, Ticker, type Renderer } from "pixi.js";
 import type { Poses } from "@/engine/animation";
 import { slideRect } from "@/engine/flowGeometry";
-import { rectsIntersect, toRadians, type Rect } from "@/engine/geometry";
+import { rectsIntersect, toRadians, type Point, type Rect } from "@/engine/geometry";
 import type { ImageMime, PlanaDocument, Slide } from "@/engine/model";
 import { cameraBounds, type Layer, type TransitionFrame } from "@/engine/transition";
+import type { MediaStage } from "./MediaStage";
 import { SlideTextures } from "./SlideTextures";
 import { SlideView } from "./SlideView";
 import { TextureStore } from "./TextureStore";
@@ -33,6 +34,8 @@ export class PlayerRenderer {
   private pending = 0;
   private destroyed = false;
   private force = false;
+  /** Whatever plays on the slides. */
+  media: MediaStage | null = null;
   /** Number of frames drawn. Used by the tests. */
   frames = 0;
 
@@ -74,7 +77,8 @@ export class PlayerRenderer {
     this.invalidate();
   }
 
-  private invalidate(): void {
+  /** Shows the last state again, with new pictures of what is playing. */
+  invalidate(): void {
     if (this.pending !== 0 || this.destroyed) return;
     this.pending = requestAnimationFrame(() => {
       this.pending = 0;
@@ -85,6 +89,8 @@ export class PlayerRenderer {
   draw(state: PlayerFrame): void {
     if (this.destroyed) return;
     this.last = state;
+    cancelAnimationFrame(this.pending);
+    this.pending = 0;
     const { doc, transition } = state;
     const { width: w, height: h } = doc.slideSize;
     const { width: sw, height: sh } = this.renderer.screen;
@@ -98,7 +104,7 @@ export class PlayerRenderer {
     for (const stage of [first, second]) {
       const slide: Slide | undefined = stage ? doc.slides[stage.slide] : undefined;
       if (!stage || !slide) continue;
-      stage.view.update(slide, doc.slideSize, resolution, { force: this.force });
+      stage.view.update(slide, doc.slideSize, resolution, { force: this.force, live: this.media?.texture });
       stage.view.pose(state.poses.get(slide.id) ?? null);
     }
     this.force = false;
@@ -192,6 +198,12 @@ export class PlayerRenderer {
       sprite.setSize(rect.width, rect.height);
       this.neighbours.addChild(sprite);
     }
+  }
+
+  /** From the window to the slide, while no transition is running. */
+  slidePoint(x: number, y: number): Point {
+    const { world } = this;
+    return { x: (x - world.x) / world.scale.x, y: (y - world.y) / world.scale.y };
   }
 
   destroy(): void {

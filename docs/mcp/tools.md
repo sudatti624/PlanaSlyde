@@ -15,8 +15,8 @@
 | `duplicate_slide` | スライド | Copies a slide and puts the copy after it. |
 | `delete_slides` | スライドの削除 | Deletes slides and reconnects the flow around them. At least one slide has to remain. |
 | `add_objects` | オブジェクト | Adds texts, shapes, tables and charts on top of a slide, in order. Returns the object ids. |
-| `add_image` | 画像の追加 | Adds a PNG, JPEG or WebP picture given as base64. Without height, the proportions are kept. |
-| `update_objects` | オブジェクト | Changes objects of one slide. Only the given properties change; style is merged. For tables, cells changes single cells, and style without cells applies to all of them; use edit_table for rows, columns and merging. For charts, categories and series replace the old ones. |
+| `add_image` | 画像の追加 | Adds a PNG, JPEG, WebP or GIF picture given as base64. Pictures with several frames move during the presentation. Video and audio can only be added by the user. Without height, the proportions are kept. |
+| `update_objects` | オブジェクト | Changes objects of one slide. Only the given properties change; style is merged. For tables, cells changes single cells, and style without cells applies to all of them; use edit_table for rows, columns and merging. For charts, categories and series replace the old ones. playback says how a video or audio object is played. |
 | `edit_table` | オブジェクト | Changes the structure of a table. insert adds count empty rows or columns before index (index = their number adds at the end). delete removes count of them from index on. merge makes one cell of a range and joins the texts, split undoes it; both use row, column, rowSpan and colSpan. Everything counts from 0. Returns the new size. |
 | `arrange_objects` | オブジェクト | Aligns objects to each other (a single one to the slide), spaces three or more evenly, changes the stacking order, or combines them into a group that the user moves as one. Complete groups are arranged as one object. |
 | `delete_objects` | オブジェクトの削除 | Deletes objects of one slide. |

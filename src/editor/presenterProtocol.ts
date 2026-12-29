@@ -16,6 +16,7 @@ export const presenterStateSchema = z.object({
   steps: z.number(),
   ended: z.boolean(),
   canGoBack: z.boolean(),
+  media: z.enum(["none", "paused", "playing"]),
   choices: z.array(z.string()),
   /** Milliseconds since the epoch. */
   startedAt: z.number(),
@@ -31,7 +32,7 @@ export type ToPresenter = z.infer<typeof toPresenterSchema>;
 
 export const presenterCommandSchema = z.discriminatedUnion("type", [
   /** hello asks for everything, bye tells that the window is gone. */
-  z.object({ type: z.enum(["hello", "bye", "next", "back", "restart", "end", "swap"]) }),
+  z.object({ type: z.enum(["hello", "bye", "next", "back", "restart", "end", "swap", "media"]) }),
   z.object({ type: z.literal("choose"), index: z.number().int().min(0) }),
 ]);
 export type PresenterCommand = z.infer<typeof presenterCommandSchema>;

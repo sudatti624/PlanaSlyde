@@ -1,13 +1,14 @@
 import { createDocument } from "@/engine/factory";
 import type { PlanaDocument } from "@/engine/model";
+import { isMediaAsset } from "@/engine/media";
 import { NewerSchemaError } from "@/engine/migrations";
-import { deserializeDocument, DocumentFormatError, serializeDocument, type Files } from "@/engine/serialize";
+import { deserializeDocument, DocumentFormatError, mediaPaths, serializeDocument } from "@/engine/serialize";
 import { textsOf } from "@/engine/table";
 import type { MessageKey } from "@/i18n/messages";
-import { platform, PlatformError } from "@/platform";
+import { platform, PlatformError, type StoredProject } from "@/platform";
 import { loadFonts } from "@/renderer/text";
 import { finishTextEditing, fitText } from "./actions";
-import { assetBytes, registerAsset } from "./assets";
+import { assetBytes, registerAsset, registerMedia } from "./assets";
 import { closeDocument, documentStore, hasUnsavedChanges, loadDocument } from "./documentStore";
 import { editorStore, notify } from "./editorStore";
 import { warnAboutMissingFonts } from "./fonts";
@@ -38,12 +39,14 @@ export async function newProject(size: { width: number; height: number }, templa
   show({ ...doc, slides }, null);
 }
 
-async function openFiles(read: () => Promise<Files>, path: string | null): Promise<boolean> {
+async function openFiles(read: () => Promise<StoredProject>, path: string | null): Promise<boolean> {
   try {
-    const { doc, assets } = deserializeDocument(await read());
-    for (const [id, bytes] of assets) {
-      const info = doc.assets[id];
-      if (info) registerAsset(info, bytes);
+    const { files, media } = await read();
+    const { doc, assets } = deserializeDocument(files, media);
+    for (const info of Object.values(doc.assets)) {
+      const bytes = assets.get(info.id);
+      if (isMediaAsset(info)) registerMedia(info);
+      else if (bytes) registerAsset(info, bytes);
     }
     await loadFonts(textNodes(doc));
     show(doc, path);
@@ -101,7 +104,7 @@ export async function saveProject(saveAs = false): Promise<boolean> {
   try {
     const path = (saveAs ? null : documentStore.getState().path) ?? (await platform.pickSavePath(doc.title));
     if (!path) return false;
-    await platform.writeProject(path, serializeDocument(doc, assetBytes, await coverThumbnail(doc)));
+    await platform.writeProject(path, { files: serializeDocument(doc, assetBytes, await coverThumbnail(doc)), media: new Set(mediaPaths(doc)) });
     // Changes made while writing stay marked as unsaved.
     documentStore.setState({ saved: doc, path });
     return true;

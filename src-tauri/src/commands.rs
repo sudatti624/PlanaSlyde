@@ -5,6 +5,7 @@ use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 use crate::access::{Access, RecentProject};
 use crate::container::{self, LIMITS};
 use crate::error::{Error, Result};
+use crate::media::{Media, Picked, PickedFile};
 use crate::recovery::{Recovery, Snapshot};
 
 /// The project passed on the command line, e.g. by double-clicking a file.
@@ -72,26 +73,35 @@ pub fn pick_save_path(
 }
 
 #[tauri::command(async)]
-pub fn read_project(access: State<'_, Access>, path: String) -> Result<Response> {
+pub fn read_project(
+    access: State<'_, Access>,
+    media: State<'_, Media>,
+    path: String,
+) -> Result<Response> {
     let path = access.check(&path)?;
-    let entries = container::read_file(&path, &LIMITS)?;
+    let project = container::read_file(&path, &LIMITS, Some(&media))?;
     access.grant(&path);
     // Failing to update the recent list must not prevent opening the project.
     let _ = access.remember(&path);
-    container::encode_frame(&entries).map(Response::new)
+    container::encode_frame(&project).map(Response::new)
 }
 
 /// Reads a project from bytes, for files dropped onto the window.
 #[tauri::command(async)]
-pub fn parse_project(request: Request<'_>) -> Result<Response> {
-    container::encode_frame(&container::read_bytes(body(&request)?)?).map(Response::new)
+pub fn parse_project(media: State<'_, Media>, request: Request<'_>) -> Result<Response> {
+    let project = container::read_bytes(body(&request)?, Some(&media))?;
+    container::encode_frame(&project).map(Response::new)
 }
 
 #[tauri::command(async)]
-pub fn write_project(access: State<'_, Access>, request: Request<'_>) -> Result<()> {
-    let (path, entries) = container::decode_frame(body(&request)?)?;
+pub fn write_project(
+    access: State<'_, Access>,
+    media: State<'_, Media>,
+    request: Request<'_>,
+) -> Result<()> {
+    let (path, project) = container::decode_frame(body(&request)?)?;
     let path = access.check(&path.ok_or(Error::BadRequest)?)?;
-    container::write_file(&path, &entries, &LIMITS)?;
+    container::write_file(&path, &project, &LIMITS, &media)?;
     let _ = access.remember(&path);
     Ok(())
 }
@@ -115,7 +125,7 @@ pub fn recent_thumbnail(access: State<'_, Access>, path: String) -> Result<Respo
 pub struct RecoveryState(pub Option<Recovery>);
 
 impl RecoveryState {
-    fn get(&self) -> Result<&Recovery> {
+    pub fn get(&self) -> Result<&Recovery> {
         self.0.as_ref().ok_or(Error::AccessDenied)
     }
 }
@@ -124,13 +134,14 @@ impl RecoveryState {
 pub fn store_recovery(
     access: State<'_, Access>,
     recovery: State<'_, RecoveryState>,
+    media: State<'_, Media>,
     request: Request<'_>,
 ) -> Result<()> {
-    let (path, entries) = container::decode_frame(body(&request)?)?;
+    let (path, project) = container::decode_frame(body(&request)?)?;
     if let Some(path) = &path {
         access.check(path)?;
     }
-    recovery.get()?.store(path, &entries)
+    recovery.get()?.store(path, &project, &media)
 }
 
 #[tauri::command(async)]
@@ -147,13 +158,68 @@ pub fn find_recovery(recovery: State<'_, RecoveryState>) -> Result<Option<Snapsh
 pub fn read_recovery(
     access: State<'_, Access>,
     recovery: State<'_, RecoveryState>,
+    media: State<'_, Media>,
     id: String,
 ) -> Result<Response> {
-    let (snapshot, entries) = recovery.get()?.read(&id)?;
+    let (snapshot, project) = recovery.get()?.read(&id, &media)?;
     if let Some(path) = snapshot.path {
         access.grant(path.as_ref());
     }
-    container::encode_frame(&entries).map(Response::new)
+    container::encode_frame(&project).map(Response::new)
+}
+
+/// Lets the user choose pictures, video and audio. Empty when they cancel.
+#[tauri::command(async)]
+pub fn pick_media(
+    app: AppHandle,
+    window: WebviewWindow,
+    picked: State<'_, Picked>,
+    label: String,
+    extensions: Vec<String>,
+) -> Result<Vec<PickedFile>> {
+    let extensions: Vec<&str> = extensions.iter().map(String::as_str).collect();
+    let dialog = app.dialog().file().set_parent(&window).add_filter(label, &extensions);
+    let files = dialog.blocking_pick_files().unwrap_or_default();
+    let paths = files.into_iter().map(|f| f.into_path().map_err(|_| Error::BadRequest));
+    picked.set(paths.collect::<Result<_>>()?)
+}
+
+#[tauri::command(async)]
+pub fn read_picked(picked: State<'_, Picked>, index: usize) -> Result<Response> {
+    picked.picture(index).map(Response::new)
+}
+
+/// Copies a chosen video or audio file. Returns its SHA-256.
+#[tauri::command(async)]
+pub fn take_picked(
+    media: State<'_, Media>,
+    picked: State<'_, Picked>,
+    index: usize,
+    extension: String,
+) -> Result<String> {
+    media.take(&picked.path(index)?, &extension)
+}
+
+/// Receives a video or audio file in parts, for files without a path.
+#[tauri::command(async)]
+pub fn begin_media(media: State<'_, Media>) -> Result<()> {
+    media.begin()
+}
+
+#[tauri::command(async)]
+pub fn write_media(media: State<'_, Media>, request: Request<'_>) -> Result<()> {
+    media.write(body(&request)?)
+}
+
+/// Returns the SHA-256 of the file, which is its id.
+#[tauri::command(async)]
+pub fn finish_media(media: State<'_, Media>, extension: String) -> Result<String> {
+    media.finish(&extension)
+}
+
+#[tauri::command(async)]
+pub fn cancel_media(media: State<'_, Media>) {
+    media.cancel();
 }
 
 #[tauri::command(async)]

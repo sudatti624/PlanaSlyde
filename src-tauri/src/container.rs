@@ -1,9 +1,9 @@
 //! The `.plana` container: a ZIP file with a manifest that lists every entry
 //! together with its size and SHA-256. Files are treated as untrusted input.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs::File;
-use std::io::{Cursor, Read, Seek, Write};
+use std::io::{Cursor, Read, Seek, Write, sink};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -12,11 +12,22 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::error::{Error, Result};
+use crate::media::{self, Media, copy_hashed};
 
 pub type Entries = BTreeMap<String, Vec<u8>>;
 
+/// The content of a project. Large files stay on disk, see `media.rs`.
+#[derive(Debug, Default, PartialEq)]
+pub struct Project {
+    pub entries: Entries,
+    /// Paths such as `assets/media/<sha256>.mp4`.
+    pub media: BTreeSet<String>,
+}
+
 const FORMAT: &str = "plana";
-const CONTAINER_VERSION: u32 = 1;
+/// 2: video, audio and GIF. Projects without them are still written as version 1.
+const CONTAINER_VERSION: u32 = 2;
+const MEDIA: &str = "assets/media/";
 const MANIFEST: &str = "manifest.json";
 pub const THUMBNAIL: &str = "thumbnails/cover.png";
 
@@ -27,10 +38,21 @@ pub struct Limits {
     pub entry: u64,
     pub json: u64,
     pub total: u64,
+    pub media: u64,
+    pub media_total: u64,
 }
 
-pub const LIMITS: Limits =
-    Limits { archive: 1 << 30, entries: 10_000, entry: 256 << 20, json: 64 << 20, total: 1 << 30 };
+pub const LIMITS: Limits = Limits {
+    archive: 4 << 30,
+    entries: 10_000,
+    entry: 256 << 20,
+    json: 64 << 20,
+    total: 1 << 30,
+    media: media::MAX_FILE,
+    media_total: 3 << 30,
+};
+/// For projects that arrive as bytes instead of a path.
+const MAX_BYTES: usize = 1 << 30;
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -65,25 +87,28 @@ fn is_allowed(name: &str) -> bool {
     match name.split('/').collect::<Vec<_>>().as_slice() {
         ["document.json"] => true,
         ["slides" | "flows", f] => file(f, &["json"]),
-        ["assets", "images", f] => file(f, &["png", "jpg", "webp"]),
+        ["assets", "images", f] => file(f, &["png", "jpg", "webp", "gif"]),
+        ["assets", "media", f] => media::is_name(f),
         ["thumbnails", f] => file(f, &["png"]),
         _ => false,
+    }
+}
+
+fn read_error(e: std::io::Error) -> Error {
+    // Corrupt deflate data and CRC mismatches surface as these kinds.
+    match e.kind() {
+        std::io::ErrorKind::InvalidData
+        | std::io::ErrorKind::InvalidInput
+        | std::io::ErrorKind::UnexpectedEof
+        | std::io::ErrorKind::Other => Error::InvalidFile(e.to_string()),
+        _ => Error::Io(e),
     }
 }
 
 /// Reads at most `limit` bytes, whatever size the ZIP header claims.
 fn read_limited(reader: impl Read, limit: u64) -> Result<Vec<u8>> {
     let mut data = Vec::new();
-    reader.take(limit + 1).read_to_end(&mut data).map_err(|e| {
-        // Corrupt deflate data and CRC mismatches surface as these kinds.
-        match e.kind() {
-            std::io::ErrorKind::InvalidData
-            | std::io::ErrorKind::InvalidInput
-            | std::io::ErrorKind::UnexpectedEof
-            | std::io::ErrorKind::Other => Error::InvalidFile(e.to_string()),
-            _ => Error::Io(e),
-        }
-    })?;
+    reader.take(limit + 1).read_to_end(&mut data).map_err(read_error)?;
     if data.len() as u64 > limit {
         return Err(Error::LimitExceeded("entry size"));
     }
@@ -107,10 +132,13 @@ fn open_archive<R: Read + Seek>(reader: R, limits: &Limits) -> Result<(ZipArchiv
     Ok((archive, manifest))
 }
 
-pub fn read<R: Read + Seek>(reader: R, limits: &Limits) -> Result<Entries> {
+/// Checks everything. Video and audio go to `store`, or nowhere without one.
+pub fn read<R: Read + Seek>(reader: R, limits: &Limits, store: Option<&Media>) -> Result<Project> {
     let (mut archive, manifest) = open_archive(reader, limits)?;
     let mut entries = Entries::new();
+    let mut media = BTreeSet::new();
     let mut total = 0_u64;
+    let mut media_total = 0_u64;
     for index in 0..archive.len() {
         let file = archive.by_index(index)?;
         let name = file.name()?.into_owned();
@@ -120,13 +148,33 @@ pub fn read<R: Read + Seek>(reader: R, limits: &Limits) -> Result<Entries> {
         if !file.is_file() || !is_allowed(&name) {
             return Err(Error::InvalidFile(format!("unexpected entry {name:?}")));
         }
-        let limit = if name.ends_with(".json") { limits.json } else { limits.entry };
-        let data = read_limited(file, limit.min(limits.total - total))?;
-        total += data.len() as u64;
         let record = manifest
             .files
             .get(&name)
             .ok_or_else(|| Error::InvalidFile(format!("{name} is not in the manifest")))?;
+        if let Some(short) = name.strip_prefix(MEDIA) {
+            let limit = limits.media.min(limits.media_total - media_total);
+            let mut target = store.map(Media::temporary).transpose()?;
+            let mut nowhere = sink();
+            let out: &mut dyn Write = target.as_mut().map_or(&mut nowhere, |t| t as &mut dyn Write);
+            let (size, hash) = copy_hashed(file, out, limit)
+                .map_err(read_error)?
+                .ok_or(Error::LimitExceeded("media size"))?;
+            media_total += size;
+            if record.size != size || record.sha256 != hash || !short.starts_with(&hash) {
+                return Err(Error::InvalidFile(format!("{name} is damaged")));
+            }
+            if let (Some(store), Some(target)) = (store, target) {
+                store.keep(target, short)?;
+            }
+            if !media.insert(name) {
+                return Err(Error::InvalidFile("duplicate entry".into()));
+            }
+            continue;
+        }
+        let limit = if name.ends_with(".json") { limits.json } else { limits.entry };
+        let data = read_limited(file, limit.min(limits.total - total))?;
+        total += data.len() as u64;
         if record.size != data.len() as u64 || record.sha256 != hash(&data) {
             return Err(Error::InvalidFile(format!("{name} is damaged")));
         }
@@ -134,18 +182,18 @@ pub fn read<R: Read + Seek>(reader: R, limits: &Limits) -> Result<Entries> {
             return Err(Error::InvalidFile("duplicate entry".into()));
         }
     }
-    if entries.len() != manifest.files.len() {
+    if entries.len() + media.len() != manifest.files.len() {
         return Err(Error::InvalidFile("entries are missing".into()));
     }
-    Ok(entries)
+    Ok(Project { entries, media })
 }
 
-pub fn read_file(path: &Path, limits: &Limits) -> Result<Entries> {
+pub fn read_file(path: &Path, limits: &Limits, store: Option<&Media>) -> Result<Project> {
     let file = File::open(path)?;
     if file.metadata()?.len() > limits.archive {
         return Err(Error::LimitExceeded("file size"));
     }
-    read(std::io::BufReader::new(file), limits)
+    read(std::io::BufReader::new(file), limits, store)
 }
 
 /// Reads only the cover image, for the list of recent projects.
@@ -154,17 +202,30 @@ pub fn read_thumbnail(path: &Path) -> Result<Vec<u8>> {
     read_limited(archive.by_name(THUMBNAIL)?, 4 << 20)
 }
 
-pub fn write<W: Write + Seek>(writer: W, entries: &Entries) -> Result<W> {
+pub fn write<W: Write + Seek>(writer: W, project: &Project, store: &Media) -> Result<W> {
     let mut files = BTreeMap::new();
-    for (name, data) in entries {
-        if !is_allowed(name) {
+    for (name, data) in &project.entries {
+        if !is_allowed(name) || name.starts_with(MEDIA) {
             return Err(Error::InvalidFile(format!("unexpected entry {name:?}")));
         }
         files.insert(name.clone(), FileRecord { size: data.len() as u64, sha256: hash(data) });
     }
+    let mut media = Vec::new();
+    for name in &project.media {
+        let short = name.strip_prefix(MEDIA).ok_or(Error::BadRequest)?;
+        let file = File::open(store.find(short)?)?;
+        // Files are stored under their hash. Reading the result back checks it.
+        let sha256 = short.split('.').next().unwrap_or_default().to_owned();
+        files.insert(name.clone(), FileRecord { size: file.metadata()?.len(), sha256 });
+        media.push((name, file));
+    }
     let manifest = Manifest {
         format: FORMAT.into(),
-        container_version: CONTAINER_VERSION,
+        container_version: if media.is_empty() && !files.keys().any(|n| n.ends_with(".gif")) {
+            1
+        } else {
+            CONTAINER_VERSION
+        },
         app_version: env!("CARGO_PKG_VERSION").into(),
         files,
     };
@@ -172,30 +233,42 @@ pub fn write<W: Write + Seek>(writer: W, entries: &Entries) -> Result<W> {
 
     let mut zip = ZipWriter::new(writer);
     let deflate = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-    // Images are already compressed.
-    let store = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    // Pictures, video and audio are already compressed.
+    let plain = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
     zip.start_file(MANIFEST, deflate)?;
     zip.write_all(&manifest)?;
-    for (name, data) in entries {
-        zip.start_file(name.as_str(), if name.ends_with(".json") { deflate } else { store })?;
+    for (name, data) in &project.entries {
+        zip.start_file(name.as_str(), if name.ends_with(".json") { deflate } else { plain })?;
         zip.write_all(data)?;
+    }
+    for (name, mut file) in media {
+        zip.start_file(name.as_str(), plain)?;
+        std::io::copy(&mut file, &mut zip)?;
     }
     Ok(zip.finish()?)
 }
 
 /// Writes to a temporary file in the same folder, reads it back, then replaces
 /// the target. A crash at any point leaves the previous file untouched.
-pub fn write_file(path: &Path, entries: &Entries, limits: &Limits) -> Result<()> {
-    let total: u64 = entries.values().map(|d| d.len() as u64).sum();
-    if total > limits.total || entries.len() >= limits.entries {
+pub fn write_file(path: &Path, project: &Project, limits: &Limits, store: &Media) -> Result<()> {
+    let total: u64 = project.entries.values().map(|d| d.len() as u64).sum();
+    let mut media_total = 0;
+    for name in &project.media {
+        let short = name.strip_prefix(MEDIA).ok_or(Error::BadRequest)?;
+        media_total += store.find(short)?.metadata()?.len();
+    }
+    if total > limits.total
+        || media_total > limits.media_total
+        || project.entries.len() + project.media.len() >= limits.entries
+    {
         return Err(Error::LimitExceeded("project size"));
     }
     let folder = path.parent().ok_or(Error::BadRequest)?;
     let mut temp = tempfile::Builder::new().prefix(".plana-").suffix(".tmp").tempfile_in(folder)?;
-    write(temp.as_file_mut(), entries)?;
+    write(temp.as_file_mut(), project, store)?;
     temp.as_file().sync_all()?;
-    let written = read_file(temp.path(), limits)?;
-    if written != *entries {
+    let written = read_file(temp.path(), limits, None)?;
+    if written != *project {
         return Err(Error::InvalidFile("verification after writing failed".into()));
     }
     temp.persist(path).map_err(|e| Error::Io(e.error))?;
@@ -206,6 +279,8 @@ pub fn write_file(path: &Path, entries: &Entries, limits: &Limits) -> Result<()>
 struct FrameHeader {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     path: Option<String>,
+    #[serde(default)]
+    media: BTreeSet<String>,
     entries: Vec<FrameEntry>,
 }
 
@@ -217,9 +292,11 @@ struct FrameEntry {
 
 /// Packs entries for the binary IPC channel:
 /// `u32 LE header length | JSON header | data of all entries`.
-pub fn encode_frame(entries: &Entries) -> Result<Vec<u8>> {
+pub fn encode_frame(project: &Project) -> Result<Vec<u8>> {
+    let entries = &project.entries;
     let header = FrameHeader {
         path: None,
+        media: project.media.clone(),
         entries: entries
             .iter()
             .map(|(n, d)| FrameEntry { name: n.clone(), size: d.len() })
@@ -235,7 +312,7 @@ pub fn encode_frame(entries: &Entries) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-pub fn decode_frame(frame: &[u8]) -> Result<(Option<String>, Entries)> {
+pub fn decode_frame(frame: &[u8]) -> Result<(Option<String>, Project)> {
     let (length, rest) = frame.split_first_chunk::<4>().ok_or(Error::BadRequest)?;
     let (header, mut data) =
         rest.split_at_checked(u32::from_le_bytes(*length) as usize).ok_or(Error::BadRequest)?;
@@ -250,26 +327,43 @@ pub fn decode_frame(frame: &[u8]) -> Result<(Option<String>, Entries)> {
         }
         entries.insert(entry.name, content.to_vec());
     }
-    if data.is_empty() { Ok((header.path, entries)) } else { Err(Error::BadRequest) }
+    if !data.is_empty() {
+        return Err(Error::BadRequest);
+    }
+    Ok((header.path, Project { entries, media: header.media }))
 }
 
-pub fn read_bytes(data: &[u8]) -> Result<Entries> {
-    if data.len() as u64 > LIMITS.archive {
+pub fn read_bytes(data: &[u8], store: Option<&Media>) -> Result<Project> {
+    if data.len() > MAX_BYTES {
         return Err(Error::LimitExceeded("file size"));
     }
-    read(Cursor::new(data), &LIMITS)
+    read(Cursor::new(data), &LIMITS, store)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn sample() -> Entries {
-        Entries::from([
+    fn media() -> (tempfile::TempDir, Media) {
+        let dir = tempfile::tempdir().unwrap();
+        let media = Media::new(dir.path().join("media"));
+        (dir, media)
+    }
+
+    fn read_bytes(data: &[u8]) -> Result<Project> {
+        super::read_bytes(data, None)
+    }
+
+    fn project(entries: Entries) -> Project {
+        Project { entries, media: BTreeSet::new() }
+    }
+
+    fn sample() -> Project {
+        project(Entries::from([
             ("document.json".into(), br#"{"title":"\u65e5\u672c"}"#.to_vec()),
             ("slides/a-1.json".into(), b"{}".to_vec()),
             ("assets/images/ff00.png".into(), vec![7; 5000]),
-        ])
+        ]))
     }
 
     /// Builds an archive without any of the checks done by `write`.
@@ -308,9 +402,38 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("日本語 テスト.plana");
         std::fs::write(&path, b"previous").unwrap();
-        write_file(&path, &sample(), &LIMITS).unwrap();
-        assert_eq!(read_file(&path, &LIMITS).unwrap(), sample());
+        write_file(&path, &sample(), &LIMITS, &media().1).unwrap();
+        assert_eq!(read_file(&path, &LIMITS, None).unwrap(), sample());
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "no temporary files remain");
+    }
+
+    #[test]
+    fn media_goes_from_folder_to_folder() {
+        let (dir, from) = media();
+        from.begin().unwrap();
+        from.write(&[9; 3000]).unwrap();
+        let name = format!("{MEDIA}{}.mp4", from.finish("mp4").unwrap());
+        let mut sample = sample();
+        sample.media.insert(name.clone());
+        let path = dir.path().join("a.plana");
+        write_file(&path, &sample, &LIMITS, &from).unwrap();
+        let (_other, to) = media();
+        assert_eq!(read_file(&path, &LIMITS, Some(&to)).unwrap(), sample);
+        let file = to.find(name.strip_prefix(MEDIA).unwrap()).unwrap();
+        assert_eq!(std::fs::read(file).unwrap(), [9; 3000]);
+
+        let small = Limits { media: 100, ..LIMITS };
+        assert!(matches!(read_file(&path, &small, None), Err(Error::LimitExceeded(_))));
+        let small = Limits { media_total: 100, ..LIMITS };
+        assert!(write_file(&path, &sample, &small, &from).is_err());
+        assert!(write_file(&path, &sample, &LIMITS, &media().1).is_err(), "the file is missing");
+
+        // A name that does not belong to the content.
+        let wrong = format!("{MEDIA}{}.mp4", "0".repeat(64));
+        assert!(matches!(
+            read_bytes(&with_manifest(&[(&wrong, b"x")])),
+            Err(Error::InvalidFile(_))
+        ));
     }
 
     #[test]
@@ -318,10 +441,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.plana");
         std::fs::write(&path, b"previous").unwrap();
-        let bad = Entries::from([("../evil.json".into(), vec![])]);
-        assert!(write_file(&path, &bad, &LIMITS).is_err());
+        let (_folder, store) = media();
+        let bad = project(Entries::from([("../evil.json".into(), vec![])]));
+        assert!(write_file(&path, &bad, &LIMITS, &store).is_err());
         let tiny = Limits { total: 10, ..LIMITS };
-        assert!(matches!(write_file(&path, &sample(), &tiny), Err(Error::LimitExceeded(_))));
+        assert!(matches!(
+            write_file(&path, &sample(), &tiny, &store),
+            Err(Error::LimitExceeded(_))
+        ));
         assert_eq!(std::fs::read(&path).unwrap(), b"previous");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
@@ -352,7 +479,7 @@ mod tests {
         let bomb = vec![0_u8; 3 << 20];
         let data = with_manifest(&[("assets/images/a.png", &bomb), ("assets/images/b.png", &bomb)]);
         assert!(data.len() < 100_000);
-        let read_with = |limits: Limits| read(Cursor::new(&data), &limits);
+        let read_with = |limits: Limits| read(Cursor::new(&data), &limits, None);
         assert!(read_with(LIMITS).is_ok());
         assert!(matches!(
             read_with(Limits { entry: 1 << 20, ..LIMITS }),
@@ -367,7 +494,7 @@ mod tests {
 
     #[test]
     fn detects_damage_and_inconsistent_manifests() {
-        let mut data = write(Cursor::new(Vec::new()), &sample()).unwrap().into_inner();
+        let mut data = write(Cursor::new(Vec::new()), &sample(), &media().1).unwrap().into_inner();
         let position = data.windows(100).position(|w| w == [7; 100]).unwrap();
         data[position] = 8;
         assert!(matches!(read_bytes(&data), Err(Error::InvalidFile(_))));
@@ -384,10 +511,10 @@ mod tests {
 
     #[test]
     fn reports_newer_containers() {
-        let manifest = manifest_for(&[], 2);
+        let manifest = manifest_for(&[], 3);
         assert!(matches!(
             read_bytes(&raw_zip(&[(MANIFEST, &manifest)])),
-            Err(Error::NewerVersion(2))
+            Err(Error::NewerVersion(3))
         ));
     }
 

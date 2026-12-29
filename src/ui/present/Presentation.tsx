@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, NotebookText, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, NotebookText, Pause, Play, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { currentDocument, documentStore } from "@/editor/documentStore";
 import { editorStore, notify, type PresentingState } from "@/editor/editorStore";
@@ -11,7 +11,7 @@ import { platform } from "@/platform";
 import { PlayerRenderer } from "@/renderer/PlayerRenderer";
 import { useEditor, useT } from "../hooks";
 import { cn } from "../primitives/cn";
-import { BACK_KEYS, NEXT_KEYS } from "./keys";
+import { BACK_KEYS, MEDIA_KEY, NEXT_KEYS } from "./keys";
 
 const exit = () => editorStore.setState({ presenting: null });
 const IDLE_MS = 2200;
@@ -47,6 +47,7 @@ function Stage({ presenting, doc }: { presenting: PresentingState; doc: PlanaDoc
         if (p && !p.next()) exit();
       } else if (command.type === "back") p?.back();
       else if (command.type === "restart") p?.restart();
+      else if (command.type === "media") p?.toggleMedia();
       else if (command.type === "choose") p?.choose(command.index);
     });
     link.current = opened;
@@ -88,7 +89,7 @@ function Stage({ presenting, doc }: { presenting: PresentingState; doc: PlanaDoc
           // A preview closes by itself after its only transition.
           if (edge && !next.moving && !next.animating && next.slideId === edge.to) timer = setTimeout(exit, PREVIEW_HOLD_MS);
         };
-        const p = new Player(renderer, doc, slideId, onChange, window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+        const p = new Player(renderer, doc, slideId, onChange, window.matchMedia("(prefers-reduced-motion: reduce)").matches, edge === undefined);
         const observer = new ResizeObserver(([entry]) => entry && renderer.resize(entry.contentRect.width, entry.contentRect.height));
         observer.observe(element);
         renderer.resize(element.clientWidth, element.clientHeight);
@@ -121,6 +122,7 @@ function Stage({ presenting, doc }: { presenting: PresentingState; doc: PlanaDoc
         if (!e.repeat && !p.next()) exit();
       } else if (BACK_KEYS.has(e.key)) p.back();
       else if (e.key === "Home") p.restart();
+      else if (e.key.toLowerCase() === MEDIA_KEY) p.toggleMedia();
       else if (/^[1-9]$/.test(e.key)) p.choose(Number(e.key) - 1);
     };
     window.addEventListener("keydown", onKey, { signal, capture: true });
@@ -179,8 +181,17 @@ function Stage({ presenting, doc }: { presenting: PresentingState; doc: PlanaDoc
       data-animating={state?.animating}
       data-step={state?.step}
       className={cn("fixed inset-0 z-50 overflow-hidden bg-black outline-none", !active && "cursor-none")}
-      onPointerMove={(e) => (e.movementX !== 0 || e.movementY !== 0) && wake()}
-      onClick={next}
+      data-media={state?.media}
+      onPointerMove={(e) => {
+        if (e.movementX === 0 && e.movementY === 0) return;
+        wake();
+        e.currentTarget.style.cursor = player.current?.mediaAt(e.clientX, e.clientY) ? "pointer" : "";
+      }}
+      onClick={(e) => {
+        const media = player.current?.mediaAt(e.clientX, e.clientY);
+        if (media) player.current?.toggleMedia(media);
+        else next();
+      }}
       onContextMenu={(e) => {
         e.preventDefault();
         if (!edgeId) player.current?.back();
@@ -201,6 +212,7 @@ function Stage({ presenting, doc }: { presenting: PresentingState; doc: PlanaDoc
               <kbd className="font-sans opacity-60">{i + 1}</kbd><span className="truncate">{doc.slides[e.to]?.name}</span>
             </button>
           ))}
+          {state && state.media !== "none" && <button type="button" tabIndex={-1} className={button} aria-label={t(state.media === "playing" ? "mediaPause" : "mediaPlay")} title="K" onClick={() => player.current?.toggleMedia()}>{state.media === "playing" ? <Pause aria-hidden /> : <Play aria-hidden />}</button>}
           {!presenterOpen && <button type="button" tabIndex={-1} className={button} aria-label={t("presenterOpen")} title={t("presenterOpen")} onClick={() => void openPresenter()}><NotebookText aria-hidden /></button>}
           <button type="button" tabIndex={-1} className={button} aria-label={t("endPresentation")} onClick={exit}><X aria-hidden /></button>
         </div>

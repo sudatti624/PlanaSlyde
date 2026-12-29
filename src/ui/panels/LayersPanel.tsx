@@ -1,4 +1,4 @@
-import { Eye, EyeOff, Image, Lock, LockOpen, Type, ChevronDown, ChevronRight, Table } from "lucide-react";
+import { Eye, EyeOff, Film, Image, Volume2, Lock, LockOpen, Type, ChevronDown, ChevronRight, Table } from "lucide-react";
 import { useState } from "react";
 import { CHART_ICONS } from "../editor/ChartTools";
 import { moveLayer, updateNodes } from "@/editor/actions";
@@ -14,6 +14,8 @@ function NodeIcon({ node }: { node: SceneNode }) {
   const style = "size-4 shrink-0 stroke-[1.75] text-ink-soft";
   if (node.type === "text") return <Type aria-hidden className={style} />;
   if (node.type === "image") return <Image aria-hidden className={style} />;
+  if (node.type === "video") return <Film aria-hidden className={style} />;
+  if (node.type === "audio") return <Volume2 aria-hidden className={style} />;
   if (node.type === "table") return <Table aria-hidden className={style} />;
   if (node.type === "chart") {
     const { icon: Kind } = CHART_ICONS[node.kind];

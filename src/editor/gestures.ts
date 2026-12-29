@@ -75,8 +75,8 @@ export function resizeGesture(start: PointerInput, handle: Handle, slide: Slide,
   const ids = nodes.map((n) => n.id);
   const single = nodes.length === 1 ? nodes[0] : undefined;
   const corner = handle.length === 2;
-  // Images keep their proportions by default, everything else while Shift is held.
-  const proportional = single?.type === "image" && corner;
+  // Images, videos and audio buttons keep their proportions by default, everything else while Shift is held.
+  const proportional = (single?.type === "image" || single?.type === "video" || single?.type === "audio") && corner;
   // Scaling rotated members on one axis only would shear them.
   const uniform = !single && nodes.some((n) => n.rotation % 90 !== 0);
   const targets = [{ x: 0, y: 0, ...size }, ...slide.nodes.filter((n) => n.visible && !ids.includes(n.id)).map(boundsOf)];

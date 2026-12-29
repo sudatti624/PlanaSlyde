@@ -3,6 +3,7 @@ import { connect, defaultRoute, insertAfter, moveInFlow, removeFromFlow } from "
 import { boundsOf, unionBounds, type Rect } from "./geometry";
 import { copyGroups, selectionUnits } from "./groups";
 import { createId } from "./id";
+import { assetsOf } from "./media";
 import type { AssetInfo, PlanaDocument, SceneNode, Slide } from "./model";
 
 export function updateSlide(doc: PlanaDocument, slideId: string, change: (slide: Slide) => Slide): PlanaDocument {
@@ -200,6 +201,6 @@ export const addAsset = (doc: PlanaDocument, asset: AssetInfo): PlanaDocument =>
 
 export function usedAssetIds(doc: PlanaDocument): Set<string> {
   const used = new Set<string>();
-  for (const slide of Object.values(doc.slides)) for (const n of slide.nodes) if (n.type === "image") used.add(n.assetId);
+  for (const slide of Object.values(doc.slides)) for (const n of slide.nodes) for (const id of assetsOf(n)) used.add(id);
   return used;
 }

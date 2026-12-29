@@ -143,6 +143,17 @@ test("lets an AI application build, check, preview and undo", async () => {
     const graph = await call("get_slide_preview", { slideId: summary, width: 1280, format: "png" });
     writeFileSync("test-results/mcp-chart.png", Buffer.from(graph.content.find((c) => c.type === "image")?.data ?? "", "base64"));
 
+    // Video can only be added by the user. How it plays is open to everyone.
+    await page.getByRole("button", { name: /\(3\/3\)$/ }).click();
+    await page.locator('input[type="file"]').setInputFiles("e2e/media/colors.mp4");
+    const film = async () => ((await ok("get_slide", { slideId: summary })) as unknown as { objects: { id: string; type: string }[] }).objects.find((o) => o.type === "video");
+    await expect.poll(async () => (await film())?.type).toBe("video");
+    const filmId = (await film())?.id;
+    await ok("update_objects", { slideId: summary, objects: [{ id: filmId, playback: { start: "click", from: 500 }, cornerRadius: 20 }] });
+    expect(await film()).toMatchObject({ playback: { start: "click", from: 500, to: null, volume: 1 }, cornerRadii: [20, 20, 20, 20] });
+    expect((await call("update_objects", { slideId: summary, objects: [{ id: filmId, playback: { to: 100 } }] })).content[0]?.text).toContain("later than from");
+    expect((await call("update_objects", { slideId: summary, objects: [{ id: filmId, across: true }] })).content[0]?.text).toContain("does not apply");
+
     // Mistakes are explained and change nothing.
     const stale = await call("update_slide", { slideId: intro, name: "x", ifRevision: added.revision });
     expect(stale).toMatchObject({ isError: true });

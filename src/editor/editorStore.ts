@@ -34,6 +34,8 @@ export interface EditorState {
   cells: { nodeId: string; from: CellAddress; to: CellAddress } | null;
   zoom: number;
   notices: readonly Notice[];
+  /** A video or audio file on its way into the project. part: from 0 to 1, or null when it is not known. */
+  importing: { name: string; part: number | null } | null;
   /** Resolves the pending "unsaved changes" question. */
   confirm: ((answer: "save" | "discard" | "cancel") => void) | null;
   /** Unsaved work found at startup that the user has not decided on yet. */
@@ -58,6 +60,7 @@ export const editorStore = createStore<EditorState>()(() => ({
   cells: null,
   zoom: 1,
   notices: [],
+  importing: null,
   confirm: null,
   recovery: null,
   exportOpen: false,

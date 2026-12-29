@@ -8,8 +8,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::container::{self, Entries, LIMITS};
+use crate::container::{self, LIMITS, Project};
 use crate::error::{Error, Result};
+use crate::media::Media;
 
 pub struct Recovery {
     folder: PathBuf,
@@ -41,6 +42,13 @@ fn remove(path: &Path) -> Result<()> {
     }
 }
 
+fn remove_folder(path: &Path) -> Result<()> {
+    match std::fs::remove_dir_all(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
+    }
+}
+
 impl Recovery {
     pub fn start(folder: PathBuf) -> Result<Self> {
         std::fs::create_dir_all(&folder)?;
@@ -61,13 +69,28 @@ impl Recovery {
         Ok(self.folder.join(format!("{id}.{extension}")))
     }
 
-    pub fn store(&self, path: Option<String>, entries: &Entries) -> Result<()> {
+    pub fn store(&self, path: Option<String>, project: &Project, media: &Media) -> Result<()> {
         let _guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
         let snapshot = Snapshot { id: self.id.clone(), path, saved_at: now() };
         let info = serde_json::to_vec(&snapshot).map_err(|_| Error::BadRequest)?;
-        container::write_file(&self.file(&self.id, "plana")?, entries, &LIMITS)?;
+        // Video and audio stay where they are, see `media_folder`. Copying them every few seconds
+        // would be far too much.
+        let light = Project { entries: project.entries.clone(), media: Default::default() };
+        container::write_file(&self.file(&self.id, "plana")?, &light, &LIMITS, media)?;
         std::fs::write(self.file(&self.id, "json")?, info)?;
         Ok(())
+    }
+
+    /// Where this app keeps video and audio. It outlives a crash, together with the snapshot.
+    pub fn media_folder(&self) -> PathBuf {
+        self.folder.join(format!("{}.media", self.id))
+    }
+
+    /// Before the app ends. The files are still needed when work was left behind.
+    pub fn clear_media(&self) {
+        if self.file(&self.id, "json").is_ok_and(|p| !p.exists()) {
+            let _ = remove_folder(&self.media_folder());
+        }
     }
 
     pub fn clear(&self) -> Result<()> {
@@ -106,19 +129,25 @@ impl Recovery {
                 }
                 Some(_) => {}
                 // Left by an app that ended normally.
-                None => remove(&path)?,
+                None => {
+                    remove_folder(&self.file(id, "media")?)?;
+                    remove(&path)?;
+                }
             }
         }
         Ok(newest)
     }
 
-    pub fn read(&self, id: &str) -> Result<(Snapshot, Entries)> {
+    pub fn read(&self, id: &str, media: &Media) -> Result<(Snapshot, Project)> {
         if !self.is_abandoned(id) {
             return Err(Error::AccessDenied);
         }
         let info = std::fs::read(self.file(id, "json")?)?;
         let snapshot = serde_json::from_slice(&info).map_err(|_| Error::BadRequest)?;
-        Ok((snapshot, container::read_file(&self.file(id, "plana")?, &LIMITS)?))
+        let mut project = container::read_file(&self.file(id, "plana")?, &LIMITS, None)?;
+        let names = media.adopt(&self.file(id, "media")?)?;
+        project.media = names.into_iter().map(|n| format!("assets/media/{n}")).collect();
+        Ok((snapshot, project))
     }
 
     pub fn discard(&self, id: &str) -> Result<()> {
@@ -126,6 +155,7 @@ impl Recovery {
             return Err(Error::AccessDenied);
         }
         self.remove_files(id)?;
+        remove_folder(&self.file(id, "media")?)?;
         remove(&self.file(id, "lock")?)
     }
 }
@@ -134,8 +164,9 @@ impl Recovery {
 mod tests {
     use super::*;
 
-    fn entries(text: &str) -> Entries {
-        Entries::from([("document.json".into(), text.as_bytes().to_vec())])
+    fn entries(text: &str) -> Project {
+        let entries = [("document.json".into(), text.as_bytes().to_vec())].into();
+        Project { entries, media: Default::default() }
     }
 
     #[test]
@@ -143,33 +174,45 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let start = |id: &str| Recovery::with_id(dir.path().into(), id.into()).unwrap();
         let crashed = start("1-1");
-        crashed.store(Some("C:/a.plana".into()), &entries("a")).unwrap();
+        let media = Media::new(crashed.media_folder());
+        media.begin().unwrap();
+        media.write(b"film").unwrap();
+        let name = format!("assets/media/{}.mp4", media.finish("mp4").unwrap());
+        let mut work = entries("a");
+        work.media.insert(name);
+        crashed.store(Some("C:/a.plana".into()), &work, &media).unwrap();
+        crashed.clear_media();
         let current = start("2-2");
-        current.store(None, &entries("b")).unwrap();
+        let own = Media::new(current.media_folder());
+        current.store(None, &entries("b"), &own).unwrap();
         assert_eq!(current.find().unwrap(), None, "the first app is still running");
-        assert!(current.read("1-1").is_err());
+        assert!(current.read("1-1", &own).is_err());
         assert!(current.discard("1-1").is_err());
 
         drop(crashed);
         let found = current.find().unwrap().unwrap();
         assert_eq!((found.id.as_str(), found.path.as_deref()), ("1-1", Some("C:/a.plana")));
-        assert_eq!(current.read("1-1").unwrap().1, entries("a"));
+        assert_eq!(current.read("1-1", &own).unwrap().1, work);
         current.discard("1-1").unwrap();
         assert_eq!(current.find().unwrap(), None);
         current.clear().unwrap();
         current.clear().unwrap();
+        current.clear_media();
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "only the own lock remains");
     }
 
     #[test]
     fn cleans_up_after_apps_that_ended_normally_and_rejects_paths() {
         let dir = tempfile::tempdir().unwrap();
-        drop(Recovery::with_id(dir.path().into(), "1-1".into()).unwrap());
+        let ended = Recovery::with_id(dir.path().into(), "1-1".into()).unwrap();
+        Media::new(ended.media_folder()).temporary().unwrap().keep().unwrap();
+        drop(ended);
         let current = Recovery::with_id(dir.path().into(), "2-2".into()).unwrap();
+        let own = Media::new(current.media_folder());
         assert_eq!(current.find().unwrap(), None);
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
         for id in ["", "../1-1", "a", "1/2"] {
-            assert!(current.read(id).is_err());
+            assert!(current.read(id, &own).is_err());
             assert!(current.discard(id).is_err());
         }
     }

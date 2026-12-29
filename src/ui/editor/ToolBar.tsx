@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { DropdownMenu, Popover } from "radix-ui";
 import { useRef } from "react";
-import { addSlide, alignSelection, distributeSelection, groupSelection, insertImages, isBold, restackSelection, styleText, toggleText, ungroupSelection, updateSelection } from "@/editor/actions";
+import { addSlide, alignSelection, distributeSelection, groupSelection, insertFiles, isBold, pickFiles, restackSelection, styleText, toggleText, ungroupSelection, updateSelection } from "@/editor/actions";
 import { redoChange, sealHistory, undoChange } from "@/editor/documentStore";
 import { cellsIn, editorStore, textStyleOf, type Tool } from "@/editor/editorStore";
 import { updateSettings, type RightTab } from "@/editor/settings";
@@ -14,7 +14,7 @@ import type { Alignment, StackMove } from "@/engine/commands";
 import { styleChart } from "@/engine/chart";
 import { styleCells } from "@/engine/table";
 import { canGroup, canUngroup, selectionUnits } from "@/engine/groups";
-import { IMAGE_MIME_TYPES, SHAPE_KINDS, type ListType, type SceneNode, type ShapeKind, type TableNode, type TextNode, type TextStyle } from "@/engine/model";
+import { IMAGE_MIME_TYPES, MEDIA_MIME_TYPES, SHAPE_KINDS, type ListType, type SceneNode, type ShapeKind, type TableNode, type TextNode, type TextStyle } from "@/engine/model";
 import type { MessageKey } from "@/i18n/messages";
 import { useDocumentState, useEditor, useSelectedNodes, useSettings, useSlide, useT } from "../hooks";
 import { Button, IconButton } from "../primitives/Button";
@@ -64,7 +64,8 @@ const resizeText = (up: boolean) =>
 
 function colorOf(n: SceneNode): string | null {
   if (n.type === "text" || n.type === "table" || n.type === "chart") return textStyleOf(n, editorStore.getState())?.color ?? null;
-  if (n.type === "image") return null;
+  if (n.type === "image" || n.type === "video") return null;
+  if (n.type === "audio") return n.color;
   if (n.shape === "line") return n.stroke?.color ?? null;
   return n.fill?.type === "solid" ? n.fill.color : (n.fill?.stops[0]?.color ?? "#FFFFFF");
 }
@@ -73,7 +74,8 @@ const setColor = (color: string) =>
     if (n.type === "text") return { ...n, style: { ...n.style, color } };
     if (n.type === "table") return styleCells(n, cellsIn(n, editorStore.getState()), { color });
     if (n.type === "chart") return styleChart(n, { color });
-    if (n.type === "image") return n;
+    if (n.type === "image" || n.type === "video") return n;
+    if (n.type === "audio") return { ...n, color };
     if (n.shape === "line") return { ...n, stroke: { opacity: 1, width: 6, ...n.stroke, color } };
     return { ...n, fill: { type: "solid", color, opacity: n.fill?.opacity ?? 1 } };
   }, "bar-color");
@@ -100,8 +102,8 @@ function Insert() {
       <Tip label={t("toolText")} shortcut={shortcutOf("text")}>
         <Button className="px-2.5" aria-label={t("toolText")} aria-pressed={tool === "text"} data-active={tool === "text"} onClick={() => setTool("text")}><Type aria-hidden /><span className={widest}>{t("toolText")}</span></Button>
       </Tip>
-      <Tip label={t("toolImage")}>
-        <Button className="px-2.5" aria-label={t("toolImage")} onClick={() => files.current?.click()}><Image aria-hidden /><span className={widest}>{t("toolImage")}</span></Button>
+      <Tip label={t("toolMediaHint")}>
+        <Button className="px-2.5" aria-label={t("toolMedia")} onClick={() => pickFiles() || files.current?.click()}><Image aria-hidden /><span className={widest}>{t("toolMedia")}</span></Button>
       </Tip>
       <DropdownMenu.Root>
         <DropdownMenu.Trigger asChild>
@@ -123,9 +125,9 @@ function Insert() {
         type="file"
         multiple
         hidden
-        accept={IMAGE_MIME_TYPES.join()}
+        accept={[...IMAGE_MIME_TYPES, ...MEDIA_MIME_TYPES, ".m4a", ".mov"].join()}
         onChange={(e) => {
-          void insertImages([...(e.target.files ?? [])]);
+          void insertFiles([...(e.target.files ?? [])]);
           e.target.value = "";
         }}
       />

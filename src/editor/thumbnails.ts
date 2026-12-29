@@ -1,4 +1,5 @@
 import type { PlanaDocument, Slide } from "@/engine/model";
+import { isImageAsset, pictureOf } from "@/engine/media";
 import { textsOf } from "@/engine/table";
 import { assetBytes } from "./assets";
 import type { SceneRenderer } from "@/renderer/SceneRenderer";
@@ -14,9 +15,9 @@ export const setThumbnailRenderer = (r: SceneRenderer | null) => {
 export async function renderThumbnail(slide: Slide, doc: Pick<PlanaDocument, "slideSize" | "assets">, width = WIDTH): Promise<HTMLCanvasElement | null> {
   const fonts = loadFonts(textsOf(slide.nodes));
   const textures = slide.nodes.map((n) => {
-    const info = n.type === "image" ? doc.assets[n.assetId] : undefined;
+    const info = doc.assets[pictureOf(n) ?? ""];
     const bytes = info && assetBytes(info.id);
-    return bytes && renderer?.loadTexture(info.id, bytes, info.mime);
+    return bytes && isImageAsset(info) && renderer?.loadTexture(info.id, bytes, info.mime);
   });
   await Promise.all([fonts, ...textures]);
   return renderer?.snapshot(slide, doc.slideSize, width) ?? null;
