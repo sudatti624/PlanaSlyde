@@ -1,7 +1,7 @@
 {
   "name": "planaslyde",
   "private": true,
-  "version": "0.22.0",
+  "version": "0.23.0",
   "type": "module",
   "license": "GPL-3.0-only",
   "repository": { "type": "git", "url": "git+https://github.com/sudatti624/PlanaSlyde.git" },
@@ -23,6 +23,7 @@
     "tauri": "tauri",
     "app:dev": "tauri dev",
     "app:build": "tauri build",
+    "app:release": "tauri build --config src-tauri/tauri.release.conf.json",
     "app:binary": "tauri build --no-bundle",
     "notices": "node scripts/generate-notices.mjs",
     "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build"

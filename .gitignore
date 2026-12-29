@@ -29,3 +29,7 @@ Thumbs.db
 /.claude/
 /.github/copilot-instructions.md
 /.github/prompts/
+
+# Files for a release
+/release/
+/release-notes.md

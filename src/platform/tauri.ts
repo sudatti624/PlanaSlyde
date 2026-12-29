@@ -1,9 +1,9 @@
-import { convertFileSrc, invoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
+import { Channel, convertFileSrc, invoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { z } from "zod";
 import { decodeFrame, encodeFrame } from "./frame";
-import { PlatformError, type LiveBridge, type LiveCommand, type LiveStatus, type McpBridge, type McpEvent, type McpStatus, type Platform, type PlatformErrorCode, type Presentation, type ProjectVersion, type RecentProject, type RecoverySnapshot, type SourceFile } from "./types";
+import { PlatformError, type FoundUpdate, type LiveBridge, type LiveCommand, type LiveStatus, type McpBridge, type McpEvent, type McpStatus, type Platform, type PlatformErrorCode, type Presentation, type ProjectVersion, type RecentProject, type RecoverySnapshot, type SourceFile } from "./types";
 
 async function call<T>(command: string, args?: InvokeArgs, options?: InvokeOptions): Promise<T> {
   try {
@@ -126,6 +126,11 @@ export const tauriPlatform: Platform = {
     read: async (path, id) => decodeFrame(await call<ArrayBuffer>("read_version", { path, id })),
     keep: (path) => call("keep_version", { path }),
     clear: (path) => call("clear_versions", { path }),
+  },
+  updates: {
+    supported: () => call<boolean>("updates_supported"),
+    find: () => call<FoundUpdate | null>("find_update"),
+    install: (onProgress) => call("install_update", { progress: new Channel<number>(onProgress) }),
   },
   openUrl: (url) => call("open_url", { url }),
   setTitle: (title) => quietly(getCurrentWindow().setTitle(title)),

@@ -4,7 +4,11 @@
 
 PlanaSlyde(プラナスライド)は、Windows 向けのオープンソースのプレゼンテーション作成アプリです。無料で、アカウントは不要です。作ったものはすべて手元のファイル(`.plana`)に保存されます。
 
-> **開発初期段階(0.22.0)です。** スライドの編集、保存、発表、PowerPoint ファイルの読み込みと書き出し、動画の書き出しができますが、足りない機能や不具合があります。できることの一覧は [docs/development-status.md](docs/development-status.md) にあります。
+> **開発初期段階(0.23.0)です。** スライドの編集、保存、発表、PowerPoint ファイルの読み込みと書き出し、動画の書き出しができますが、足りない機能や不具合があります。できることの一覧は [docs/development-status.md](docs/development-status.md) にあります。
+
+![編集画面](docs/images/editor.png)
+
+![動きのタイムライン](docs/images/timeline.png)
 
 ## いまできること
 
@@ -28,6 +32,7 @@ PlanaSlyde(プラナスライド)は、Windows 向けのオープンソースの
 - OBS 連携: 発表をブラウザソースに表示。背景の透過、Stream Deck などからの操作([使い方](docs/live.md)。初期状態は無効)
 - 動き: 出現・強調・退場のプリセット、文字ごとの動き、モーフィング、キーフレーム、タイムライン
 - AI 連携: Claude Code などの AI アプリから編集できる MCP サーバーを内蔵([使い方](docs/mcp/overview.md)。初期状態は無効)
+- プラグイン: 隔離された環境で動く操作の追加([作り方](docs/plugins/README.md))
 - 元に戻す・やり直す、`.plana` ファイルへの保存と読み込み
 - ライト / ダークテーマ、日本語 / 英語の表示
 

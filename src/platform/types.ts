@@ -132,6 +132,17 @@ export interface PresenterWindow {
   close(): Promise<void>;
 }
 
+export interface FoundUpdate { version: string; notes: string }
+
+/** Newer versions of the app. */
+export interface Updates {
+  /** False for builds that cannot check signatures. */
+  supported(): Promise<boolean>;
+  find(): Promise<FoundUpdate | null>;
+  /** Installs what was found last. The app ends when it succeeds. */
+  install(onProgress: (part: number) => void): Promise<void>;
+}
+
 /** Everything the app needs from the operating system. */
 export interface Platform {
   /** False in a plain browser, where projects can be edited but not stored. */
@@ -139,6 +150,7 @@ export interface Platform {
   /** Null where no server can run. */
   readonly mcp: McpBridge | null;
   readonly live: LiveBridge | null;
+  readonly updates: Updates | null;
   readonly exports: Exports;
   readonly media: MediaFiles;
   readonly presenter: PresenterWindow;

@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { documentStore, hasUnsavedChanges } from "./editor/documentStore";
 import { startLive } from "./editor/live";
 import { startMcp } from "./editor/mcp/session";
+import { startUpdates } from "./editor/updates";
 import { mayDiscard, openPath } from "./editor/project";
 import { startRecovery } from "./editor/recovery";
 import { platform } from "./platform";
@@ -19,3 +20,4 @@ platform.onCloseRequested(mayDiscard, () => hasUnsavedChanges(documentStore.getS
 void platform.launchFile().then((path) => (path ? openPath(path) : undefined)).then(startRecovery);
 startMcp();
 startLive();
+void startUpdates().catch(console.warn);

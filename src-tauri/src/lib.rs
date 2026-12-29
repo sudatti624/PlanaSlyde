@@ -11,6 +11,7 @@ mod media;
 mod office;
 mod presenter;
 mod recovery;
+mod updates;
 mod versions;
 
 use std::path::PathBuf;
@@ -35,6 +36,7 @@ pub fn run() {
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         // Lets the player read video and audio in parts. Only the editor window may.
         .register_asynchronous_uri_scheme_protocol("media", |context, request, responder| {
             let app = context.app_handle().clone();
@@ -72,6 +74,7 @@ pub fn run() {
                 app.handle().clone(),
             ));
             app.manage(export::Export::default());
+            app.manage(updates::Updates::default());
             app.manage(presenter::Presenter::default());
             app.manage(LaunchFile(launch.map(|p| p.to_string_lossy().into_owned())));
             // Built here because the configuration cannot allow the paste command of the menu.
@@ -135,6 +138,9 @@ pub fn run() {
             mcp::mcp_remove_client,
             mcp::mcp_set_permissions,
             mcp::mcp_reply,
+            updates::updates_supported,
+            updates::find_update,
+            updates::install_update,
             mcp::mcp_test,
             mcp::mcp_setup,
             mcp::mcp_install,
