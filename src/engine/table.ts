@@ -153,7 +153,7 @@ export function cellFill(t: TableNode, at: CellAddress): string | null {
 export function cellText(t: TableNode, at: CellAddress): TextNode {
   const box = rangeRect(t, cellRange(t, at));
   return {
-    id: t.id, name: t.name, type: "text", rotation: 0, opacity: 1, visible: true, locked: false, groups: [], part: null, action: null, shadow: null, blur: null, blend: "normal",
+    id: t.id, name: t.name, type: "text", spans: [], levels: [], rotation: 0, opacity: 1, visible: true, locked: false, groups: [], part: null, action: null, shadow: null, blur: null, blend: "normal",
     x: box.x + t.padding, y: box.y + t.padding, width: Math.max(1, box.width - t.padding * 2), height: Math.max(0, box.height - t.padding * 2),
     text: cellOf(t, at).text, style: cellStyle(t, at),
   };
@@ -161,7 +161,7 @@ export function cellText(t: TableNode, at: CellAddress): TextNode {
 
 /** Everything that needs a font: texts, the cells of tables, and charts. */
 export const textsOf = (nodes: Iterable<SceneNode>): Pick<TextNode, "text" | "style">[] =>
-  [...nodes].flatMap((n) => (n.type === "text" ? [n] : n.type === "chart" ? [{ text: chartWords(n), style: chartTextStyle(n.style) }] : n.type === "table" ? visibleCells(n).filter((a) => cellOf(n, a).text !== "").map((a) => ({ text: cellOf(n, a).text, style: cellStyle(n, a) })) : []));
+  [...nodes].flatMap((n) => (n.type === "text" ? [n, ...n.spans.map((s) => ({ text: n.text.slice(s.start, s.end), style: { ...n.style, ...s.style } }))] : n.type === "chart" ? [{ text: chartWords(n), style: chartTextStyle(n.style) }] : n.type === "table" ? visibleCells(n).filter((a) => cellOf(n, a).text !== "").map((a) => ({ text: cellOf(n, a).text, style: cellStyle(n, a) })) : []));
 
 export interface Segment { x1: number; y1: number; x2: number; y2: number }
 /** The lines between the cells and around them. None inside of merged cells. */

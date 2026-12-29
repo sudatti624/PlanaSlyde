@@ -3,6 +3,7 @@
  * those of the slides that use them. Whoever shows a slide shows the composed one.
  */
 import { updateSlide } from "./commands";
+import { editText } from "./richText";
 import type { PlanaDocument, SceneNode, Slide } from "./model";
 
 /** Words in the texts of a master that every slide fills in for itself. */
@@ -13,8 +14,8 @@ const FIELD = /\{(page|pages|title)\}/g;
 
 function fill(node: SceneNode, values: Record<Field, string>): SceneNode {
   if (node.type !== "text" || !node.text.includes("{")) return node;
-  const text = node.text.replace(FIELD, (_, field: Field) => values[field]);
-  return text === node.text ? node : { ...node, text };
+  // From the end, so that the places of the others stay right.
+  return [...node.text.matchAll(FIELD)].reverse().reduce((n, m) => editText(n, m.index, m.index + m[0].length, values[m[1] as Field]), node);
 }
 
 const composed = new WeakMap<Slide, { master: Slide; key: string; result: Slide }>();

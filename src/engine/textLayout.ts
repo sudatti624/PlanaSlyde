@@ -46,38 +46,65 @@ const trimEnd = (s: string) => s.replace(/[ \t\u3000]+$/, "");
 
 export const splitParagraphs = (text: string) => text.replace(/\r\n?/g, "\n").split("\n");
 
-/** The marker of each paragraph. Empty ones have none, and do not count. */
-export function listMarkers(paragraphs: readonly string[], list: ListType): (string | null)[] {
-  let count = 0;
-  return paragraphs.map((p) => (list === "none" || p.trim() === "" ? null : list === "bullet" ? "•" : `${++count}.`));
+const alphabetic = (n: number): string => (n > 26 ? alphabetic(Math.floor((n - 1) / 26)) : "") + String.fromCharCode(97 + ((n - 1) % 26));
+const ROMAN = [[1000, "m"], [900, "cm"], [500, "d"], [400, "cd"], [100, "c"], [90, "xc"], [50, "l"], [40, "xl"], [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"]] as const;
+function roman(n: number): string {
+  let out = "";
+  for (const [value, letters] of ROMAN) for (; n >= value; n -= value) out += letters;
+  return out;
+}
+const NUMBERS = [String, alphabetic, roman] as const;
+const BULLETS = ["•", "–"] as const;
+/** Every character that a marker can consist of. */
+export const MARKER_LETTERS = "•–0123456789.abcdefghijklmnopqrstuvwxyz";
+
+/** The marker of each paragraph. Empty ones have none, and do not count. Every level counts on its own. */
+export function listMarkers(paragraphs: readonly string[], list: ListType, levels: readonly number[] = []): (string | null)[] {
+  const counts: number[] = [];
+  return paragraphs.map((p, i) => {
+    if (list === "none" || p.trim() === "") return null;
+    const level = levels[i] ?? 0;
+    if (list === "bullet") return BULLETS[level % BULLETS.length] ?? null;
+    counts.length = Math.min(counts.length, level + 1);
+    counts[level] = (counts[level] ?? 0) + 1;
+    return `${(NUMBERS[level % NUMBERS.length] ?? String)(counts[level] ?? 1)}.`;
+  });
 }
 
-export function breakLines(text: string, maxWidth: number, measure: Measure): string[] {
-  const lines: string[] = [];
-  const fits = (s: string) => measure(trimEnd(s)) <= maxWidth + 0.01;
-  for (const paragraph of splitParagraphs(text)) {
-    let line = "";
-    for (const unit of breakUnits(paragraph)) {
-      if (fits(line + unit)) {
-        line += unit;
-        continue;
-      }
-      if (line) lines.push(trimEnd(line));
-      line = "";
-      if (fits(unit)) {
-        line = unit;
-        continue;
-      }
-      // A single unit wider than the box: break anywhere.
-      for (const g of graphemes(unit)) {
-        if (line && !fits(line + g)) {
-          lines.push(line);
-          line = "";
-        }
-        line += g;
-      }
+export interface LinePart { start: number; end: number }
+
+/** The lines of one paragraph, as places in it. `measure` gets places as well, because letters can differ. */
+export function breakParagraph(paragraph: string, maxWidth: number, measure: (start: number, end: number) => number): LinePart[] {
+  const lines: LinePart[] = [];
+  /** Spaces at the end of a line hang over its edge. */
+  const trimmed = (start: number, end: number) => start + trimEnd(paragraph.slice(start, end)).length;
+  const fits = (start: number, end: number) => measure(start, trimmed(start, end)) <= maxWidth + 0.01;
+  let start = 0;
+  let end = 0;
+  for (const unit of breakUnits(paragraph)) {
+    const next = end + unit.length;
+    if (fits(start, next)) {
+      end = next;
+      continue;
     }
-    lines.push(trimEnd(line));
+    if (end > start) lines.push({ start, end: trimmed(start, end) });
+    start = end;
+    if (fits(start, next)) {
+      end = next;
+      continue;
+    }
+    // A single unit wider than the box: break anywhere.
+    for (const g of graphemes(unit)) {
+      if (end > start && !fits(start, end + g.length)) {
+        lines.push({ start, end });
+        start = end;
+      }
+      end += g.length;
+    }
   }
+  lines.push({ start, end: trimmed(start, end) });
   return lines;
 }
+
+export const breakLines = (text: string, maxWidth: number, measure: Measure): string[] =>
+  splitParagraphs(text).flatMap((p) => breakParagraph(p, maxWidth, (start, end) => measure(p.slice(start, end))).map(({ start, end }) => p.slice(start, end)));

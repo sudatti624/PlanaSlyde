@@ -351,7 +351,7 @@ class Reader {
     return placeBlocks(read, frame, this.input.measure).map((b) => {
       // Every box turns around its own middle, which moves with the shape.
       const middle = rotatePoint(centerOf(b), frame.rotation, center);
-      return { ...createText(name, b.text, { x: middle.x - b.width / 2, y: middle.y - b.height / 2, width: b.width, height: b.height }), style: b.style, rotation: normalizeDegrees(frame.rotation) };
+      return { ...createText(name, b.text, { x: middle.x - b.width / 2, y: middle.y - b.height / 2, width: b.width, height: b.height }), style: b.style, spans: b.spans, levels: b.levels, rotation: normalizeDegrees(frame.rotation) };
     });
   }
 

@@ -1,4 +1,5 @@
 /** Writes PowerPoint files. Objects stay objects, so that they can be edited there. */
+import { styledRuns } from "../richText";
 import { JUMPS } from "./package";
 import { boundsOf, unionBounds, type Frame } from "../geometry";
 import { isMediaNode } from "../media";
@@ -347,16 +348,24 @@ class Writer {
       b?.fit === "lines" && xml("a:highlight", {}, this.color(b.color, b.opacity)), xml("a:latin", { typeface }), xml("a:ea", { typeface }));
   }
 
-  private paragraphs(text: string, s: TextStyle, opacity: number): string {
-    const indent = s.list === "none" ? null : this.emu(s.fontSize * (s.list === "number" ? 1.4 : 1.1));
-    let count = 0;
-    return text.split("\n").map((line) => {
+  private paragraphs({ text, style: s, spans, levels }: Pick<TextNode, "text" | "style" | "spans" | "levels">, opacity: number): string {
+    const step = s.list === "none" ? null : this.emu(s.fontSize * (s.list === "number" ? 1.4 : 1.1));
+    const counts: number[] = [];
+    let at = 0;
+    return text.split("\n").map((line, i) => {
+      const start = at;
+      at += line.length + 1;
+      const level = s.list === "none" ? 0 : (levels[i] ?? 0);
       const listed = s.list !== "none" && line !== "";
-      if (listed) count++;
-      const bullet = !listed ? s.list !== "none" && "<a:buNone/>" : s.list === "number" ? xml("a:buAutoNum", { type: "arabicPeriod", startAt: count > 1 ? count : null }) : '<a:buFont typeface="Arial"/><a:buChar char="•"/>';
-      const style = xml("a:pPr", { marL: indent, indent: indent && listed ? -indent : null, algn: { left: "l", center: "ctr", right: "r" }[s.align] },
+      if (listed) {
+        counts.length = Math.min(counts.length, level + 1);
+        counts[level] = (counts[level] ?? 0) + 1;
+      }
+      const count = counts[level] ?? 1;
+      const bullet = !listed ? s.list !== "none" && "<a:buNone/>" : s.list === "number" ? xml("a:buAutoNum", { type: ["arabicPeriod", "alphaLcPeriod", "romanLcPeriod"][level % 3] ?? null, startAt: count > 1 ? count : null }) : `<a:buFont typeface="Arial"/><a:buChar char="${level % 2 === 0 ? "•" : "–"}"/>`;
+      const style = xml("a:pPr", { marL: step && step * (level + 1), lvl: level || null, indent: step && listed ? -step : null, algn: { left: "l", center: "ctr", right: "r" }[s.align] },
         xml("a:lnSpc", {}, xml("a:spcPct", { val: Math.round((s.lineHeight / NATURAL_LINE) * 100_000) })), '<a:spcBef><a:spcPts val="0"/></a:spcBef>', bullet);
-      return xml("a:p", {}, style, line !== "" ? run(line, this.runStyle(s, opacity, "a:rPr")) : null, line === "" && this.runStyle(s, opacity, "a:endParaRPr"));
+      return xml("a:p", {}, style, line !== "" ? styledRuns({ style: s, spans }, start, start + line.length).map((r) => run(text.slice(r.start, r.end), this.runStyle(r.style, opacity, "a:rPr"))).join("") : null, line === "" && this.runStyle(s, opacity, "a:endParaRPr"));
     }).join("");
   }
 
@@ -367,7 +376,7 @@ class Writer {
     const inset = this.emu(pad);
     return xml("p:sp", {}, xml("p:nvSpPr", {}, about, '<p:cNvSpPr txBox="1"/><p:nvPr/>'),
       xml("p:spPr", {}, this.box(frame), this.corners(frame, b ? [b.radius, b.radius, b.radius, b.radius] : [0, 0, 0, 0]), b ? xml("a:solidFill", {}, this.color(b.color, b.opacity * n.opacity)) : "<a:noFill/>", b && this.shadow(n.shadow)),
-      xml("p:txBody", {}, xml("a:bodyPr", { wrap: "square", lIns: inset, tIns: inset, rIns: inset, bIns: inset, rtlCol: 0, anchor: "t" }, "<a:noAutofit/>"), "<a:lstStyle/>", this.paragraphs(n.text, n.style, n.opacity)));
+      xml("p:txBody", {}, xml("a:bodyPr", { wrap: "square", lIns: inset, tIns: inset, rIns: inset, bIns: inset, rtlCol: 0, anchor: "t" }, "<a:noAutofit/>"), "<a:lstStyle/>", this.paragraphs(n, n.opacity)));
   }
 
   private table(n: TableNode, about: string): string {
@@ -381,7 +390,7 @@ class Writer {
       const pad = this.emu(n.padding);
       const span = (v: number | undefined) => (v && v > 1 ? v : null);
       return xml("a:tc", { rowSpan: covered ? null : span(cell?.rowSpan), gridSpan: covered ? null : span(cell?.colSpan), hMerge: owner.column < c ? 1 : null, vMerge: owner.row < r ? 1 : null },
-        xml("a:txBody", {}, "<a:bodyPr/><a:lstStyle/>", this.paragraphs(covered ? "" : (cell?.text ?? ""), cellStyle(n, owner), n.opacity)),
+        xml("a:txBody", {}, "<a:bodyPr/><a:lstStyle/>", this.paragraphs({ text: covered ? "" : (cell?.text ?? ""), style: cellStyle(n, owner), spans: [], levels: [] }, n.opacity)),
         xml("a:tcPr", { marL: pad, marR: pad, marT: pad, marB: pad, anchor }, border("a:lnL"), border("a:lnR"), border("a:lnT"), border("a:lnB"), fill ? xml("a:solidFill", {}, this.color(fill, n.opacity)) : "<a:noFill/>"));
     })));
     return this.graphic(n, about, xml("a:graphicData", { uri: "http://schemas.openxmlformats.org/drawingml/2006/table" }, xml("a:tbl", {}, xml("a:tblPr", { firstRow: n.header.row ? 1 : null, firstCol: n.header.column ? 1 : null, bandRow: n.stripe ? 1 : null }), xml("a:tblGrid", {}, ...n.columns.map((w) => xml("a:gridCol", { w: this.emu(w) }))), ...rows)));

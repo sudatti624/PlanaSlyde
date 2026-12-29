@@ -83,6 +83,14 @@ const STEPS: ((doc: RawDocument) => void)[] = [
     for (const slide of slides.values()) add(slide);
     if (isObject(meta.components)) Object.values(meta.components).forEach(add);
   },
+  // 15: the look of single letters, and lists with levels.
+  ({ meta, slides }) => {
+    const add = (owner: unknown) => {
+      if (isObject(owner) && Array.isArray(owner.nodes)) owner.nodes = owner.nodes.map((n: unknown) => (isObject(n) && n.type === "text" ? { ...n, spans: [], levels: [] } : n));
+    };
+    for (const slide of slides.values()) add(slide);
+    if (isObject(meta.components)) Object.values(meta.components).forEach(add);
+  },
 ];
 
 export function migrate(doc: RawDocument): RawDocument {

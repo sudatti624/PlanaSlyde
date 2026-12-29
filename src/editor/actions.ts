@@ -1,4 +1,5 @@
 /** User actions. Everything the UI, the shortcuts and the canvas trigger goes through here. */
+import { shiftLevels, styleLetters } from "@/engine/richText";
 import { styleChart } from "@/engine/chart";
 import * as commands from "@/engine/commands";
 import { createAudio, createImage, createSlide, createVideo } from "@/engine/factory";
@@ -9,9 +10,9 @@ import { composeSlide, isMaster } from "@/engine/masters";
 import { copyStacks } from "@/engine/stack";
 import { groupNodes, pickUnit } from "@/engine/groups";
 import { isMediaNode } from "@/engine/media";
-import { IMAGE_MIME_TYPES, LIMITS, MEDIA_MIME_TYPES, type AssetInfo, type PlanaDocument, type Playback, type SceneNode, type Slide, type SlidePattern, type Stack, type TextStyle } from "@/engine/model";
+import { IMAGE_MIME_TYPES, LIMITS, MEDIA_MIME_TYPES, type AssetInfo, type PlanaDocument, type Playback, type SceneNode, type Slide, type SlidePattern, type Stack, type TextNode, type TextStyle } from "@/engine/model";
 import { EXTENSIONS } from "@/engine/serialize";
-import { cellOf, cellRange, changeCells, fitTable, styleCells, textsOf, type CellAddress } from "@/engine/table";
+import { cellText, cellOf, cellRange, changeCells, fitTable, styleCells, textsOf, type CellAddress } from "@/engine/table";
 import { resizeAnchored } from "@/engine/transform";
 import type { MessageKey } from "@/i18n/messages";
 import { platform, PlatformError, type SourceFile } from "@/platform";
@@ -42,34 +43,40 @@ export async function refitWhenFontsReady(nodes: readonly SceneNode[]): Promise<
 const slideId = () => editorStore.getState().slideId ?? "";
 
 export function updateNodes(ids: readonly string[], label: MessageKey, change: (n: SceneNode) => SceneNode, mergeKey: string | null = null): void {
-  applyChange(
-    label,
-    (doc) => commands.updateNodes(doc, slideId(), ids, (n) => {
-      const next = change(n);
-      return next === n ? n : fitText(next);
-    }),
-    mergeKey,
-  );
+  const all = (doc: PlanaDocument) => commands.updateNodes(doc, slideId(), ids, (n) => {
+    const next = change(n);
+    return next === n ? n : fitText(next);
+  });
+  const doc = currentDocument(documentStore.getState());
+  const { editing } = editorStore.getState();
+  // Part of the same step as the typing.
+  if (editing && doc && ids.includes(editing.nodeId)) {
+    const next = all(doc);
+    previewChange(() => next);
+  } else applyChange(label, all, mergeKey);
   void refitWhenFontsReady(selectedNodes());
 }
 
 export const updateSelection = (label: MessageKey, change: (n: SceneNode) => SceneNode, mergeKey: string | null = null) =>
   updateNodes(editorStore.getState().selection, label, change, mergeKey && `${mergeKey}:${editorStore.getState().selection.join()}`);
 
-/** While a text is being edited, its style is part of the same step as the typing. */
+/** While a text is being edited, only what is selected in it changes. */
 export function styleText(style: Partial<TextStyle>, mergeKey: string | null = null): void {
-  const { editing } = editorStore.getState();
+  const { editing, textRange } = editorStore.getState();
   const change = (n: SceneNode): SceneNode => {
     if (n.locked) return n;
-    if (n.type === "text") return { ...n, style: { ...n.style, ...style } };
+    if (n.type === "text") return styleLetters(n, style, editing ? textRange : null);
     if (n.type === "chart") return styleChart(n, style);
     if (n.type !== "table") return n;
     return styleCells(n, editing?.cell ? cellRange(n, editing.cell) : cellsIn(n, editorStore.getState()), style);
   };
-  const doc = currentDocument(documentStore.getState());
-  if (!editing || !doc) return updateSelection("hStyle", change, mergeKey);
-  const next = commands.updateNodes(doc, slideId(), [editing.nodeId], (n) => fitText(change(n)));
-  previewChange(() => next);
+  updateSelection("hStyle", change, mergeKey);
+}
+
+/** Moves the selected paragraphs of a list, or all of them, further in or out. */
+export function shiftList(by: 1 | -1): void {
+  const { editing, textRange } = editorStore.getState();
+  updateSelection("hStyle", (n) => (n.type === "text" && !n.locked && n.style.list !== "none" ? shiftLevels(n, by, editing ? textRange : null) : n));
 }
 
 export const isBold = (style: TextStyle) => style.fontWeight >= 600;
@@ -217,14 +224,17 @@ export function startCellEditing(nodeId: string, cell: CellAddress): void {
   editorStore.setState({ editing: { nodeId, isNew: false, cell: at }, cells: { nodeId, from: at, to: at }, selection: [nodeId], tool: "select" });
 }
 
-export function typeText(text: string): void {
+export type TypedText = Pick<TextNode, "text" | "spans" | "levels" | "style">;
+
+/** Changes the text that is being edited. Cells keep only the letters. */
+export function typeText(change: (n: TextNode) => TypedText): void {
   const { editing } = editorStore.getState();
   const doc = currentDocument(documentStore.getState());
   if (!editing || !doc) return;
   const next = commands.updateNodes(doc, slideId(), [editing.nodeId], (n) => {
-    if (n.type === "text") return fitText({ ...n, text });
+    if (n.type === "text") return fitText({ ...n, ...change(n) });
     const { cell } = editing;
-    return n.type === "table" && cell ? fitText(changeCells(n, cellRange(n, cell), () => ({ ...cellOf(n, cell), text: text.slice(0, LIMITS.cellText) }))) : n;
+    return n.type === "table" && cell ? fitText(changeCells(n, cellRange(n, cell), () => ({ ...cellOf(n, cell), text: change(cellText(n, cell)).text.slice(0, LIMITS.cellText) }))) : n;
   });
   previewChange(() => next);
 }
@@ -233,7 +243,7 @@ export function finishTextEditing(): void {
   const { editing } = editorStore.getState();
   if (!editing) return;
   const node = currentSlide()?.nodes.find((n) => n.id === editing.nodeId);
-  editorStore.setState({ editing: null });
+  editorStore.setState({ editing: null, textRange: null });
   if (node?.type === "text" && node.text.trim() === "") {
     discardPreview();
     if (!editing.isNew) applyChange("delete", (doc) => commands.removeNodes(doc, slideId(), [editing.nodeId]));

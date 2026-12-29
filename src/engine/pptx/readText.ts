@@ -1,6 +1,7 @@
 /** Turns the paragraphs of a shape into text boxes. A box has one style here, so paragraphs that differ get boxes of their own. */
+import { normalizeSpans } from "../richText";
 import { clamp, type Rect } from "../geometry";
-import { LIMITS, type TextStyle, type TableNode } from "../model";
+import { MAX_LEVEL, type TextNode, type TextSpan, LIMITS, type TextStyle, type TableNode } from "../model";
 import { DEFAULT_TEXT_STYLE } from "../factory";
 import { colorIn, type Palette } from "./style";
 import { find, flag, num, type XmlNode } from "./xml";
@@ -26,7 +27,7 @@ interface Props {
 }
 
 export interface TextContext { palette: Palette; /** Pixels for one EMU. */ scale: number }
-export interface TextBlock { text: string; style: TextStyle; /** Space above, in pixels. */ gap: number }
+export interface TextBlock { text: string; style: TextStyle; spans: TextSpan[]; levels: number[]; /** Space above, in pixels. */ gap: number }
 export interface TextBody { blocks: TextBlock[]; inset: { left: number; top: number; right: number; bottom: number }; valign: TableNode["valign"]; wrap: boolean; upright: boolean }
 
 const JAPANESE = /[\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/;
@@ -104,13 +105,16 @@ export function readText(body: XmlNode, styles: readonly (XmlNode | null)[], con
     // The style of most of its letters stands for the paragraph.
     const weights = new Map<string, { props: Props; count: number }>();
     let text = "";
+    const pieces: { start: number; end: number; props: Props }[] = [];
     for (const run of paragraph.children) {
       if (run.name === "br") text += "\n";
       if (run.name !== "r" && run.name !== "fld") continue;
       const part = find(run, "t")?.text ?? "";
       const caps = find(run, "rPr")?.attrs.cap === "all";
+      const start = text.length;
       text += (caps ? part.toUpperCase() : part).replaceAll("\u000B", "\n");
       const props = applyRun(base, find(run, "rPr"), context);
+      if (text.length > start) pieces.push({ start, end: text.length, props });
       const key = JSON.stringify(props);
       const entry = weights.get(key) ?? { props, count: 0 };
       entry.count += part.trim().length;
@@ -128,17 +132,29 @@ export function readText(body: XmlNode, styles: readonly (XmlNode | null)[], con
       align: props.align, lineHeight: clamp(Math.round(line * 1000) / 1000, 0.5, 5), letterSpacing: clamp(Math.round(props.spacing * 100) / 100, -200, 500), list: props.list,
     };
     const gap = blocks.length === 0 ? 0 : "factor" in props.before ? props.before.factor * size * NATURAL_LINE : props.before.pixels;
+    const spans = pieces.flatMap(({ start, end, props: p }): TextSpan[] => {
+      const own = { ...(p.bold !== props.bold && { fontWeight: p.bold ? 700 : 400 }), ...(p.italic !== props.italic && { italic: p.italic }), ...(p.underline !== props.underline && { underline: p.underline }), ...(p.color !== props.color && { color: p.color }) };
+      return Object.keys(own).length > 0 ? [{ start, end, style: own }] : [];
+    });
+    const levels = Array.from({ length: text.split("\n").length }, () => (props.list === "none" ? 0 : Math.min(level, MAX_LEVEL)));
     const key = JSON.stringify(style);
     const previous = blocks.at(-1);
     // Gaps of less than half a line are not worth another box.
-    if (previous && (empty || (previous.key === key && gap < size * 0.5))) previous.text += `\n${empty ? "" : text}`;
-    else blocks.push({ text: empty ? "" : text, style, gap, key });
+    if (previous && (empty || (previous.key === key && gap < size * 0.5))) {
+      const shift = previous.text.length + 1;
+      previous.text += `\n${empty ? "" : text}`;
+      if (!empty) previous.spans.push(...spans.map((s) => ({ ...s, start: s.start + shift, end: s.end + shift })));
+      previous.levels.push(...(empty ? [0] : levels));
+    } else blocks.push({ text: empty ? "" : text, style, spans: empty ? [] : spans, levels: empty ? [0] : levels, gap, key });
   }
   const inset = (name: string, usual: number) => num(properties, name, usual) * scale;
   const anchor = properties?.attrs.anchor;
   return {
     // Empty lines at the start only move the rest down.
-    blocks: blocks.map(({ text, style, gap }) => ({ text: text.slice(0, LIMITS.textLength).trimEnd(), style, gap })),
+    blocks: blocks.map(({ text: all, style, spans, levels, gap }) => {
+      const text = all.slice(0, LIMITS.textLength).trimEnd();
+      return { text, style, spans: normalizeSpans(spans, text.length), levels: levels.some((l) => l > 0) ? levels.slice(0, text.split("\n").length) : [], gap };
+    }),
     inset: { left: inset("lIns", 91_440), right: inset("rIns", 91_440), top: inset("tIns", 45_720), bottom: inset("bIns", 45_720) },
     valign: anchor === "ctr" ? "middle" : anchor === "b" ? "bottom" : "top",
     wrap: properties?.attrs.wrap !== "none",
@@ -146,7 +162,7 @@ export function readText(body: XmlNode, styles: readonly (XmlNode | null)[], con
   };
 }
 
-export type MeasureText = (text: { text: string; style: TextStyle; width: number }) => { /** Of the longest line. */ width: number; height: number };
+export type MeasureText = (text: Pick<TextNode, "text" | "style" | "spans" | "levels" | "width">) => { /** Of the longest line. */ width: number; height: number };
 
 /** Places the boxes below each other inside of a frame. */
 export function placeBlocks(body: TextBody, frame: Rect, measure: MeasureText): (Rect & TextBlock)[] {

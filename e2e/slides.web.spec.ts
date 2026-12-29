@@ -17,7 +17,7 @@ test("adds a slide with places for a title and text", async ({ page }) => {
   const field = page.getByRole("textbox", { name: "テキスト", exact: true });
   await expect(field).toBeFocused();
   await page.keyboard.type("とても長い題名を付けても下の本文に重ならないことを確かめるための題名です");
-  await expect(field).toHaveValue(/^とても長い/);
+  await expect(field).toHaveText(/^とても長い/);
   await page.keyboard.press("Escape");
   await expect(field).toHaveCount(0);
   await page.screenshot({ path: "test-results/slide-layout-title.png" });

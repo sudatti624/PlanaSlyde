@@ -1,3 +1,4 @@
+import { styleAt } from "@/engine/richText";
 import { isMaster } from "@/engine/masters";
 import { createStore } from "zustand/vanilla";
 import type { Animation, FlowEdge, SceneNode, ShapeKind, Slide, TableNode, TextStyle, PathNode, SubPath } from "@/engine/model";
@@ -34,6 +35,8 @@ export interface EditorState {
   tool: Tool;
   /** Text node edited in the HTML overlay. */
   editing: { nodeId: string; isNew: boolean; cell?: CellAddress } | null;
+  /** What is selected in the text that is being edited. The tools for letters change only that. */
+  textRange: { start: number; end: number } | null;
   /** Cells of the only selected table. Read it with `selectedCells`, which knows when it is out of date. */
   cells: { nodeId: string; from: CellAddress; to: CellAddress } | null;
   zoom: number;
@@ -75,6 +78,7 @@ export const editorStore = createStore<EditorState>()(() => ({
   animationId: null,
   tool: "select",
   editing: null,
+  textRange: null,
   cells: null,
   zoom: 1,
   notices: [],
@@ -180,7 +184,10 @@ export const cellsIn = (t: TableNode, { cells, selection }: CellState): CellRang
 
 /** What the tools for text show: the style of the text, of the first selected cell, or of the table. */
 export function textStyleOf(node: SceneNode, state: CellState): TextStyle | null {
-  if (node.type === "text") return node.style;
+  if (node.type === "text") {
+    const { editing, textRange } = editorStore.getState();
+    return editing?.nodeId === node.id && textRange && textRange.end > textRange.start ? styleAt(node, textRange.start) : node.style;
+  }
   if (node.type === "chart") return chartTextStyle(node.style);
   if (node.type !== "table") return null;
   const range = cellsIn(node, state);

@@ -1,12 +1,13 @@
+import { styleLetters } from "@/engine/richText";
 import {
   AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround, AlignLeft, AlignRight,
   AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Baseline, Blend, Bold, ChevronDown, Crop,
-  Group, Highlighter, Image, Italic, Layers2, List, ListOrdered, Minus, MousePointer2, PaintBucket, PenTool, Pencil, Plus, Redo2, SlidersHorizontal, Smile, Sparkles, Spline, SquareRoundCorner, Type, Underline, Undo2, Ungroup, Waypoints, type LucideIcon,
+  Group, Highlighter, Image, Italic, Layers2, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Minus, MousePointer2, PaintBucket, PenTool, Pencil, Plus, Redo2, SlidersHorizontal, Smile, Sparkles, Spline, SquareRoundCorner, Type, Underline, Undo2, Ungroup, Waypoints, type LucideIcon,
 } from "lucide-react";
 import { DropdownMenu, Popover } from "radix-ui";
 import { useRef } from "react";
 import { keyOf } from "@/editor/commands";
-import { addSlide, alignSelection, distributeSelection, groupSelection, insertFiles, isBold, pickFiles, restackSelection, styleText, toggleText, ungroupSelection, updateSelection } from "@/editor/actions";
+import { addSlide, alignSelection, distributeSelection, groupSelection, insertFiles, isBold, pickFiles, restackSelection, shiftList, styleText, toggleText, ungroupSelection, updateSelection } from "@/editor/actions";
 import { redoChange, sealHistory, undoChange } from "@/editor/documentStore";
 import { cellsIn, editorStore, textStyleOf, type Tool } from "@/editor/editorStore";
 import { editPoints, endPathEditing, finishPen } from "@/editor/pathTools";
@@ -75,8 +76,8 @@ function colorOf(n: SceneNode): string | null {
   return n.fill?.type === "solid" ? n.fill.color : (n.fill?.stops[0]?.color ?? "#FFFFFF");
 }
 const setColor = (color: string) =>
-  updateSelection("hStyle", (n) => {
-    if (n.type === "text") return { ...n, style: { ...n.style, color } };
+  editorStore.getState().editing ? styleText({ color }) : updateSelection("hStyle", (n) => {
+    if (n.type === "text") return styleLetters(n, { color });
     if (n.type === "table") return styleCells(n, cellsIn(n, editorStore.getState()), { color });
     if (n.type === "chart") return styleChart(n, { color });
     if (n.type === "image" || n.type === "video") return n;
@@ -250,7 +251,7 @@ function AlignMenu({ value }: { value: TextNode["style"]["align"] }) {
 
 const LISTS = [["none", Minus, "none"], ["bullet", List, "listBullet"], ["number", ListOrdered, "listNumber"]] as const;
 
-function ListMenu({ value }: { value: ListType }) {
+function ListMenu({ value, canShift }: { value: ListType; canShift: boolean }) {
   const t = useT();
   return (
     <DropdownMenu.Root>
@@ -262,6 +263,13 @@ function ListMenu({ value }: { value: ListType }) {
           <DropdownMenu.RadioGroup value={value} onValueChange={(list) => styleText({ list: list as ListType })}>
             {LISTS.map(([id, Item, label]) => <DropdownMenu.RadioItem key={id} value={id} className={`${menuItem} data-[state=checked]:bg-active`}><Item aria-hidden />{t(label)}</DropdownMenu.RadioItem>)}
           </DropdownMenu.RadioGroup>
+          {canShift && value !== "none" && (
+            <>
+              <DropdownMenu.Separator className="my-1 h-px bg-line" />
+              <DropdownMenu.Item className={menuItem} onSelect={() => shiftList(1)}><ListIndentIncrease aria-hidden />{t("listIn")}</DropdownMenu.Item>
+              <DropdownMenu.Item className={menuItem} onSelect={() => shiftList(-1)}><ListIndentDecrease aria-hidden />{t("listOut")}</DropdownMenu.Item>
+            </>
+          )}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
@@ -323,6 +331,7 @@ function SelectionTools() {
     <div role="group" aria-label={t("selectionBar")} className="flex items-center gap-0.5">
       {table && <TableMenu table={table} />}
       {chart && <ChartMenu chart={chart} labelClass={wide} />}
+      <div className="contents" data-text-tools>
       {style && (
         <>
           <FontPicker value={style.fontFamily} onChange={(fontFamily) => styleText({ fontFamily })} />
@@ -334,13 +343,15 @@ function SelectionTools() {
           <IconButton className={roomy} icon={Underline} label={t("toggleUnderline")} command="underline" active={style.underline} onClick={() => toggleText("underline")} />
         </>
       )}
+      {style && color && <ColorButton color={color} icon={Baseline} />}
+      {text && <MarkerButton color={text.style.background?.color ?? null} />}
+      {flowing && <AlignMenu value={style.align} />}
+      {flowing && <ListMenu value={style.list} canShift={text !== undefined && text !== null} />}
+      </div>
       {nodes.length === 1 && (first?.type === "image" || first?.type === "video") && <Button className="px-2.5" aria-label={t("crop")} title={t("crop")} onClick={openCrop}><Crop aria-hidden /><span className={wide}>{t("crop")}</span></Button>}
       {nodes.length === 1 && first?.type === "path" && <Button className="px-2.5" aria-label={t("editPoints")} title={t("editPoints")} aria-pressed={editsPoints} data-active={editsPoints} onClick={() => (editsPoints ? endPathEditing() : editPoints())}><Spline aria-hidden /><span className={wide}>{t("editPoints")}</span></Button>}
-      {color && <ColorButton color={color} icon={style ? Baseline : PaintBucket} />}
-      {text && <MarkerButton color={text.style.background?.color ?? null} />}
+      {!style && color && <ColorButton color={color} icon={PaintBucket} />}
       {table && <CellFillButton table={table} />}
-      {flowing && <AlignMenu value={style.align} />}
-      {flowing && <ListMenu value={style.list} />}
       {nodes.every(hasCorners) && nodes[0] && <CornerButton node={nodes[0] as CornerNode} />}
       {nodes[0] && <ShadowButton node={nodes[0]} />}
       <ArrangeMenu ids={nodes.map((n) => n.id)} />

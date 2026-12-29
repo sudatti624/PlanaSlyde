@@ -134,7 +134,7 @@ test("wraps the same way while editing and on the canvas", async ({ page }) => {
   for (const sample of samples) {
     await editor.fill(sample);
     await page.evaluate(() => document.fonts.ready);
-    const heights = await editor.evaluate((el: HTMLTextAreaElement) => {
+    const heights = await editor.evaluate((el: HTMLElement) => {
       const canvas = el.offsetHeight;
       el.style.height = "0px";
       const dom = el.scrollHeight;
@@ -157,7 +157,7 @@ test("composes text through an input method", async ({ page }) => {
   // Escape belongs to the input method while composing.
   await cdp.send("Input.imeSetComposition", { text: "日本語", selectionStart: 3, selectionEnd: 3 });
   await cdp.send("Input.insertText", { text: "日本語" });
-  await expect(page.getByRole("textbox", { name: "テキスト" })).toHaveValue("日本語");
+  await expect(page.getByRole("textbox", { name: "テキスト" })).toHaveText("日本語");
   await page.mouse.click(...(await on(page, 270, 917)));
   await expect(layers(page)).toHaveText(["日本語"]);
 });

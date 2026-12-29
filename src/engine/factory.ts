@@ -27,7 +27,7 @@ export const DEFAULT_TEXT_STYLE: TextStyle = {
 };
 
 export const createText = (name: string, text: string, rect: Rect, style: Partial<TextStyle> = {}): TextNode => ({
-  ...base(name, rect), type: "text", text, style: { ...DEFAULT_TEXT_STYLE, ...style },
+  ...base(name, rect), type: "text", text, style: { ...DEFAULT_TEXT_STYLE, ...style }, spans: [], levels: [],
 });
 
 export const createShape = (name: string, shape: ShapeKind, rect: Rect): ShapeNode => ({

@@ -16,7 +16,7 @@ import { suggestStack, withStack } from "@/engine/stack";
 import { fitChanged, selectedGroup } from "../reuseActions";
 import { localPath, parsePath, pathData } from "@/engine/path";
 import { createIcon, findIcons, iconNamed, loadIcons, type Icon } from "../icons";
-import { BLEND_MODES, blurSchema, cropSchema, CHART_KINDS, chartSeriesSchema, chartStyleSchema, LEGEND_PLACES, TRANSITION_TYPES, actionSchema, animationSchema, cellStyleSchema, playbackSchema, IMAGE_MIME_TYPES, DEFAULT_PATTERN, LIMITS, STACK_DIRECTIONS, stackSchema, paintSchema, patternSchema, tableHeaderSchema, VALIGNS, SHAPE_KINDS, shadowSchema, strokeSchema, textStyleSchema, transitionSchema, type PlanaDocument, type SceneNode, type Slide, type ChartNode, type TableNode } from "@/engine/model";
+import { BLEND_MODES, blurSchema, cropSchema, CHART_KINDS, chartSeriesSchema, chartStyleSchema, LEGEND_PLACES, MAX_LEVEL, textSpanSchema, type TextNode, type TextSpan, TRANSITION_TYPES, actionSchema, animationSchema, cellStyleSchema, playbackSchema, IMAGE_MIME_TYPES, DEFAULT_PATTERN, LIMITS, STACK_DIRECTIONS, stackSchema, paintSchema, patternSchema, tableHeaderSchema, VALIGNS, SHAPE_KINDS, shadowSchema, strokeSchema, textStyleSchema, transitionSchema, type PlanaDocument, type SceneNode, type Slide, type ChartNode, type TableNode } from "@/engine/model";
 import { createChart, isValidChart, styleChart } from "@/engine/chart";
 import * as table from "@/engine/table";
 import { platform, type McpPermission } from "@/platform";
@@ -30,6 +30,7 @@ import { t } from "../settings";
 import { slideImage } from "../thumbnails";
 import { flowImage } from "../flowImage";
 import { installedFonts } from "../fonts";
+import { normalizeSpans, styleLetters, withText } from "@/engine/richText";
 import { designOf } from "@/engine/design";
 
 /** A problem the AI can read and react to. */
@@ -103,6 +104,10 @@ const placement = {
 const style = textStyleSchema.partial().describe("fontFamily is \"sans\", the font of the app, or the exact name of a font installed on this computer. Defaults: sans, 48 px, weight 400, #202020, left, line height 1.5, not italic, not underlined, list \"none\", no background, no outline. The padding of a background reaches over the text box. A list puts a marker in front of every line of the text that is not empty, so do not type bullets or numbers yourself");
 const radius = z.number().min(0).max(10_000).describe("Corner radius of rectangles and images");
 const text = z.string().max(LIMITS.textLength);
+const richText = {
+  spans: z.array(textSpanSchema.strict()).max(LIMITS.textSpans).optional().describe("Texts only. Letters from start up to end (UTF-16 positions, end not included) with a look of their own: fontWeight, italic, underline, color. Replaces all earlier spans"),
+  levels: z.array(z.number().int().min(0).max(MAX_LEVEL)).max(LIMITS.textLength).optional().describe("Texts with a list only. How far each line is moved in, 0 to 4, by line"),
+};
 const pattern = patternSchema.partial().describe("Dots or squared paper over the background. Defaults: none, spacing 40, #202020, opacity 0.2");
 const notes = z.string().max(LIMITS.notesLength);
 
@@ -135,7 +140,7 @@ const chartStyle = chartStyleSchema.partial().describe("For all texts of the cha
 type TableOptions = z.infer<z.ZodObject<typeof tableOptions>>;
 
 const objectInput = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("text"), text, x: coordinate, y: coordinate, width: length, style: style.optional(), ...placement }),
+  z.strictObject({ type: z.literal("text"), text, ...richText, x: coordinate, y: coordinate, width: length, style: style.optional(), ...placement }),
   z.strictObject({
     type: z.literal("shape"), shape: z.enum(SHAPE_KINDS), x: coordinate, y: coordinate, width: length, height: length,
     fill: paint.nullable().optional(), stroke: strokeSchema.nullable().optional(),
@@ -158,7 +163,7 @@ const objectPatch = z.strictObject({
   id,
   x: coordinate.optional(), y: coordinate.optional(), width: length.optional(), height: length.optional().describe("Not for text"),
   visible: z.boolean().optional(), ...placement,
-  text: text.optional(), ...tableOptions, ...z.object({ ...chartData, ...chartOptions }).partial().shape, style: style.optional(),
+  text: text.optional(), ...richText, ...tableOptions, ...z.object({ ...chartData, ...chartOptions }).partial().shape, style: style.optional(),
   cells: z.array(z.strictObject({
     row: z.number().int().min(0), column: z.number().int().min(0), text: z.string().max(LIMITS.cellText).optional(),
     style: cellStyleSchema.optional(), fill: color.nullable().optional(), valign: z.enum(VALIGNS).nullable().optional(),
@@ -209,13 +214,16 @@ function checkChart(node: ChartNode): ChartNode {
   return node;
 }
 
+const withRich = (node: TextNode, { spans, levels }: { spans?: TextSpan[] | undefined; levels?: number[] | undefined }): TextNode =>
+  ({ ...node, ...(spans && { spans: normalizeSpans(spans, node.text.length) }), ...(levels && { levels }) });
+
 function build(input: ObjectInput, icons: ReadonlyMap<string, Icon> | null = null): SceneNode {
   const { name, rotation = 0, opacity = 1, shadow = null, blur = null, blend = "normal", action = null } = input;
   const extra = { rotation, opacity, shadow, blur, blend, action };
   if (input.type === "text") {
     const node = createText(name ?? t("text"), input.text, { x: input.x, y: input.y, width: Math.max(1, input.width), height: 0 }, defined(input.style ?? {}));
     // Rotation turns around the centre, so the height has to be known first.
-    return { ...fitText(node), ...extra };
+    return { ...fitText(withRich(node, input)), ...extra };
   }
   if (input.type === "path") {
     const paths = parsePath(input.d);
@@ -253,7 +261,7 @@ function build(input: ObjectInput, icons: ReadonlyMap<string, Icon> | null = nul
 }
 
 function patchNode(node: SceneNode, patch: ObjectPatch): SceneNode {
-  const { id: _id, text, style, fill, stroke, cornerRadius, fit, crop, playback, across, hidden, height, cells, columnWidths, header, stripe, tableFill, border, padding, valign, categories, series, kind, colors, stacked, legend, labels, axis, min, max, ...common } = patch;
+  const { id: _id, text, spans, levels, style, fill, stroke, cornerRadius, fit, crop, playback, across, hidden, height, cells, columnWidths, header, stripe, tableFill, border, padding, valign, categories, series, kind, colors, stacked, legend, labels, axis, min, max, ...common } = patch;
   const charted = { categories, series, kind, colors, stacked, legend, labels, axis, min, max };
   const options = { columnWidths, header, stripe, tableFill, border, padding, valign };
   const wrong = (field: string) => new ToolError(`"${field}" does not apply to the ${node.type} object ${node.id}.`);
@@ -294,7 +302,7 @@ function patchNode(node: SceneNode, patch: ObjectPatch): SceneNode {
     return { ...node, ...box, fit: fit ?? node.fit, crop: crop === undefined ? node.crop : crop, ...(cornerRadius !== undefined && { cornerRadii: corners(cornerRadius) }) };
   }
   const next = { ...node, ...defined(common) };
-  if (next.type === "text") return fitText({ ...next, text: text ?? next.text, style: { ...next.style, ...defined(style ?? {}) } });
+  if (next.type === "text") return fitText(withRich(styleLetters(text === undefined ? next : withText(next, text), defined(style ?? {})), { spans, levels }));
   if (next.type === "path") return { ...next, height: height ?? next.height, ...(fill !== undefined && { fill: toFill(fill) }), ...(stroke !== undefined && { stroke }) };
   const box = { ...next, height: height ?? next.height, ...(cornerRadius !== undefined && { cornerRadii: corners(cornerRadius) }) };
   if (box.type === "image") return { ...box, fit: fit ?? box.fit, crop: crop === undefined ? box.crop : crop };

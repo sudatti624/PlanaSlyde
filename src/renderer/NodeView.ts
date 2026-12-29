@@ -1,7 +1,7 @@
 import { Container, Graphics, Rectangle, Sprite, Text, Texture, type FillGradient, type Filter } from "pixi.js";
 import { toRadians } from "@/engine/geometry";
 import { partPose, REST, type Pose } from "@/engine/animation";
-import type { ChartNode, ImageNode, PathNode, SceneNode, Shadow, ShapeNode, TableNode, TextNode, VideoNode } from "@/engine/model";
+import type { ChartNode, ImageNode, PathNode, SceneNode, Shadow, ShapeNode, TableNode, TextNode, TextStyle, VideoNode } from "@/engine/model";
 import { applyFill, paintPath, roundedRect, shapePath } from "./paint";
 import { pictureOf } from "@/engine/media";
 import { flatten, localPath, shapeToPath, strokeWidthOf } from "@/engine/path";
@@ -264,7 +264,7 @@ export class NodeView {
 
   private drawText(node: TextNode): void {
     const { style } = node;
-    const { lines, indent, height } = layoutText(node);
+    const { lines, indents: [indent = 0], height, plain } = layoutText(node);
     const anchor = style.align === "left" ? 0 : style.align === "center" ? 0.5 : 1;
     const { background, outline } = style;
     if (background) {
@@ -291,8 +291,8 @@ export class NodeView {
     // Room for glyphs that reach outside of their line box.
     const padding = Math.ceil(Math.max(style.fontSize * 0.25, line / 2));
     const limit = MAX_TEXT_TEXTURE / (Math.max(node.width, height, 1) + (outline ? padding * 2 : 0));
-    const letters = (text: string, x: number, y: number, side: number) => {
-      const view = new Text({ text, resolution: Math.min(this.resolution, limit), anchor: { x: side, y: 0 }, style: look });
+    const letters = (text: string, x: number, y: number, side: number, own: TextStyle = style) => {
+      const view = new Text({ text, resolution: Math.min(this.resolution, limit), anchor: { x: side, y: 0 }, style: { ...look, fontWeight: `${own.fontWeight}` as "400", fontStyle: own.italic ? "italic" : "normal", fill: own.color } });
       // The library counts the outline as part of the text. The letters have to stay in place.
       view.position.set(x + line * side - line / 2, y - line / 2);
       this.container.addChild(view);
@@ -301,9 +301,6 @@ export class NodeView {
     const look = {
       fontFamily: fontFamilies(style.fontFamily),
       fontSize: style.fontSize,
-      fontWeight: `${style.fontWeight}` as "400",
-      fontStyle: style.italic ? ("italic" as const) : ("normal" as const),
-      fill: style.color,
       align: style.align,
       lineHeight: style.fontSize * style.lineHeight,
       letterSpacing: style.letterSpacing,
@@ -311,16 +308,17 @@ export class NodeView {
       ...(outline && line > 0 && { stroke: { color: outline.color, width: line, join: "round" as const } }),
     };
     // Below the letters, so that their outline keeps them readable.
-    for (const { x, y, width: w, height: h } of underlines(node)) {
+    for (const { x, y, width: w, height: h, color } of underlines(node)) {
       const g = new Graphics();
       if (outline && line > 0) g.rect(x - line / 2, y - line / 2, w + line, h + line).fill(outline.color);
-      this.container.addChild(g.rect(x, y, w, h).fill(style.color));
+      this.container.addChild(g.rect(x, y, w, h).fill(color));
       this.letters.push(g);
     }
     const top = (i: number) => i * style.fontSize * style.lineHeight;
     // The library counts how far slanted letters lean over as part of a line, which would shift
     // centred and right-aligned ones. Those are placed one by one.
-    if (style.italic && anchor > 0) measureLines(node).forEach(({ text, x }, i) => text && letters(text, x, top(i), 0));
+    if (!plain) measureLines(node).forEach(({ runs }, i) => runs.forEach((r) => r.text && letters(r.text, r.x, top(i), 0, r.style)));
+    else if (style.italic && anchor > 0) measureLines(node).forEach(({ text, x }, i) => text && letters(text, x, top(i), 0));
     else letters(lines.map((l) => l.text).join("\n"), indent + (node.width - indent) * anchor, 0, anchor);
     if (indent > 0) measureLines(node).forEach(({ marker }, i) => marker && letters(marker.text, marker.x, top(i), 0));
   }
@@ -441,17 +439,18 @@ function splitLetters(node: TextNode, unit: "line" | "word" | "letter", resoluti
   if (!ctx) return null;
   ctx.scale(scale, scale);
   ctx.translate(margin, margin);
-  const { outline, color, underline } = node.style;
+  const { outline } = node.style;
   const line = outline ? outline.width * 2 : 0;
-  ctx.fillStyle = color;
   if (outline) ctx.strokeStyle = outline.color;
-  if (underline && outline && line > 0) {
+  if (outline && line > 0) {
     ctx.fillStyle = outline.color;
     for (const u of underlines(node)) ctx.fillRect(u.x - line / 2, u.y - line / 2, u.width + line, u.height + line);
-    ctx.fillStyle = color;
   }
-  paintLetters(ctx, { ...node, style: { ...node.style, underline: false } }, line);
-  for (const u of underlines(node)) ctx.fillRect(u.x, u.y, u.width, u.height);
+  paintLetters(ctx, node, line, true, false);
+  for (const u of underlines(node)) {
+    ctx.fillStyle = u.color;
+    ctx.fillRect(u.x, u.y, u.width, u.height);
+  }
   const texture = Texture.from(canvas, true);
   const container = new Container();
   const frames: Texture[] = [];
@@ -499,7 +498,7 @@ function shadowOffset(node: SceneNode, { x, y }: Shadow): { x: number; y: number
 /** True when only position, rotation, opacity or metadata differ. */
 function sameContent(a: SceneNode, b: SceneNode): boolean {
   if (a.blur !== b.blur || a.width !== b.width || a.shadow !== b.shadow || (b.shadow && a.rotation !== b.rotation)) return false;
-  if (a.type === "text" && b.type === "text") return a.text === b.text && a.style === b.style;
+  if (a.type === "text" && b.type === "text") return a.text === b.text && a.style === b.style && a.spans === b.spans && a.levels === b.levels;
   if (a.height !== b.height) return false;
   if (a.type === "shape" && b.type === "shape")
     return a.shape === b.shape && a.fill === b.fill && a.stroke === b.stroke && a.cornerRadii === b.cornerRadii;

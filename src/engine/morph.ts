@@ -108,7 +108,7 @@ const sizeOf = (n: SceneNode) => (n.type === "text" ? n.style.fontSize : Math.ma
 
 /** The same text in the same color only has to change its size. */
 const looksSame = (a: SceneNode, b: SceneNode) =>
-  a.type === "text" && b.type === "text" && a.text === b.text && JSON.stringify({ ...a.style, fontSize: 0, letterSpacing: 0 }) === JSON.stringify({ ...b.style, fontSize: 0, letterSpacing: 0 })
+  a.type === "text" && b.type === "text" && a.text === b.text && JSON.stringify([a.spans, a.levels]) === JSON.stringify([b.spans, b.levels]) && JSON.stringify({ ...a.style, fontSize: 0, letterSpacing: 0 }) === JSON.stringify({ ...b.style, fontSize: 0, letterSpacing: 0 })
   && Math.abs(a.width / a.style.fontSize - b.width / b.style.fontSize) < 0.02 * (b.width / b.style.fontSize);
 
 /** Shows an object, whatever its own size is, in the frame of the moment. */

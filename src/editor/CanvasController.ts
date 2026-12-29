@@ -257,7 +257,7 @@ export class CanvasController {
   private requestedFonts = new Set<string>();
   private requestFonts(nodes: Parameters<typeof loadFonts>[0]): void {
     const missing = [...nodes].filter((n) => {
-      const key = `${n.style.fontWeight}:${n.style.list}:${n.text}`;
+      const key = `${n.style.fontWeight}:${n.style.italic}:${n.style.list}:${n.text}`;
       if (this.requestedFonts.has(key)) return false;
       this.requestedFonts.add(key);
       return true;

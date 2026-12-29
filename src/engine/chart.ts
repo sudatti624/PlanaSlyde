@@ -413,6 +413,6 @@ export const chartTexts = (n: ChartNode, { texts }: ChartLayout): TextNode[] => 
   const height = n.style.fontSize * LINE_HEIGHT;
   const style = chartTextStyle(n.style);
   return texts.map(({ text, x, y, width, color }) => ({
-    id: n.id, name: "", type: "text", text, x, y: y - height / 2, width: width + n.style.fontSize, height, rotation: 0, opacity: 1, visible: true, locked: false, groups: [], part: null, action: null, shadow: null, blur: null, blend: "normal", style: { ...style, color },
+    id: n.id, name: "", type: "text", text, spans: [], levels: [], x, y: y - height / 2, width: width + n.style.fontSize, height, rotation: 0, opacity: 1, visible: true, locked: false, groups: [], part: null, action: null, shadow: null, blur: null, blend: "normal", style: { ...style, color },
   }));
 };

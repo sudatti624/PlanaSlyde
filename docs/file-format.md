@@ -5,7 +5,7 @@ ZIP コンテナに JSON と素材を収めます。版は 2 つあります。
 | 版 | 場所 | 現在 | 上げるとき |
 | --- | --- | --- | --- |
 | `containerVersion` | `manifest.json` | 1。動画、音声、GIF があるときは 2 | ZIP の構成や manifest を変えたとき |
-| `schemaVersion` | `document.json` | 15 | 文書の構造を変えたとき |
+| `schemaVersion` | `document.json` | 16 | 文書の構造を変えたとき |
 
 ## 構成
 
@@ -68,6 +68,7 @@ JSON の構造は `src/engine/model.ts` の zod スキーマが定義です。Ty
 | 13 | スライドに自動レイアウト(`stacks`)とマスター(`masterId`、`masterBackground`)、文書にマスターの一覧(`masters`)と部品(`components`)、オブジェクトに部品との対応(`part`)を追加。マスターの中身も `slides/` に置く |
 | 14 | 動きに単位(`unit`)、ずらし(`stagger`)、色(`color`)、キーに緩急(`easing`、省略可)、項目に `blur`・`draw`・`tint`、切り替え効果に `morph` を追加 |
 | 15 | オブジェクトにクリックしたときの動作(`action`)を追加 |
+| 16 | テキストに、一部の文字だけの見た目(`spans`: `start`、`end`、`style` の並び。位置は UTF-16 単位)と、箇条書きの段(`levels`: 段落ごとに 0〜4)を追加 |
 
 ## クラッシュ復旧
 

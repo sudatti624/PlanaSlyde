@@ -7,7 +7,7 @@ import { z } from "zod";
 // The JIT mode of zod relies on `new Function`, which our CSP forbids.
 z.config({ jitless: true });
 
-export const SCHEMA_VERSION = 15;
+export const SCHEMA_VERSION = 16;
 
 export const LIMITS = {
   slides: 2_000,
@@ -17,6 +17,7 @@ export const LIMITS = {
   stacks: 1_000,
   animationsPerSlide: 2_000,
   textLength: 100_000,
+  textSpans: 2_000,
   notesLength: 50_000,
   tableRows: 200,
   tableColumns: 50,
@@ -124,11 +125,26 @@ export const textStyleSchema = z.object({
   outline: textOutlineSchema.nullable(),
 });
 
+/** Paragraphs of a list can be moved in this many times. */
+export const MAX_LEVEL = 4;
+
+/** Letters that differ from the style of their text. Positions as in JavaScript strings. */
+export const textSpanSchema = z.object({
+  start: z.number().int().min(0).max(LIMITS.textLength),
+  end: z.number().int().min(1).max(LIMITS.textLength),
+  style: textStyleSchema.pick({ fontWeight: true, italic: true, underline: true, color: true }).partial(),
+});
+export type TextSpan = z.infer<typeof textSpanSchema>;
+
 const textNode = z.object({
   ...nodeBase,
   type: z.literal("text"),
   text: z.string().max(LIMITS.textLength),
   style: textStyleSchema,
+  /** In order and without overlaps. */
+  spans: z.array(textSpanSchema).max(LIMITS.textSpans),
+  /** How far each paragraph of a list is moved in. Missing ones are at 0. */
+  levels: z.array(z.number().int().min(0).max(MAX_LEVEL)).max(LIMITS.textLength),
 });
 
 export const SHAPE_KINDS = ["rectangle", "ellipse", "triangle", "diamond", "star", "line"] as const;

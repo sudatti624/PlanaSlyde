@@ -151,6 +151,7 @@ function ChartSections({ node }: { node: ChartNode }) {
 function TextSection({ style, presets, flowing }: { style: TextStyle; presets: boolean; flowing: boolean }) {
   const t = useT();
   return (
+    <div data-text-tools>
     <Section title={t("text")}>
       {presets && <div role="group" aria-label={t("quick")} className="grid grid-cols-2 gap-1.5">
         {TEXT_PRESETS.map((p) => (
@@ -190,6 +191,7 @@ function TextSection({ style, presets, flowing }: { style: TextStyle; presets: b
         {flowing && <SliderRow label={t("letterSpacing")} value={style.letterSpacing} min={-20} max={60} step={0.5} onChange={(v) => setText({ letterSpacing: Math.min(500, v) }, "letter")} />}
       </Advanced>
     </Section>
+    </div>
   );
 }
 

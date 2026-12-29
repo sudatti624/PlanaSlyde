@@ -69,10 +69,10 @@ test("adds a table, fills it with the keyboard, and changes its structure", asyn
   await page.screenshot({ path: "test-results/table/typing.png" });
   // Tab after the last cell adds a row.
   await page.keyboard.press("Tab");
-  await expect(field(page)).toHaveValue("");
+  await expect(field(page)).toHaveText("");
   await page.keyboard.type("合計");
   await page.keyboard.press("Shift+Tab");
-  await expect(field(page)).toHaveValue(words[8] ?? "");
+  await expect(field(page)).toHaveText(words[8] ?? "");
   await page.keyboard.press("Escape");
   await expect(field(page)).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -82,7 +82,7 @@ test("adds a table, fills it with the keyboard, and changes its structure", asyn
 
   // A click on the selected table goes into a cell, Shift extends the selection from there.
   await clickCell(page, t, 3, 0);
-  await expect(field(page)).toHaveValue("合計");
+  await expect(field(page)).toHaveText("合計");
   await clickCell(page, t, 3, 2, ["Shift"]);
   await expect(field(page)).toHaveCount(0);
   const tools = page.getByRole("group", { name: "選択したものの操作" });

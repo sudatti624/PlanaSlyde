@@ -9,6 +9,7 @@ import { pickUnit } from "@/engine/groups";
 import type { SceneNode, Slide, TableNode } from "@/engine/model";
 import { snapRect, snapSides, type Guide } from "@/engine/snap";
 import { cellAt, moveDivider, type CellAddress, type TableAxis } from "@/engine/table";
+import { scaleLetters } from "@/engine/richText";
 import { handleDirection, resizeFrame, rotateFrame, scaleFrameWithin, selectionFrame, type Handle } from "@/engine/transform";
 import { fitText, startTextEditing } from "./actions";
 import { commitPreview, discardPreview, previewChange } from "./documentStore";
@@ -96,7 +97,13 @@ export function resizeGesture(start: PointerInput, handle: Handle, slide: Slide,
         guides = snap.guides;
       }
       previewChange((doc) =>
-        updateNodes(doc, slideId(), ids, (n) => fitText({ ...n, ...pick(single ? next : scaleFrameWithin(n, box, next)) })),
+        updateNodes(doc, slideId(), ids, (n) => {
+          if (single) return fitText({ ...n, ...pick(next) });
+          // The letters keep up with the objects around them. Dragging a side only gives them more room.
+          const by = corner ? Math.sqrt((next.width * next.height) / (box.width * box.height)) : 1;
+          const text = n.type === "text" && Number.isFinite(by) ? { ...n, style: scaleLetters(n.style, by) } : n;
+          return fitText({ ...text, ...pick(scaleFrameWithin(n, box, next)) });
+        }),
       );
       return { guides };
     },

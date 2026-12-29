@@ -92,6 +92,17 @@ describe("PowerPoint", () => {
     }
   });
 
+  it("keeps the look of single letters, and the levels of lists", () => {
+    const doc = createDocument("T", "S", { width: 1920, height: 1080 });
+    const slide = Object.values(doc.slides)[0];
+    if (!slide) throw new Error("no slide");
+    const text = createText("t", "大事なこと\n続き\nもう一つ", { x: 100, y: 100, width: 800, height: 200 }, { list: "number" });
+    const spans = [{ start: 0, end: 2, style: { fontWeight: 700, color: "#FF0000" } }, { start: 7, end: 8, style: { italic: true, underline: true } }];
+    slide.nodes = [{ ...text, spans, levels: [0, 1] }];
+    const back = Object.values(roundTrip(doc).result.doc.slides)[0]?.nodes[0];
+    expect(back).toMatchObject({ type: "text", text: text.text, spans, levels: [0, 1, 0], style: { list: "number", fontWeight: 400 } });
+  });
+
   it("keeps links", () => {
     const doc = sample();
     const [first, second] = doc.slideOrder.map((id) => doc.slides[id]);
