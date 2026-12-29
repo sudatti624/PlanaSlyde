@@ -6,7 +6,7 @@ import { chromium, type Page } from "@playwright/test";
 
 export const EXE = resolve("src-tauri/target/release/planaslyde.exe");
 
-export interface App { page: Page; errors: string[]; startup: number; process: ChildProcess; close(): Promise<void> }
+export interface App { page: Page; errors: string[]; startup: number; process: ChildProcess; /** Leaves no recovery copy behind. */ close(): Promise<void>; /** Ends like after a power failure. */ crash(): Promise<void> }
 
 export async function launch(file: string, port: number): Promise<App> {
   const profile = mkdtempSync(join(tmpdir(), "plana-profile-"));
@@ -26,14 +26,18 @@ export async function launch(file: string, port: number): Promise<App> {
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   await page.getByRole("tab").first().waitFor({ timeout: 10_000 });
   const startup = performance.now() - started;
+  const crash = async () => {
+    await page.evaluate((path) => (window as unknown as { __TAURI_INTERNALS__: { invoke(c: string, a: unknown): Promise<unknown> } }).__TAURI_INTERNALS__.invoke("remove_recent", { path }), file).catch(() => undefined);
+    process.kill();
+    await exited;
+    await new Promise((r) => setTimeout(r, 500));
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  };
   return {
-    page, errors, startup, process,
+    page, errors, startup, process, crash,
     async close() {
-      await page.evaluate((path) => (window as unknown as { __TAURI_INTERNALS__: { invoke(c: string, a: unknown): Promise<unknown> } }).__TAURI_INTERNALS__.invoke("remove_recent", { path }), file).catch(() => undefined);
-      process.kill();
-      await exited;
-      await new Promise((r) => setTimeout(r, 500));
-      rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      await invoke(page, "clear_recovery", {}).catch(() => undefined);
+      await crash();
     },
   };
 }

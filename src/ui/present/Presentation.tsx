@@ -2,12 +2,13 @@ import { ArrowLeft, ArrowRight, NotebookText, Pause, Play, X } from "lucide-reac
 import { useEffect, useRef, useState } from "react";
 import { currentDocument, documentStore } from "@/editor/documentStore";
 import { editorStore, notify, type PresentingState } from "@/editor/editorStore";
+import { LiveLink, setLiveControl, staysInWindow } from "@/editor/live";
 import { Player, type PlayerState } from "@/editor/player";
 import { PresenterLink } from "@/editor/presenterLink";
 import type { PresenterCommand } from "@/editor/presenterProtocol";
 import { settingsStore } from "@/editor/settings";
 import type { PlanaDocument } from "@/engine/model";
-import { platform } from "@/platform";
+import { platform, type LiveCommand } from "@/platform";
 import { PlayerRenderer } from "@/renderer/PlayerRenderer";
 import { useEditor, useT } from "../hooks";
 import { cn } from "../primitives/cn";
@@ -32,23 +33,31 @@ function Stage({ presenting, doc }: { presenting: PresentingState; doc: PlanaDoc
   const [active, setActive] = useState(false);
   const { slideId, edgeId } = presenting;
   const link = useRef<PresenterLink | null>(null);
+  const live = useRef<LiveLink | null>(null);
   const [presenterOpen, setPresenterOpen] = useState(false);
+
+  /** What the presenter view and other programs ask for. */
+  const carryOut = (command: LiveCommand) => {
+    const p = player.current;
+    if (command.type === "end") exit();
+    else if (command.type === "next") {
+      if (p && !p.next()) exit();
+    } else if (command.type === "back") p?.back();
+    else if (command.type === "restart") p?.restart();
+    else if (command.type === "media") p?.toggleMedia();
+    else if (command.type === "choose") p?.choose(command.number - 1);
+    else if (command.type === "goTo") p?.goTo(doc.slideOrder[command.number - 1] ?? "");
+  };
 
   const openPresenter = async (signal?: AbortSignal) => {
     const opened = new PresenterLink(doc, (command: PresenterCommand) => {
-      const p = player.current;
-      if (command.type === "end") exit();
-      else if (command.type === "bye") {
+      if (command.type === "bye") {
         // Closed by the presenter. The presentation goes on and the window can be opened again.
         if (link.current === opened) link.current = null;
         opened.close();
         setPresenterOpen(false);
-      } else if (command.type === "next") {
-        if (p && !p.next()) exit();
-      } else if (command.type === "back") p?.back();
-      else if (command.type === "restart") p?.restart();
-      else if (command.type === "media") p?.toggleMedia();
-      else if (command.type === "choose") p?.choose(command.index);
+      } else if (command.type === "choose") carryOut({ type: "choose", number: command.index + 1 });
+      else if (command.type !== "hello" && command.type !== "swap") carryOut({ type: command.type });
     });
     link.current = opened;
     const done = await opened.open().catch((e: unknown) => {
@@ -86,10 +95,11 @@ function Stage({ presenting, doc }: { presenting: PresentingState; doc: PlanaDoc
         const onChange = (next: PlayerState) => {
           setState(next);
           link.current?.update(next);
+          live.current?.update();
           // A preview closes by itself after its only transition.
           if (edge && !next.moving && !next.animating && next.slideId === edge.to) timer = setTimeout(exit, PREVIEW_HOLD_MS);
         };
-        const p = new Player(renderer, doc, slideId, onChange, window.matchMedia("(prefers-reduced-motion: reduce)").matches, edge === undefined);
+        const p = new Player(renderer, doc, slideId, onChange, { reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches, ...(edge && { sources: null }) });
         const observer = new ResizeObserver(([entry]) => entry && renderer.resize(entry.contentRect.width, entry.contentRect.height));
         observer.observe(element);
         renderer.resize(element.clientWidth, element.clientHeight);
@@ -101,6 +111,7 @@ function Stage({ presenting, doc }: { presenting: PresentingState; doc: PlanaDoc
         await p.prepare(edge !== undefined);
         if (signal.aborted) return;
         player.current = p;
+        if (!edge) live.current = LiveLink.open(doc, p);
         if (import.meta.env.DEV || "__TAURI_INTERNALS__" in window) Object.assign(window, { __planaPlayer: renderer });
         if (edge) timer = setTimeout(() => p.follow(edge), 250);
       },
@@ -128,6 +139,7 @@ function Stage({ presenting, doc }: { presenting: PresentingState; doc: PlanaDoc
     window.addEventListener("keydown", onKey, { signal, capture: true });
 
     if (!edgeId) {
+      setLiveControl(carryOut);
       // Browsers leave the full screen on Escape without reporting the key.
       let entered = false;
       document.addEventListener("fullscreenchange", () => {
@@ -138,7 +150,7 @@ function Stage({ presenting, doc }: { presenting: PresentingState; doc: PlanaDoc
       start = setTimeout(() => {
         const ready = settingsStore.getState().presenterView ? openPresenter(signal) : Promise.resolve();
         // The window may move to another display first.
-        void ready.then(() => (signal.aborted ? undefined : platform.setFullscreen(true))).catch(console.warn);
+        void ready.then(() => (signal.aborted || staysInWindow() ? undefined : platform.setFullscreen(true))).catch(console.warn);
       });
     }
     return () => {
@@ -150,9 +162,12 @@ function Stage({ presenting, doc }: { presenting: PresentingState; doc: PlanaDoc
       clearTimeout(start);
       link.current?.close();
       link.current = null;
+      live.current?.close();
+      live.current = null;
+      if (!edgeId) setLiveControl(null);
       if (!edgeId) void platform.setFullscreen(false).catch(console.warn).then(() => platform.presenter.close()).catch(console.warn);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- openPresenter only uses refs, setters and the document.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- openPresenter and carryOut only use refs, setters and the document.
   }, [doc, slideId, edgeId]);
 
   // The pointer and the controls disappear while nobody uses them.

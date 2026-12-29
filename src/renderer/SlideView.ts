@@ -21,8 +21,10 @@ export class SlideView {
   private posed = false;
   private size: Size = { width: 0, height: 0 };
 
-  /** `editing` also shows what the audience does not see. */
-  constructor(private readonly textures: TextureStore, private readonly editing = false) {
+  /** `editing` also shows what the audience does not see. `bare` leaves out the background. */
+  constructor(private readonly textures: TextureStore, private readonly editing = false, bare = false) {
+    this.background.visible = !bare;
+    this.pattern.sprite.renderable = !bare;
     this.container.addChild(this.background, this.pattern.sprite, this.layer);
   }
 

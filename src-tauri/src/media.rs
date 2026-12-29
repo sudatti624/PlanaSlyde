@@ -28,12 +28,20 @@ const TYPES: [(&str, &str); 7] = [
     ("flac", "audio/flac"),
 ];
 
+/// Only for programs that show the presentation. Projects keep pictures themselves.
+const PICTURES: [(&str, &str); 4] =
+    [("png", "image/png"), ("jpg", "image/jpeg"), ("webp", "image/webp"), ("gif", "image/gif")];
+
 /// The hash and the media type behind a name such as `<sha256>.mp4`.
 fn parse(name: &str) -> Option<(&str, &'static str)> {
+    parse_as(name, &TYPES)
+}
+
+fn parse_as<'a>(name: &'a str, types: &[(&str, &'static str)]) -> Option<(&'a str, &'static str)> {
     let (hash, extension) = name.split_once('.')?;
     let valid =
         hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-    let (_, mime) = TYPES.iter().find(|(e, _)| *e == extension)?;
+    let (_, mime) = types.iter().find(|(e, _)| *e == extension)?;
     valid.then_some((hash, *mime))
 }
 
@@ -181,6 +189,34 @@ impl Media {
             names.push(name);
         }
         Ok(names)
+    }
+
+    /// Keeps a picture until the app ends.
+    pub fn keep_picture(&self, name: &str, data: &[u8]) -> Result<()> {
+        let (hash, _) = parse_as(name, &PICTURES).ok_or(Error::BadRequest)?;
+        let mut hasher = Sha256::new();
+        hasher.update(data);
+        if hex(hasher) != hash {
+            return Err(Error::BadRequest);
+        }
+        let path = self.folder.join(name);
+        if !path.is_file() {
+            let mut file = self.temporary()?;
+            file.write_all(data)?;
+            file.persist(path).map_err(|e| Error::Io(e.error))?;
+        }
+        Ok(())
+    }
+
+    /// Answers another program: pictures as a whole, the rest in parts.
+    pub fn share(&self, name: &str, range: Option<&str>) -> Response<Vec<u8>> {
+        let Some((_, mime)) = parse_as(name, &PICTURES) else {
+            return self.part(name, range).unwrap_or_else(status);
+        };
+        std::fs::read(self.folder.join(name))
+            .ok()
+            .and_then(|data| Response::builder().header(header::CONTENT_TYPE, mime).body(data).ok())
+            .unwrap_or_else(|| status(StatusCode::NOT_FOUND))
     }
 
     /// Answers a player. It always gets a part of the file, starting where it asked for.
@@ -386,6 +422,22 @@ mod tests {
 
         let large = store(&media, &vec![7; 5 << 20], "webm");
         assert_eq!(ask(&large, Some("bytes=0-")).body().len(), 2 << 20);
+    }
+
+    #[test]
+    fn shares_pictures_as_a_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let media = Media::new(dir.path().into());
+        let mut hasher = Sha256::new();
+        hasher.update(b"picture");
+        let name = format!("{}.png", hex(hasher));
+        assert!(media.keep_picture(&name, b"other").is_err());
+        assert!(media.keep_picture("../a.png", b"picture").is_err());
+        assert_eq!(media.share(&name, None).status(), 404);
+        media.keep_picture(&name, b"picture").unwrap();
+        assert_eq!(media.share(&name, None).body(), b"picture");
+        assert_eq!(media.answer(&Request::new(Vec::new())).status(), 404);
+        assert!(!is_name(&name), "projects do not store pictures this way");
     }
 
     #[test]

@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::error::{Error, Result};
+use crate::keys::{hash, random_hex};
 
 pub const DEFAULT_PORT: u16 = 6240;
 const MAX_CLIENTS: usize = 32;
@@ -82,16 +82,6 @@ impl Default for Settings {
     }
 }
 
-fn random_hex<const N: usize>() -> Result<String> {
-    let mut bytes = [0u8; N];
-    getrandom::fill(&mut bytes).map_err(|_| Error::BadRequest)?;
-    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
-}
-
-fn hash(token: &str) -> String {
-    Sha256::digest(token.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
-}
-
 impl Settings {
     /// A missing or damaged file means the safe state: switched off, nobody connected.
     pub fn load(path: &Path) -> Self {
@@ -99,15 +89,6 @@ impl Settings {
             .ok()
             .and_then(|data| serde_json::from_slice(&data).ok())
             .unwrap_or_default()
-    }
-
-    pub fn save(&self, path: &Path) -> Result<()> {
-        let folder = path.parent().ok_or(Error::BadRequest)?;
-        std::fs::create_dir_all(folder)?;
-        let temp = tempfile::NamedTempFile::new_in(folder)?;
-        serde_json::to_writer(temp.as_file(), self).map_err(|_| Error::BadRequest)?;
-        temp.persist(path).map_err(|e| Error::Io(e.error))?;
-        Ok(())
     }
 
     /// Returns the id and the token, which cannot be read again.
@@ -136,7 +117,6 @@ impl Settings {
         Ok(token)
     }
 
-    /// Comparing hashes keeps the timing independent of how much of a guess is right.
     pub fn authenticate(&self, token: &str) -> Option<&Client> {
         let hash = hash(token);
         self.clients.iter().find(|c| c.token_hash == hash)

@@ -8,7 +8,7 @@ import { evaluateTransition } from "@/engine/transition";
 import { usedAssetIds } from "@/engine/commands";
 import { toLocal } from "@/engine/geometry";
 import { isImageAsset, isMediaNode } from "@/engine/media";
-import { MediaStage, type MediaState } from "@/renderer/MediaStage";
+import { MediaStage, type ClipState, type MediaSources, type MediaState } from "@/renderer/MediaStage";
 import type { PlayerRenderer } from "@/renderer/PlayerRenderer";
 import { loadFonts } from "@/renderer/text";
 import { assetBytes, mediaUrl } from "./assets";
@@ -32,6 +32,33 @@ export interface PlayerState {
   media: MediaState;
 }
 
+/** Where a presentation stands, so that another window can show the same. */
+export interface Cue {
+  /** Counts the slides that were entered. */
+  entry: number;
+  slideId: string;
+  /** Animation steps that have begun, with the automatic one. */
+  steps: number;
+  settled: boolean;
+  ended: boolean;
+  /** The connection on its way. */
+  edgeId: string | null;
+  /** Counts how often something was cut short. */
+  skips: number;
+  media: Record<string, ClipState>;
+  /** Milliseconds since the epoch. */
+  at: number;
+}
+
+export interface PlayerOptions {
+  reducedMotion: boolean;
+  /** Null leaves videos still. */
+  sources?: MediaSources | null;
+  transparent?: boolean;
+}
+
+export const localSources: MediaSources = { urlOf: mediaUrl, bytesOf: assetBytes };
+
 export class Player {
   private current: string;
   private readonly media: MediaStage | null = null;
@@ -46,26 +73,40 @@ export class Player {
   private starts: number[] = [];
   private settled = true;
   private readonly timelines = new Map<string, Timeline>();
+  private readonly reducedMotion: boolean;
+  private readonly transparent: boolean;
+  private entry = 0;
+  private skips = 0;
+  /** While a slide is entered, its parts do not fit together yet. */
+  private entering = false;
 
   constructor(
     private readonly renderer: PlayerRenderer,
     private readonly doc: PlanaDocument,
     start: string,
     private readonly onChange: (state: PlayerState) => void,
-    private readonly reducedMotion: boolean,
-    /** Without, videos stay still. */
-    withMedia = true,
+    { reducedMotion, sources = localSources, transparent = false }: PlayerOptions,
   ) {
     this.current = start;
-    if (!withMedia) return;
-    this.media = new MediaStage(doc, { urlOf: mediaUrl, bytesOf: assetBytes });
+    this.reducedMotion = reducedMotion;
+    this.transparent = transparent;
+    if (!sources) return;
+    this.media = new MediaStage(doc, sources);
     this.media.onFrame = () => renderer.invalidate();
-    this.media.onChange = () => this.onChange(this.state);
+    this.media.onChange = () => {
+      if (!this.entering) this.onChange(this.state);
+    };
     renderer.media = this.media;
   }
 
-  /** Loads pictures and fonts before the first frame. `finished` shows the first slide after its animations. */
+  /** `finished` shows the first slide after its animations. */
   async prepare(finished = false): Promise<void> {
+    await this.load();
+    this.enter(finished);
+  }
+
+  /** Loads pictures and fonts before the first frame. */
+  async load(): Promise<void> {
     const images = [...usedAssetIds(this.doc)].map((id) => {
       const info = this.doc.assets[id];
       const bytes = assetBytes(id);
@@ -73,7 +114,6 @@ export class Player {
     });
     const texts = Object.values(this.doc.slides).flatMap((s) => textsOf(s.nodes));
     await Promise.all([loadFonts(texts), ...images]);
-    this.enter(finished);
   }
 
   dispose(): void {
@@ -119,8 +159,13 @@ export class Player {
   /** Returns false when the presentation is over. While something moves, this skips to its end. */
   next(): boolean {
     if (this.ended) return false;
-    if (this.running) this.finish();
-    else if (!this.settled) this.skipStep();
+    if (this.running) {
+      this.skips++;
+      this.finish();
+    } else if (!this.settled) {
+      this.skips++;
+      this.skipStep();
+    }
     else if (this.starts.length < this.timeline(this.current).steps.length) this.beginStep();
     else {
       const edge = defaultEdge(this.doc.flow, this.current);
@@ -180,13 +225,18 @@ export class Player {
 
   restart(): void {
     const start = this.doc.flow.startSlideId;
-    if (!start) return;
+    if (start) this.goTo(start);
+  }
+
+  /** Shows a slide without a transition. */
+  goTo(slideId: string): void {
+    if (!this.doc.slides[slideId]) return;
     this.running = null;
     this.ended = false;
     this.media?.stop();
     cancelAnimationFrame(this.frame);
-    if (this.current !== start) this.visited.push(this.current);
-    this.current = start;
+    if (this.current !== slideId) this.visited.push(this.current);
+    this.current = slideId;
     this.enter(false);
   }
 
@@ -217,7 +267,7 @@ export class Player {
       current: from,
       // The next slide waits in its first state until it has arrived.
       poses: new Map([[to, evaluate(this.timeline(to), [], 0)], [from, evaluate(this.timeline(from), this.starts, clock)]]),
-      transition: { from, to, frame: evaluateTransition(run.transition, slideRect(this.doc, from), slideRect(this.doc, to), time) },
+      transition: { from, to, frame: evaluateTransition(run.transition, slideRect(this.doc, from), slideRect(this.doc, to), time, this.transparent) },
     });
     this.frame = requestAnimationFrame(this.step);
   };
@@ -233,13 +283,69 @@ export class Player {
 
   /** Shows the current slide, either from its beginning or after all of its steps. */
   private enter(finished: boolean): void {
+    const { steps } = this.timeline(this.current);
+    this.entry++;
+    this.show(finished ? steps.length : 1, finished);
+  }
+
+  /** Shows the current slide with some of its steps, all of them finished or the last one from its beginning. */
+  private show(count: number, finished: boolean): void {
     cancelAnimationFrame(this.frame);
     const now = performance.now();
-    const { steps } = this.timeline(this.current);
+    this.entering = true;
     this.media?.enter(this.current, this.doc.flow.edges.filter((e) => e.from === this.current).map((e) => e.to));
-    this.starts = finished ? steps.map((s) => now - s.duration) : [now];
+    this.entering = false;
+    this.starts = this.startsOf(count, finished, now);
     if (this.reducedMotion) return this.skipStep();
     this.play();
+  }
+
+  private startsOf(count: number, finished: boolean, now = performance.now()): number[] {
+    return this.timeline(this.current).steps.slice(0, Math.max(1, count)).map((s, i, all) => (finished || i < all.length - 1 ? now - s.duration : now));
+  }
+
+  get cue(): Cue {
+    return {
+      entry: this.entry, slideId: this.current, steps: this.starts.length, settled: this.settled, ended: this.ended,
+      edgeId: this.running?.edge.id ?? null, skips: this.skips, media: this.media?.states ?? {}, at: Date.now(),
+    };
+  }
+
+  /** Follows the player of another window. Movements run by themselves here, so a cue only corrects what differs. */
+  apply(cue: Cue): void {
+    const skipped = cue.skips !== this.skips;
+    this.skips = cue.skips;
+    if (this.running) {
+      const { edge } = this.running;
+      if (cue.edgeId === edge.id && cue.entry === this.entry) return;
+      // The other window is a little ahead.
+      if (!skipped && cue.entry === this.entry + 1 && cue.slideId === edge.to && !cue.ended && cue.edgeId === null && cue.steps === 1) return;
+      this.finish();
+    }
+    if (cue.entry !== this.entry || cue.slideId !== this.current) {
+      if (!this.doc.slides[cue.slideId]) return;
+      this.entry = cue.entry;
+      this.current = cue.slideId;
+      this.ended = cue.ended;
+      this.show(cue.steps, cue.settled);
+    } else if (cue.steps === this.starts.length + 1) {
+      if (!this.settled) this.skipStep();
+      this.beginStep();
+    } else if (cue.steps !== this.starts.length) {
+      this.starts = this.startsOf(cue.steps, true);
+      this.play();
+    } else if (skipped && !this.settled) this.skipStep();
+    if (cue.ended !== this.ended) {
+      this.ended = cue.ended;
+      if (!cue.ended) this.play();
+    }
+    if (cue.ended) {
+      this.media?.stop();
+      return this.onChange(this.state);
+    }
+    const edge = this.doc.flow.edges.find((e) => e.id === cue.edgeId);
+    if (edge) this.follow(edge);
+    else this.media?.match(cue.media, Math.max(0, Date.now() - cue.at));
   }
 
   private beginStep(): void {

@@ -54,7 +54,7 @@ test("recovers unsaved work after a crash", async () => {
   let app = await launch(file, 9345);
   await app.page.getByRole("button", { name: "スライドを追加" }).click();
   await app.page.waitForTimeout(4500);
-  await app.close(); // Kills the process.
+  await app.crash();
   expect(readFileSync(file).equals(original)).toBe(true);
 
   app = await launch(file, 9346);

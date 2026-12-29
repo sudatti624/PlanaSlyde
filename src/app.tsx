@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { documentStore, hasUnsavedChanges } from "./editor/documentStore";
+import { startLive } from "./editor/live";
 import { startMcp } from "./editor/mcp/session";
 import { mayDiscard, openPath } from "./editor/project";
 import { startRecovery } from "./editor/recovery";
@@ -17,3 +18,4 @@ for (const type of ["dragover", "drop"] as const) window.addEventListener(type, 
 platform.onCloseRequested(mayDiscard, () => hasUnsavedChanges(documentStore.getState()));
 void platform.launchFile().then((path) => (path ? openPath(path) : undefined)).then(startRecovery);
 startMcp();
+startLive();

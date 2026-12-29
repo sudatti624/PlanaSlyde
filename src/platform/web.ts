@@ -18,6 +18,7 @@ function save(parts: Uint8Array<ArrayBuffer>[], name: string): void {
 export const webPlatform: Platform = {
   hasFiles: false,
   mcp: null,
+  live: null,
   exports: {
     pick: (kind, suggested) => {
       download = { kind, name: suggested, parts: [] };

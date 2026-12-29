@@ -1,5 +1,5 @@
-import { Check, ChevronRight, Copy, Plus } from "lucide-react";
-import { DropdownMenu, Switch } from "radix-ui";
+import { ChevronRight, Plus } from "lucide-react";
+import { DropdownMenu } from "radix-ui";
 import { useEffect, useState } from "react";
 import { useStore } from "zustand";
 import { notify } from "@/editor/editorStore";
@@ -7,9 +7,11 @@ import { disconnectAll, mcpStore, setMcpStatus, toolLabel } from "@/editor/mcp/s
 import { MCP_PERMISSIONS, platform, type McpBridge, type McpClient, type McpLevel, type McpPermission, type McpStatus } from "@/platform";
 import { useSettings, useT } from "../hooks";
 import { Button } from "../primitives/Button";
+import { CopyField } from "../primitives/CopyField";
 import { NumberInput, Segmented } from "../primitives/Fields";
 import { menuContent, menuItem } from "../primitives/menu";
 import { Modal } from "../primitives/Modal";
+import { Toggle } from "../primitives/Toggle";
 import { CLIENT_SETUPS, OTHER_SETUP } from "./clients";
 
 const READ_ONLY = new Set<McpPermission>(["read", "preview"]);
@@ -59,15 +61,7 @@ function Server({ mcp, status }: { mcp: McpBridge; status: McpStatus }) {
   const failed = status.enabled && !status.running;
   return (
     <section className="grid gap-3" aria-label={t("mcpEnable")}>
-      <label className="flex items-center justify-between gap-4">
-        <span>
-          <span className="font-medium">{t("mcpEnable")}</span>
-          <span className="block text-xs text-ink-soft">{t("mcpEnableHint")}</span>
-        </span>
-        <Switch.Root checked={status.enabled} onCheckedChange={(on) => configure(on, status.port)} className="h-6 w-10 shrink-0 rounded-full bg-active p-0.5 transition-colors data-[state=checked]:bg-selection">
-          <Switch.Thumb className="block size-5 rounded-full bg-white shadow transition-transform data-[state=checked]:translate-x-4" />
-        </Switch.Root>
-      </label>
+      <Toggle strong label={t("mcpEnable")} hint={t("mcpEnableHint")} checked={status.enabled} onChange={(on) => configure(on, status.port)} />
       <p className="rounded-2xl bg-field px-4 py-3 text-xs leading-relaxed">{t("mcpPrivacy")}</p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <span className="flex items-center gap-1.5" role="status">
@@ -175,23 +169,14 @@ function Log() {
 
 function TokenDialog({ token: { name, token }, port, onClose }: { token: Token; port: number; onClose: () => void }) {
   const t = useT();
-  const [copied, setCopied] = useState<string | null>(null);
   const setup = CLIENT_SETUPS[name] ?? OTHER_SETUP;
   const snippet = setup.snippet(`http://127.0.0.1:${port}/mcp`, token);
-  const field = (value: string) => (
-    <div className="relative">
-      <pre className="overflow-x-auto rounded-2xl bg-field p-4 pr-24 text-xs leading-relaxed whitespace-pre-wrap break-all select-text">{value}</pre>
-      <Button variant="soft" className="absolute top-2 right-2 bg-popover" onClick={() => void navigator.clipboard.writeText(value).then(() => setCopied(value), fail)}>
-        {copied === value ? <Check aria-hidden /> : <Copy aria-hidden />}{t(copied === value ? "copied" : "copy")}
-      </Button>
-    </div>
-  );
   return (
     <Modal open onOpenChange={(open) => !open && onClose()} title={t("mcpTokenTitle", { name })} description={t("mcpTokenOnce")} wide>
       <div className="grid gap-3">
         <p>{t(setup.hint, { file: setup.file })}</p>
-        {field(snippet)}
-        {!snippet.includes(token) && field(token)}
+        <CopyField value={snippet} />
+        {!snippet.includes(token) && <CopyField value={token} />}
       </div>
       <div className="mt-6 flex justify-end"><Button variant="primary" onClick={onClose}>{t("mcpTokenDone")}</Button></div>
     </Modal>

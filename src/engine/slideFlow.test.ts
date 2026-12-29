@@ -5,7 +5,7 @@ import { createDocument, createSlide } from "./factory";
 import * as flow from "./flow";
 import { hitTestFlow, outPort, slideRect } from "./flowGeometry";
 import { DEFAULT_TRANSITION, TRANSITION_TYPES, type PlanaDocument } from "./model";
-import { cameraBounds, evaluateTransition, flyCamera } from "./transition";
+import { cameraBounds, evaluateTransition, flyCamera, type Layer } from "./transition";
 
 function sample(count: number): PlanaDocument {
   let doc = createDocument("t", "1");
@@ -74,6 +74,30 @@ describe("connections", () => {
 describe("transitions", () => {
   const from = { x: 0, y: 0, width: 1920, height: 1080 };
   const to = { x: 2160, y: 1320, width: 1920, height: 1080 };
+
+  it("lets slides without a background go instead of covering them", () => {
+    for (const type of TRANSITION_TYPES.filter((x) => x !== "camera" && x !== "none"))
+      for (const direction of ["left", "right", "up", "down"] as const) {
+        const at = (time: number) => {
+          const frame = evaluateTransition({ ...DEFAULT_TRANSITION, type, direction }, from, to, time, true);
+          return frame.kind === "layers" ? frame.layers : [];
+        };
+        const area = (l?: Layer) => (l ? l.alpha * (l.clip ? l.clip.width * l.clip.height : 1) * (1 - Math.min(1, Math.abs(l.x) + Math.abs(l.y))) : 0);
+        expect(area(at(0)[0])).toBeCloseTo(1);
+        expect(area(at(0)[1])).toBeCloseTo(0);
+        expect(area(at(1)[0])).toBeCloseTo(0);
+        expect(area(at(1)[1])).toBeCloseTo(1);
+        const [old, next] = at(0.4);
+        // The two parts of a wipe meet without overlapping.
+        if (type === "wipe") {
+          expect(area(old) + area(next)).toBeCloseTo(1);
+          const horizontal = direction === "left" || direction === "right";
+          const [first, second] = [old?.clip, next?.clip].map((c) => (horizontal ? c?.x : c?.y));
+          expect(Math.min(first ?? 1, second ?? 1)).toBe(0);
+          expect(first).not.toBe(second);
+        }
+      }
+  });
 
   it("begins with the first and ends with the second slide", () => {
     for (const type of TRANSITION_TYPES) {

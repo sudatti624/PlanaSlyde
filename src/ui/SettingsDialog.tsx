@@ -1,22 +1,37 @@
-import { Switch } from "radix-ui";
 import { updateSettings, type Theme } from "@/editor/settings";
 import type { Language } from "@/i18n/messages";
 import { platform } from "@/platform";
 import { useState } from "react";
 import { AboutDialog } from "./AboutDialog";
 import { useSettings, useT } from "./hooks";
+import { LiveDialog } from "./live/LiveDialog";
 import { McpDialog } from "./mcp/McpDialog";
 import { Button } from "./primitives/Button";
 import { Row, Segmented } from "./primitives/Fields";
 import { Modal } from "./primitives/Modal";
+import { Toggle } from "./primitives/Toggle";
+
+const PAGES = { about: AboutDialog, mcp: McpDialog, live: LiveDialog };
+
+function Connection({ label, hint, onOpen }: { label: string; hint: string; onOpen: () => void }) {
+  const t = useT();
+  return (
+    <div className="flex items-center justify-between gap-4 border-t border-line pt-4">
+      <span>
+        {label}
+        <span className="block text-xs text-ink-soft">{hint}</span>
+      </span>
+      <Button variant="soft" aria-label={`${label}: ${t("mcpOpen")}`} onClick={onOpen}>{t("mcpOpen")}</Button>
+    </div>
+  );
+}
 
 export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const t = useT();
   const settings = useSettings((s) => s);
-  const [aboutOpen, setAboutOpen] = useState(false);
-  const [mcpOpen, setMcpOpen] = useState(false);
-  if (mcpOpen) return <McpDialog open={open} onOpenChange={(next) => (next ? undefined : setMcpOpen(false))} />;
-  if (aboutOpen) return <AboutDialog open={open} onOpenChange={(next) => (next ? undefined : setAboutOpen(false))} />;
+  const [page, setPage] = useState<"about" | "mcp" | "live" | null>(null);
+  const Page = page && PAGES[page];
+  if (Page) return <Page open={open} onOpenChange={(next) => (next ? undefined : setPage(null))} />;
   return (
     <Modal open={open} onOpenChange={onOpenChange} title={t("settings")}>
       <div className="grid gap-4">
@@ -36,31 +51,12 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             options={[{ value: "ja", label: "日本語" }, { value: "en", label: "English" }]}
           />
         </Row>
-        <label className="flex items-center justify-between gap-4">
-          <span>
-            {t("effects")}
-            <span className="block text-xs text-ink-soft">{t("effectsHint")}</span>
-          </span>
-          <Switch.Root
-            checked={settings.effects}
-            onCheckedChange={(effects) => updateSettings({ effects })}
-            className="h-6 w-10 shrink-0 rounded-full bg-active p-0.5 transition-colors data-[state=checked]:bg-selection"
-          >
-            <Switch.Thumb className="block size-5 rounded-full bg-white shadow transition-transform data-[state=checked]:translate-x-4" />
-          </Switch.Root>
-        </label>
-        {platform.mcp && (
-          <div className="flex items-center justify-between gap-4 border-t border-line pt-4">
-            <span>
-              {t("mcp")}
-              <span className="block text-xs text-ink-soft">{t("mcpHint")}</span>
-            </span>
-            <Button variant="soft" onClick={() => setMcpOpen(true)}>{t("mcpOpen")}</Button>
-          </div>
-        )}
+        <Toggle label={t("effects")} hint={t("effectsHint")} checked={settings.effects} onChange={(effects) => updateSettings({ effects })} />
+        {platform.mcp && <Connection label={t("mcp")} hint={t("mcpHint")} onOpen={() => setPage("mcp")} />}
+        {platform.live && <Connection label={t("live")} hint={t("liveHint")} onOpen={() => setPage("live")} />}
       </div>
       <div className="mt-6 flex justify-between">
-        <Button className="-ml-3.5" onClick={() => setAboutOpen(true)}>{t("about")}</Button>
+        <Button className="-ml-3.5" onClick={() => setPage("about")}>{t("about")}</Button>
         <Button variant="primary" onClick={() => onOpenChange(false)}>{t("close")}</Button>
       </div>
     </Modal>

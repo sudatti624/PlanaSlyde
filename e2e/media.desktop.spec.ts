@@ -72,7 +72,7 @@ test("stores, plays and recovers video and audio", async () => {
     await page.waitForTimeout(4500);
     expect(app.errors).toEqual([]);
   } finally {
-    await app.close(); // Kills the process.
+    await app.crash();
   }
 
   app = await launch(file, 9363);

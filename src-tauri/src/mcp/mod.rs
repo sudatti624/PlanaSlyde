@@ -60,7 +60,7 @@ impl Mcp {
         let mut settings = lock(&self.hub.settings);
         let mut next = settings.clone();
         let result = change(&mut next)?;
-        next.save(&self.store)?;
+        crate::keys::save(&next, &self.store)?;
         *settings = next;
         Ok(result)
     }
@@ -338,7 +338,7 @@ mod tests {
         let mut settings = Settings::default();
         let (id, token) = settings.add_client(" Claude Code ").unwrap();
         assert!(settings.add_client(" ").is_err());
-        settings.save(&path).unwrap();
+        crate::keys::save(&settings, &path).unwrap();
         assert!(!std::fs::read_to_string(&path).unwrap().contains(&token));
         let loaded = Settings::load(&path);
         assert_eq!(loaded.authenticate(&token).unwrap().id, id);

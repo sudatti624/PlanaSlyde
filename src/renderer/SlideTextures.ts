@@ -17,7 +17,7 @@ export class SlideTextures {
   private clock = 0;
   private pending = false;
 
-  constructor(private readonly renderer: Renderer, private readonly images: TextureStore, private readonly onChange: () => void) {}
+  constructor(private readonly renderer: Renderer, private readonly images: TextureStore, private readonly onChange: () => void, private readonly bare = false) {}
 
   beginFrame(): void {
     this.budget = PER_FRAME;
@@ -42,7 +42,7 @@ export class SlideTextures {
     // An incomplete picture is replaced once its fonts have arrived, not on every frame.
     if (entry && entry.slide === slide && !entry.complete && entry.width >= width && !complete) return entry.texture;
 
-    const view = new SlideView(this.images);
+    const view = new SlideView(this.images, false, this.bare);
     const resolution = width / size.width;
     view.update(slide, size, Math.max(0.25, resolution));
     const texture = this.renderer.generateTexture({ target: view.container, frame: new Rectangle(0, 0, size.width, size.height), resolution, antialias: true });

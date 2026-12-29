@@ -34,7 +34,7 @@ test("lets an AI application build, check, preview and undo", async () => {
   try {
     await expect(fetch(URL)).rejects.toThrow(); // Off by default.
     await page.getByRole("button", { name: "設定", exact: true }).click();
-    await page.getByRole("button", { name: "設定を開く" }).click();
+    await page.getByRole("button", { name: "AI 連携(MCP): 設定を開く" }).click();
     await page.getByRole("switch").click();
     await expect(page.getByText(URL)).toBeVisible();
     await page.getByRole("button", { name: "接続テスト" }).click();

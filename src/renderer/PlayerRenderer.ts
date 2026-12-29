@@ -39,12 +39,12 @@ export class PlayerRenderer {
   /** Number of frames drawn. Used by the tests. */
   frames = 0;
 
-  private constructor(private readonly renderer: Renderer) {
-    this.textures = new SlideTextures(renderer, this.images, () => this.invalidate());
+  private constructor(private readonly renderer: Renderer, private readonly transparent: boolean) {
+    this.textures = new SlideTextures(renderer, this.images, () => this.invalidate(), transparent);
     const stage = (): Stage => {
       const container = new Container();
       const mask = new Graphics();
-      const view = new SlideView(this.images);
+      const view = new SlideView(this.images, false, this.transparent);
       container.addChild(view.container, mask);
       return { slide: "", container, view, mask };
     };
@@ -53,13 +53,14 @@ export class PlayerRenderer {
     this.root.addChild(this.world, this.frameMask);
   }
 
-  static async create(canvas: HTMLCanvasElement): Promise<PlayerRenderer> {
+  /** `transparent` leaves out all backgrounds, for programs that put the slides over something else. */
+  static async create(canvas: HTMLCanvasElement, transparent = false): Promise<PlayerRenderer> {
     Ticker.system.autoStart = false;
     Ticker.system.stop();
     const renderer = await autoDetectRenderer({
-      preference: ["webgl"], canvas, width: 1, height: 1, antialias: true, resolution: window.devicePixelRatio, autoDensity: true,
+      preference: ["webgl"], canvas, width: 1, height: 1, antialias: true, resolution: window.devicePixelRatio, autoDensity: true, backgroundAlpha: transparent ? 0 : 1,
     });
-    return new PlayerRenderer(renderer);
+    return new PlayerRenderer(renderer, transparent);
   }
 
   resize(width: number, height: number): void {
@@ -97,7 +98,8 @@ export class PlayerRenderer {
     const fit = Math.min(sw / w, sh / h);
     Ticker.system.update(performance.now());
     this.textures.beginFrame();
-    this.renderer.background.color = doc.flow.background;
+    // Setting a color would also make it opaque.
+    if (!this.transparent) this.renderer.background.color = doc.flow.background;
 
     const resolution = Math.min(4, fit * this.renderer.resolution);
     const [first, second] = this.assign(transition ? [transition.from, transition.to] : [state.current]);
@@ -163,7 +165,7 @@ export class PlayerRenderer {
       const stage = free.shift();
       if (!stage) return;
       stage.view.destroy();
-      stage.view = new SlideView(this.images);
+      stage.view = new SlideView(this.images, false, this.transparent);
       stage.container.addChildAt(stage.view.container, 0);
       stage.slide = id;
       result[i] = stage;

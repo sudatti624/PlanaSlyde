@@ -46,6 +46,13 @@
     "allow-mcp-remove-client",
     "allow-mcp-set-permissions",
     "allow-mcp-reply",
-    "allow-mcp-test"
+    "allow-mcp-test",
+    "allow-live-ready",
+    "allow-live-status",
+    "allow-live-configure",
+    "allow-live-create-key",
+    "allow-live-picture",
+    "allow-live-document",
+    "allow-live-cue"
   ]
 }

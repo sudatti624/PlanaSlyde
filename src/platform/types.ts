@@ -53,6 +53,28 @@ export interface McpBridge {
   test(): Promise<boolean>;
 }
 
+/** view shows the slides, control sends commands. Each has a key of its own. */
+export type LiveRole = "view" | "control";
+export interface LiveStatus { enabled: boolean; running: boolean; port: number; hasViewKey: boolean; hasControlKey: boolean; viewers: number; controllers: number }
+/** Slides and branches are counted from 1. */
+export type LiveCommand = { type: "start" | "next" | "back" | "restart" | "media" | "end" } | { type: "choose" | "goTo"; number: number };
+
+/** The server that shows the presentation to other programs on this computer. */
+export interface LiveBridge {
+  listen(handler: (command: LiveCommand) => void): void;
+  /** Starts the server if it is switched on. */
+  ready(): Promise<LiveStatus>;
+  status(): Promise<LiveStatus>;
+  configure(enabled: boolean, port: number): Promise<LiveStatus>;
+  /** Replaces the key, which is returned only here. */
+  createKey(role: LiveRole): Promise<string>;
+  picture(name: string, bytes: Uint8Array): Promise<void>;
+  /** Begins a presentation. Null ends it. */
+  document(message: string | null): Promise<void>;
+  /** What is on the screen, for viewers and for controllers. */
+  cue(message: string | null, status: string | null): Promise<void>;
+}
+
 /** A project as it is stored. Video and audio are only named, their content stays outside of the web view. */
 export interface StoredProject { files: Files; media: ReadonlySet<string> }
 
@@ -101,6 +123,7 @@ export interface Platform {
   readonly hasFiles: boolean;
   /** Null where no server can run. */
   readonly mcp: McpBridge | null;
+  readonly live: LiveBridge | null;
   readonly exports: Exports;
   readonly media: MediaFiles;
   readonly presenter: PresenterWindow;

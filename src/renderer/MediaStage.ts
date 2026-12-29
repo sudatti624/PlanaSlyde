@@ -7,7 +7,12 @@ import type { AudioNode, ImageMime, MediaAsset, PlanaDocument, Slide, VideoNode 
 export interface MediaSources {
   urlOf(info: MediaAsset): string;
   bytesOf(id: string): Uint8Array | undefined;
+  /** Plays without sound. */
+  muted?: boolean;
 }
+
+/** State of one object. The time is in milliseconds. */
+export interface ClipState { state: "waiting" | "playing" | "paused" | "ended"; time: number }
 
 export type MediaState = "none" | "paused" | "playing";
 
@@ -17,6 +22,8 @@ const FADE_STEP = 30;
 /** Browsers show very short frames of pictures for this long. */
 const SHORTEST_FRAME = 20;
 const DEFAULT_FRAME = 100;
+/** Two windows may differ by this much before the picture jumps. */
+const TOLERANCE = 400;
 
 const quietly = (e: unknown) => console.warn("Playback failed", e);
 
@@ -24,17 +31,18 @@ const quietly = (e: unknown) => console.warn("Playback failed", e);
 class Clip {
   /** Set while the video has a picture of its own to show. */
   texture: Texture | null = null;
-  state: "waiting" | "playing" | "paused" | "ended" = "waiting";
+  state: ClipState["state"] = "waiting";
   private readonly player: HTMLVideoElement | HTMLAudioElement;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private fading: ReturnType<typeof setInterval> | undefined;
   private disposed = false;
 
-  constructor(readonly slideId: string, readonly node: VideoNode | AudioNode, url: string, private readonly onFrame: () => void, private readonly onChange: () => void) {
+  constructor(readonly slideId: string, readonly node: VideoNode | AudioNode, url: string, muted: boolean, private readonly onFrame: () => void, private readonly onChange: () => void) {
     const player = document.createElement(node.type);
     this.player = player;
     player.crossOrigin = "anonymous";
     player.preload = "auto";
+    player.muted = muted;
     const { loop, from, to } = node.playback;
     // Without a gap. Parts are repeated by `reachEnd`.
     player.loop = loop && from === 0 && to === null;
@@ -85,6 +93,30 @@ class Clip {
     this.onChange();
   }
 
+  get time(): number {
+    return Math.round(this.player.currentTime * 1000);
+  }
+
+  /** Follows the same object in another window. `late`: milliseconds since it was in this state. */
+  match(other: ClipState, late: number): void {
+    const time = other.state === "playing" && !this.node.playback.loop ? other.time + late : other.time;
+    const seek = () => void (this.player.currentTime = time / 1000);
+    if (other.state === "waiting") return this.reset();
+    if (other.state === "playing") {
+      const started = this.state !== "playing";
+      if (started) this.play();
+      if (Math.abs(this.time - time) > TOLERANCE && (started || !this.node.playback.loop)) seek();
+      return;
+    }
+    // Reaches the end by itself.
+    if (other.state === "ended" && this.state === "playing") return;
+    if (other.state === "paused") this.pause();
+    if (this.state === other.state) return;
+    this.state = other.state;
+    seek();
+    this.onChange();
+  }
+
   /** Lets the sound go within some milliseconds. The picture goes on until then. */
   fade(duration: number): void {
     if (this.state !== "playing") return;
@@ -128,6 +160,9 @@ class Clip {
     }
     this.state = "ended";
     this.player.pause();
+    // Busy computers notice the end late.
+    const { to } = this.node.playback;
+    if (to !== null && this.time > to) this.player.currentTime = to / 1000;
     this.onChange();
   }
 
@@ -261,7 +296,7 @@ export class MediaStage {
       const info = "assetId" in n ? this.doc.assets[n.assetId] : undefined;
       if (!info) continue;
       if (isMediaNode(n) && isMediaAsset(info)) {
-        if (!this.clips.has(n.id)) this.clips.set(n.id, new Clip(slideId, n, this.sources.urlOf(info), () => this.onFrame(), () => this.onChange()));
+        if (!this.clips.has(n.id)) this.clips.set(n.id, new Clip(slideId, n, this.sources.urlOf(info), this.sources.muted ?? false, () => this.onFrame(), () => this.onChange()));
       } else if (n.type === "image" && !isMediaAsset(info) && !this.pictures.has(n.id) && "ImageDecoder" in window) {
         const bytes = this.sources.bytesOf(info.id);
         if (bytes && mayMove(bytes, info.mime)) this.pictures.set(n.id, new MovingPicture(slideId, n.id, bytes, info.mime, () => this.onFrame()));
@@ -312,6 +347,15 @@ export class MediaStage {
     const paused = present.filter((c) => c.state === "paused");
     if (paused.length > 0) return paused.forEach((c) => c.play());
     present.find((c) => poses.get(c.node.id)?.visible !== false)?.play();
+  }
+
+  /** For another window that shows the same. */
+  get states(): Record<string, ClipState> {
+    return Object.fromEntries(this.present().map((c) => [c.node.id, { state: c.state, time: c.time }]));
+  }
+
+  match(states: Readonly<Record<string, ClipState>>, late: number): void {
+    for (const [id, state] of Object.entries(states)) this.clips.get(id)?.match(state, late);
   }
 
   /** What belongs to this slide or is still heard on it. */

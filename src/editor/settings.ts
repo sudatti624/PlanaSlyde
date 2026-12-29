@@ -23,6 +23,11 @@ export interface Settings {
   notesOpen: boolean;
   /** Opens the window for the presenter with every presentation. */
   presenterView: boolean;
+  /** For OBS: only the objects, without backgrounds. */
+  liveTransparent: boolean;
+  liveSound: boolean;
+  /** Presents in the window while other programs show the slides. */
+  liveWindow: boolean;
   /** Whether the advanced sections are expanded. */
   advanced: boolean;
 }
@@ -45,6 +50,9 @@ export const settingsStore = createStore<Settings>()(
       timelineOpen: false,
       notesOpen: false,
       presenterView: false,
+      liveTransparent: false,
+      liveSound: false,
+      liveWindow: false,
       advanced: false,
     }),
     { name: "planaslyde.settings", version: 2, migrate: (old) => ({ ...(old as Settings), leftWidth: 208, rightWidth: 280, rightOpen: false, flowOpen: true, rightTab: "format" }) },

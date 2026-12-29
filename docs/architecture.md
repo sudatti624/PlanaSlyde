@@ -43,6 +43,8 @@ React は文書の必要な部分だけを購読して、パネルを描画し�
 
 `editor/export.ts` がスライドを 1 枚ずつ描き、`engine/pdf.ts` が PDF に組み立てます。1 ページごとにファイルへ書くため、枚数が増えてもメモリに溜めません。ページは画像で、その上に見えない文字を重ねて検索と選択を可能にしています。
 
+OBS 向けのページも同じ `index.html` を `?live` 付きで開き、`src/live.ts` だけを読み込みます([live.md](live.md))。
+
 発表者ツールは同じ `index.html` を `?presenter=<id>` 付きで開き、別の入口(`src/presenter.tsx`)だけを読み込みます。文書は渡さず、`editor/presenterLink.ts` が必要な文字と画像を送ります。
 
 ## 履歴

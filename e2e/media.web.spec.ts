@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { on } from "./canvas";
-import { addFile, colorAt } from "./media";
+import { addFile, colorAt, recordColors, recordedColors } from "./media";
 
 let errors: string[];
 test.beforeEach(async ({ page }) => {
@@ -27,10 +27,9 @@ for (const file of ["colors.mp4", "colors.webm"])
     // The poster, next to the mark in the middle.
     await expect.poll(async () => colorAt(page, ...(await on(page, 850, 480)))).toBe("red");
     await page.screenshot({ path: `test-results/media-${file}.png` });
+    await recordColors(page, ...center);
     await page.keyboard.press("F5");
-    await expect(stage(page)).toHaveAttribute("data-media", "playing");
-    await expect.poll(() => colorAt(page, ...center), { intervals: [50] }).toBe("green");
-    await expect.poll(() => colorAt(page, ...center), { intervals: [50] }).toBe("blue");
+    await expect.poll(() => recordedColors(page)).toMatch(/green blue$/);
     // Stays on its last picture, and draws nothing more.
     await expect(stage(page)).toHaveAttribute("data-media", "paused");
     await page.waitForTimeout(300);
@@ -55,6 +54,7 @@ test("starts, pauses and ends a video on click", async ({ page }) => {
   await page.waitForTimeout(300);
   await page.screenshot({ path: "test-results/media-panel.png" });
   await page.keyboard.press("Escape");
+  await recordColors(page, ...center);
   await page.keyboard.press("F5");
   await expect(stage(page)).toHaveAttribute("data-media", "paused");
   await expect.poll(() => colorAt(page, ...center)).toBe("red");
@@ -62,8 +62,7 @@ test("starts, pauses and ends a video on click", async ({ page }) => {
   await page.mouse.move(...center);
   await expect(stage(page)).toHaveCSS("cursor", "pointer");
   await page.mouse.click(...center);
-  await expect(stage(page)).toHaveAttribute("data-media", "playing");
-  await expect.poll(() => colorAt(page, ...center), { intervals: [50] }).toBe("green");
+  await expect.poll(() => recordedColors(page)).toContain("green");
   // The part ends before the blue one.
   await expect(stage(page)).toHaveAttribute("data-media", "paused");
   await page.waitForTimeout(300);
@@ -93,10 +92,9 @@ test("repeats a video and changes its cover", async ({ page }) => {
   await panel.getByRole("button", { name: "この場面を表紙にする" }).click();
   await expect.poll(async () => colorAt(page, ...(await on(page, 850, 480)))).toBe("blue");
   await panel.getByRole("button", { name: "くり返す" }).click();
+  await recordColors(page, ...center);
   await page.keyboard.press("F5");
-  await expect.poll(() => colorAt(page, ...center), { intervals: [50] }).toBe("red");
-  await expect.poll(() => colorAt(page, ...center), { intervals: [50] }).toBe("blue");
-  await expect.poll(() => colorAt(page, ...center), { intervals: [50] }).toBe("red");
+  await expect.poll(() => recordedColors(page)).toMatch(/red .*blue red/);
   await expect(stage(page)).toHaveAttribute("data-media", "playing");
 });
 
@@ -106,8 +104,9 @@ test("moves GIF pictures only while presenting", async ({ page }) => {
   await expect.poll(async () => colorAt(page, ...(await on(page, 960, 540)))).toBe("red");
   await page.waitForTimeout(500);
   expect(await colorAt(page, ...(await on(page, 960, 540)))).toBe("red");
+  await recordColors(page, ...center);
   await page.keyboard.press("F5");
-  for (const color of ["blue", "red", "blue"]) await expect.poll(() => colorAt(page, ...center), { intervals: [30] }).toBe(color);
+  await expect.poll(() => recordedColors(page)).toMatch(/blue red blue/);
 });
 
 test("keeps music playing across slides and hides its button", async ({ page }) => {

@@ -4,6 +4,8 @@ mod container;
 mod error;
 mod export;
 mod fonts;
+mod keys;
+mod live;
 mod mcp;
 mod media;
 mod presenter;
@@ -55,6 +57,10 @@ pub fn run() {
             app.manage(RecoveryState(recovery));
             app.manage(mcp::Mcp::new(
                 app.path().app_data_dir()?.join("mcp.json"),
+                app.handle().clone(),
+            ));
+            app.manage(live::Live::new(
+                app.path().app_data_dir()?.join("live.json"),
                 app.handle().clone(),
             ));
             app.manage(export::Export::default());
@@ -114,6 +120,13 @@ pub fn run() {
             mcp::mcp_set_permissions,
             mcp::mcp_reply,
             mcp::mcp_test,
+            live::live_ready,
+            live::live_status,
+            live::live_configure,
+            live::live_create_key,
+            live::live_picture,
+            live::live_document,
+            live::live_cue,
         ])
         .run(tauri::generate_context!())
         .expect("failed to start PlanaSlyde");

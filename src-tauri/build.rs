@@ -38,6 +38,13 @@ fn main() {
         "mcp_set_permissions",
         "mcp_reply",
         "mcp_test",
+        "live_ready",
+        "live_status",
+        "live_configure",
+        "live_create_key",
+        "live_picture",
+        "live_document",
+        "live_cue",
     ];
     tauri_build::try_build(
         tauri_build::Attributes::new()

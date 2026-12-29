@@ -1,5 +1,37 @@
 import type { Page } from "@playwright/test";
 
+/**
+ * Notes the colors of a point while presenting, from every frame that is drawn. Taking pictures
+ * from outside is too slow for that on computers without a GPU. Call it before the start.
+ */
+export const recordColors = (page: Page, x: number, y: number) => page.evaluate(([px, py]) => {
+  type Drawing = { draw(...args: unknown[]): void };
+  const seen: string[] = [];
+  const context = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
+  let player: Drawing | undefined;
+  Object.defineProperty(window, "__planaPlayer", {
+    configurable: true,
+    get: () => player,
+    set: (next: Drawing) => {
+      player = next;
+      const draw = next.draw.bind(next);
+      next.draw = (...args) => {
+        draw(...args);
+        const canvas = document.querySelector<HTMLCanvasElement>("[role=dialog] canvas");
+        if (!canvas || !context) return;
+        const ratio = canvas.width / canvas.clientWidth;
+        context.drawImage(canvas, px * ratio, py * ratio, 1, 1, 0, 0, 1, 1);
+        const [r = 0, g = 0, b = 0] = context.getImageData(0, 0, 1, 1).data;
+        const color = Math.min(r, g, b) > 200 ? "white" : r > 150 && g < 90 && b < 90 ? "red" : g > 150 && r < 90 && b < 90 ? "green" : b > 150 && r < 90 && g < 90 ? "blue" : "other";
+        if (seen.at(-1) !== color) seen.push(color);
+      };
+    },
+  });
+  Object.assign(window, { __planaColors: seen });
+}, [x, y] as const);
+
+export const recordedColors = (page: Page) => page.evaluate(() => (window as unknown as { __planaColors: string[] }).__planaColors.join(" "));
+
 /** Color on the screen, reduced to its strongest part. */
 export async function colorAt(page: Page, x: number, y: number): Promise<string> {
   const shot = await page.screenshot({ clip: { x: Math.round(x), y: Math.round(y), width: 1, height: 1 } });

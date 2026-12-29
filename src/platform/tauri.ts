@@ -2,7 +2,7 @@ import { convertFileSrc, invoke, type InvokeArgs, type InvokeOptions } from "@ta
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { decodeFrame, encodeFrame } from "./frame";
-import { PlatformError, type McpBridge, type McpEvent, type McpStatus, type Platform, type PlatformErrorCode, type RecentProject, type RecoverySnapshot } from "./types";
+import { PlatformError, type LiveBridge, type LiveCommand, type LiveStatus, type McpBridge, type McpEvent, type McpStatus, type Platform, type PlatformErrorCode, type RecentProject, type RecoverySnapshot } from "./types";
 
 async function call<T>(command: string, args?: InvokeArgs, options?: InvokeOptions): Promise<T> {
   try {
@@ -33,9 +33,21 @@ const mcp: McpBridge = {
   test: () => call<boolean>("mcp_test"),
 };
 
+const live: LiveBridge = {
+  listen: (handler) => quietly(getCurrentWebviewWindow().listen<LiveCommand>("live", (e) => handler(e.payload))),
+  ready: () => call<LiveStatus>("live_ready"),
+  status: () => call<LiveStatus>("live_status"),
+  configure: (enabled, port) => call<LiveStatus>("live_configure", { enabled, port }),
+  createKey: (role) => call<string>("live_create_key", { role }),
+  picture: (name, bytes) => call("live_picture", bytes, { headers: { name } }),
+  document: (document) => call("live_document", { document }),
+  cue: (cue, status) => call("live_cue", { cue, status }),
+};
+
 export const tauriPlatform: Platform = {
   hasFiles: true,
   mcp,
+  live,
   exports: {
     pick: (kind, suggested) => call("pick_export", { kind, suggested }),
     write: (data) => call("write_export", data),

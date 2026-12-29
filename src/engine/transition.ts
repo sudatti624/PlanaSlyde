@@ -48,16 +48,23 @@ export function flyCamera(from: Camera, to: Camera, lift: number, t: number): Ca
 
 const layer = (slide: Layer["slide"], change: Partial<Layer> = {}): Layer => ({ slide, x: 0, y: 0, scale: 1, alpha: 1, clip: null, ...change });
 
-/** State at `time` in 0..1. `from` and `to` are the slides on the flow canvas. */
-export function evaluateTransition(transition: Transition, from: Rect, to: Rect, time: number): TransitionFrame {
+/**
+ * State at `time` in 0..1. `from` and `to` are the slides on the flow canvas. With `seeThrough`
+ * the slides have no background, so the old one has to go instead of being covered.
+ */
+export function evaluateTransition(transition: Transition, from: Rect, to: Rect, time: number, seeThrough = false): TransitionFrame {
   const t = bezierEase(transition.easing, time);
   const v = VECTORS[transition.direction];
   const layers = (...list: Layer[]): TransitionFrame => ({ kind: "layers", layers: list });
+  const appear = (old: Layer, next: Layer, part: number): TransitionFrame => {
+    const alpha = Math.min(1, Math.max(0, part));
+    return layers(seeThrough ? { ...old, alpha: 1 - alpha } : old, { ...next, alpha });
+  };
   switch (transition.type) {
     case "none":
       return layers(layer("to"));
     case "fade":
-      return layers(layer("from"), layer("to", { alpha: Math.min(1, Math.max(0, t)) }));
+      return appear(layer("from"), layer("to"), t);
     case "push":
       return layers(layer("from", { x: -v.x * t, y: -v.y * t }), layer("to", { x: v.x * (1 - t), y: v.y * (1 - t) }));
     case "wipe": {
@@ -68,10 +75,16 @@ export function evaluateTransition(transition: Transition, from: Rect, to: Rect,
         width: v.x !== 0 ? p : 1,
         height: v.y !== 0 ? p : 1,
       };
-      return layers(layer("from"), layer("to", { clip }));
+      const rest = {
+        x: v.x < 0 ? p : 0,
+        y: v.y < 0 ? p : 0,
+        width: v.x !== 0 ? 1 - p : 1,
+        height: v.y !== 0 ? 1 - p : 1,
+      };
+      return layers(layer("from", { clip: seeThrough ? rest : null }), layer("to", { clip }));
     }
     case "zoom":
-      return layers(layer("from", { scale: 1 + t * 0.35 }), layer("to", { scale: 0.7 + 0.3 * t, alpha: Math.min(1, Math.max(0, t * 1.4)) }));
+      return appear(layer("from", { scale: 1 + t * 0.35 }), layer("to", { scale: 0.7 + 0.3 * t }), t * 1.4);
     case "camera": {
       const view = (r: Rect): Camera => ({ x: r.x + r.width / 2, y: r.y + r.height / 2, width: r.width, rotation: 0 });
       const camera = flyCamera(view(from), view(to), transition.lift, t);
