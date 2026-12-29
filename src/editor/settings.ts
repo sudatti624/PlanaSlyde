@@ -1,7 +1,9 @@
 import { createStore } from "zustand/vanilla";
 import { persist } from "zustand/middleware";
+import type { Animation } from "@/engine/model";
 import { translate, type Language, type MessageKey } from "@/i18n/messages";
 
+export type MotionPreset = Omit<Animation, "nodeId" | "trigger"> & { name: string };
 export type Theme = "system" | "light" | "dark";
 export type LeftTab = "slides" | "layers" | "components";
 export type RightTab = "format" | "motion";
@@ -19,6 +21,8 @@ export interface Settings {
   leftTab: LeftTab;
   rightTab: RightTab;
   timelineOpen: boolean;
+  /** The user's own. They are kept with the app, not with the presentation. */
+  motionPresets: MotionPreset[];
   /** Shares its place with the timeline, which goes first. */
   notesOpen: boolean;
   /** Opens the window for the presenter with every presentation. */
@@ -48,6 +52,7 @@ export const settingsStore = createStore<Settings>()(
       leftTab: "slides",
       rightTab: "format",
       timelineOpen: false,
+      motionPresets: [],
       notesOpen: false,
       presenterView: false,
       liveTransparent: false,

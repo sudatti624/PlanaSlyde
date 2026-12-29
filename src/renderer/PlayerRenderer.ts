@@ -1,3 +1,4 @@
+import { morphAt, planMorph, type Morph } from "@/engine/morph";
 import "pixi.js/unsafe-eval";
 import { autoDetectRenderer, Container, Graphics, Sprite, Ticker, type Renderer, type Texture } from "pixi.js";
 import type { Poses } from "@/engine/animation";
@@ -108,9 +109,19 @@ export class PlayerRenderer {
     for (const stage of [first, second]) {
       const slide: Slide | undefined = stage ? doc.slides[stage.slide] : undefined;
       if (!stage || !slide) continue;
+      if (transition?.frame.kind === "morph" && stage === second) {
+        const from = doc.slides[transition.from];
+        if (!from) continue;
+        if (this.morph?.from !== from || this.morph.to !== slide) this.morph = planMorph(from, slide, state.poses.get(from.id), state.poses.get(slide.id));
+        const { slide: between, poses } = morphAt(this.morph, transition.frame.time);
+        stage.view.update(between, doc.slideSize, resolution, { force: this.force, live: this.media?.texture });
+        stage.view.pose(poses);
+        continue;
+      }
       stage.view.update(slide, doc.slideSize, resolution, { force: this.force, live: this.media?.texture });
       stage.view.pose(state.poses.get(slide.id) ?? null);
     }
+    if (transition?.frame.kind !== "morph") this.morph = null;
     this.force = false;
     for (const s of this.stages) {
       s.container.visible = s === first || s === second;
@@ -140,7 +151,8 @@ export class PlayerRenderer {
       this.world.scale.set(fit);
       this.frameMask.clear().rect(this.world.x, this.world.y, w * fit, h * fit).fill(0xffffff);
       this.world.mask = this.frameMask;
-      const layers = transition?.frame.kind === "layers" ? transition.frame.layers : [];
+      const whole: Layer = { slide: "to", x: 0, y: 0, scale: 1, alpha: 1, clip: null };
+      const layers = transition?.frame.kind === "layers" ? transition.frame.layers : [whole];
       if (!transition && first) this.place(first, { x: 0, y: 0, scale: 1, alpha: 1, clip: null }, w, h);
       for (const [stage, name] of [[first, "from"], [second, "to"]] as const) {
         if (!transition || !stage) continue;
@@ -155,6 +167,8 @@ export class PlayerRenderer {
     this.renderer.render({ container: this.root });
     this.frames++;
   }
+
+  private morph: Morph | null = null;
 
   /** Reuses the view that already shows a slide. The incoming slide is always on top. */
   private assign(ids: string[]): [Stage | null, Stage | null] {

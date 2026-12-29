@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildTimeline, changePreset, createAnimation, evaluate, evaluateAt, isMoving, presetsOf, stepOffsets, toKeyframes, totalDuration, type Pose } from "./animation";
+import { buildTimeline, changePreset, createAnimation, evaluate, evaluateAt, isMoving, presetsOf, REST, stepOffsets, toKeyframes, totalDuration, type Pose } from "./animation";
 import { addNodes, cloneSlide, removeNodes, updateSlide } from "./commands";
 import { ease } from "./easing";
 import { createDocument, createShape } from "./factory";
@@ -68,7 +68,7 @@ describe("timeline", () => {
   });
   it("lets it come back after it has left", () => {
     const { timeline } = make(animation("out", "zoom"), animation("in", "zoom", { trigger: "after" }));
-    expect(evaluate(timeline, [0, 0], 3000).get(a.id)).toEqual({ x: 0, y: 0, scale: 1, rotation: 0, opacity: 1, insetLeft: 0, insetRight: 0, insetTop: 0, insetBottom: 0, visible: true });
+    expect(evaluate(timeline, [0, 0], 3000).get(a.id)).toEqual(REST);
   });
   it("combines animations and keeps what an emphasis leaves behind", () => {
     const { timeline } = make(animation("emphasis", "travel"), animation("emphasis", "grow", { trigger: "with" }), animation("emphasis", "travel", { trigger: "after" }));
@@ -110,9 +110,10 @@ describe("presets", () => {
   });
   it.each(all.filter(([kind]) => kind === "in"))("%s %s ends at the design", (kind, preset) => {
     const { timeline } = make(createAnimation(a.id, kind, preset));
-    const { visible, ...pose } = evaluateAt(timeline, totalDuration(timeline) - 1e-6).get(a.id) as Pose;
+    const { visible, color: _color, parts, ...pose } = evaluateAt(timeline, totalDuration(timeline) - 1e-6).get(a.id) as Pose;
     if (preset !== "appear") expect(visible).toBe(true);
-    for (const [key, value] of Object.entries(pose)) expect(value).toBeCloseTo(key === "scale" || key === "opacity" ? 1 : 0, 0);
+    expect(parts).toEqual([]);
+    for (const [key, value] of Object.entries(pose)) expect(value).toBeCloseTo(REST[key as keyof typeof pose], 0);
   });
   it("keeps the moment when the preset changes", () => {
     const original = animation("in", "fade", { trigger: "after", delay: 300 });

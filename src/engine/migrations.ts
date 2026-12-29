@@ -69,6 +69,12 @@ const STEPS: ((doc: RawDocument) => void)[] = [
       if (Array.isArray(slide.nodes)) slide.nodes = slide.nodes.map((n: unknown) => (isObject(n) ? { ...n, part: null } : n));
     }
   },
+  // 13: parts of texts, colors and curves in animations.
+  ({ slides }) => {
+    for (const slide of slides.values())
+      if (Array.isArray(slide.animations))
+        slide.animations = slide.animations.map((a: unknown) => (isObject(a) ? { ...a, unit: "object", stagger: 0.15, color: "#8068F5" } : a));
+  },
 ];
 
 export function migrate(doc: RawDocument): RawDocument {

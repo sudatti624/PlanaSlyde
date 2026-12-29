@@ -1,20 +1,20 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ChevronUp, Diamond, ChartNoAxesGantt, Play, Plus, Repeat, Square, Trash2, X } from "lucide-react";
+import { BookmarkPlus, Spline, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ChevronUp, Diamond, ChartNoAxesGantt, Play, Plus, Repeat, Square, Trash2, X } from "lucide-react";
 import { DropdownMenu, Switch } from "radix-ui";
 import { useMemo, useState } from "react";
 import { useStore } from "zustand";
-import { addAnimation, expandToKeyframes, moveAnimation, playAnimation, removeAnimation, setPreset, updateAnimation } from "@/editor/animationActions";
+import { addAnimation, applyMotionPreset, copyMotion, pasteMotion, removeMotionPreset, saveMotionPreset, setTextUnit, expandToKeyframes, moveAnimation, playAnimation, removeAnimation, setPreset, updateAnimation } from "@/editor/animationActions";
 import { animationPreview, playAnimations, stopAnimationPreview } from "@/editor/animationPreview";
 import { selectAnimation } from "@/editor/editorStore";
 import { updateSettings } from "@/editor/settings";
-import { presetsOf } from "@/engine/animation";
+import { hasParts, presetsOf } from "@/engine/animation";
 import { EASINGS } from "@/engine/easing";
 import { clamp } from "@/engine/geometry";
-import { ANIMATED_PROPERTIES, ANIMATION_KINDS, ANIMATION_TRIGGERS, type AnimatedProperty, type Animation, type AnimationPreset, type Easing, type Slide, type Track } from "@/engine/model";
+import { ANIMATED_PROPERTIES, ANIMATION_KINDS, ANIMATION_TRIGGERS, TEXT_UNITS, type SceneNode, type AnimatedProperty, type Animation, type AnimationPreset, type Easing, type Slide, type Track } from "@/engine/model";
 import type { MessageKey } from "@/i18n/messages";
-import { useDocument, useEditor, useSettings, useSlide, useT } from "../hooks";
+import { useDocument, useEditor, useSelectedNodes, useSettings, useSlide, useT } from "../hooks";
 import { Button, IconButton } from "../primitives/Button";
 import { cn } from "../primitives/cn";
-import { NumberInput, Row, Segmented, SliderRow } from "../primitives/Fields";
+import { ColorRow, NumberInput, Row, Segmented, SliderRow } from "../primitives/Fields";
 import { menuContent, menuItem } from "../primitives/menu";
 import { EasingEditor } from "./EasingEditor";
 import { Advanced, Section } from "./Section";
@@ -41,11 +41,11 @@ export function MotionPanel() {
   );
 }
 
-function PresetGrid({ kind, value, onPick }: { kind: Animation["kind"]; value: AnimationPreset | null; onPick: (preset: AnimationPreset) => void }) {
+function PresetGrid({ kind, value, onPick, drawable }: { drawable: boolean; kind: Animation["kind"]; value: AnimationPreset | null; onPick: (preset: AnimationPreset) => void }) {
   const t = useT();
   return (
     <div role="group" aria-label={t("motionPreset")} className="grid grid-cols-2 gap-1.5">
-      {presetsOf(kind).map((preset) => (
+      {presetsOf(kind).filter((preset) => preset !== "draw" || drawable || value === "draw").map((preset) => (
         <button key={preset} type="button" aria-pressed={preset === value} onClick={() => onPick(preset)}
           className="h-9 rounded-[10px] bg-field px-2 transition-colors hover:bg-hover aria-pressed:font-medium aria-pressed:ring-2 aria-pressed:ring-selection">
           {t(`preset.${preset}`)}
@@ -63,12 +63,33 @@ function KindSwitch({ value, onChange }: { value: Animation["kind"]; onChange: (
 function Add({ count }: { count: number }) {
   const t = useT();
   const [kind, setKind] = useState<Animation["kind"]>("in");
+  const slide = useSlide();
+  const nodes = useSelectedNodes();
+  const saved = useSettings((s) => s.motionPresets);
+  const copied = useEditor((s) => s.copiedMotion);
+  const own = slide?.animations.some((a) => a.nodeId === nodes[0]?.id) && nodes.length === 1;
   return (
     <Section title={t("motionAdd")}>
       {count === 0 ? <p className="leading-relaxed text-ink-soft">{t("motionHint")}</p> : (
         <>
           <KindSwitch value={kind} onChange={setKind} />
-          <PresetGrid kind={kind} value={null} onPick={(preset) => addAnimation(kind, preset)} />
+          <PresetGrid kind={kind} value={null} drawable={nodes.every(isDrawable)} onPick={(preset) => addAnimation(kind, preset)} />
+          {saved.some((p) => p.kind === kind) && (
+            <ul aria-label={t("motionSaved")} className="grid gap-1.5">
+              {saved.filter((p) => p.kind === kind).map((p) => (
+                <li key={p.id} className="flex items-center rounded-[10px] bg-field">
+                  <button type="button" className="h-9 min-w-0 flex-1 truncate rounded-[10px] px-3 text-left transition-colors hover:bg-hover" onClick={() => applyMotionPreset(p)}>{p.name}</button>
+                  <IconButton size="small" icon={X} label={`${t("delete")}: ${p.name}`} onClick={() => removeMotionPreset(p.id)} />
+                </li>
+              ))}
+            </ul>
+          )}
+          {(own || copied.length > 0) && (
+            <div className="grid grid-cols-2 gap-1.5">
+              <Button variant="soft" disabled={!own} onClick={copyMotion}>{t("motionCopy")}</Button>
+              <Button variant="soft" disabled={copied.length === 0} onClick={pasteMotion}>{t("motionPaste")}</Button>
+            </div>
+          )}
         </>
       )}
     </Section>
@@ -78,6 +99,8 @@ function Add({ count }: { count: number }) {
 function Settings({ animation: a }: { animation: Animation }) {
   const t = useT();
   const [kind, setKind] = useState(a.kind);
+  const [naming, setNaming] = useState(false);
+  const node = useSlide()?.nodes.find((n) => n.id === a.nodeId);
   const change = (patch: Partial<Animation>, mergeKey: string | null = null) => updateAnimation(a.id, patch, mergeKey);
   const seconds = (key: "duration" | "delay") => (
     <SliderRow label={t(key)} suffix={t("seconds")} min={0} max={5} step={0.1} value={a[key] / 1000}
@@ -89,14 +112,22 @@ function Settings({ animation: a }: { animation: Animation }) {
         {a.preset === "keyframes" ? <p className="flex items-center gap-1.5 text-ink-soft"><Diamond aria-hidden className="size-3.5 text-selection" />{t("preset.keyframes")}</p> : (
           <>
             <KindSwitch value={kind} onChange={setKind} />
-            <PresetGrid kind={kind} value={kind === a.kind ? a.preset : null} onPick={(preset) => setPreset(a, kind, preset)} />
+            <PresetGrid kind={kind} value={kind === a.kind ? a.preset : null} drawable={node !== undefined && isDrawable(node)} onPick={(preset) => setPreset(a, kind, preset)} />
           </>
         )}
         <div className="grid gap-1.5">
           <span className="text-ink-soft">{t("trigger")}</span>
           <Segmented label={t("trigger")} value={a.trigger} onChange={(trigger) => change({ trigger })} options={ANIMATION_TRIGGERS.map((x) => ({ value: x, label: t(`trigger.${x}`) }))} />
         </div>
-        {a.preset !== "appear" && seconds("duration")}
+        {node?.type === "text" && hasParts(a.preset) && (
+          <div className="grid gap-1.5">
+            <span className="text-ink-soft">{t("textUnit")}</span>
+            <Segmented label={t("textUnit")} value={a.unit} onChange={(unit) => setTextUnit(a, unit)} options={TEXT_UNITS.map((u) => ({ value: u, label: t(`unit.${u}`) }))} />
+          </div>
+        )}
+        {a.unit !== "object" && a.preset !== "appear" && node?.type === "text" && hasParts(a.preset) && <SliderRow label={t("stagger")} suffix="%" value={Math.round(a.stagger * 100)} onChange={(v) => change({ stagger: clamp(v, 0, 100) / 100 }, "stagger")} />}
+        {(a.preset === "tint" || a.tracks.some((x) => x.property === "tint")) && <ColorRow label={t("color")} value={a.color} onChange={(color) => change({ color }, "tint")} />}
+        {(a.preset !== "appear" || a.unit !== "object") && seconds("duration")}
         {seconds("delay")}
         {DIRECTED.has(a.preset) && (
           <Row label={t("direction")}>
@@ -122,6 +153,17 @@ function Settings({ animation: a }: { animation: Animation }) {
       <Section title={t("actions")} hideTitle>
         <Button variant="soft" onClick={() => playAnimation(a.id)}><Play aria-hidden />{t("preview")}</Button>
         {a.preset !== "keyframes" && a.preset !== "appear" && <Button variant="soft" onClick={() => expandToKeyframes(a.id)}><Diamond aria-hidden />{t("keyframesEdit")}</Button>}
+        {naming ? (
+          <input autoFocus aria-label={t("motionName")} placeholder={t("motionName")} maxLength={100} defaultValue={a.preset === "keyframes" ? "" : t(`preset.${a.preset}`)}
+            className="h-9 w-full min-w-0 rounded-[10px] bg-field px-3 outline-none select-text focus:ring-2 focus:ring-selection"
+            onFocus={(e) => e.target.select()}
+            onBlur={() => setNaming(false)}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === "Enter") saveMotionPreset(a, e.currentTarget.value);
+              if (e.key === "Enter" || e.key === "Escape") setNaming(false);
+            }} />
+        ) : <Button variant="soft" onClick={() => setNaming(true)}><BookmarkPlus aria-hidden />{t("motionSave")}</Button>}
         <Button variant="danger" onClick={() => removeAnimation(a.id)}><Trash2 aria-hidden />{t("motionRemove")}</Button>
       </Section>
     </>
@@ -148,9 +190,40 @@ function AnimationEasing({ value, onChange }: { value: Easing; onChange: (easing
   );
 }
 
+const isDrawable = (n: SceneNode) => n.type === "path" || n.type === "shape";
+
+const KEY_CURVES: { label: MessageKey; easing: Easing | undefined }[] = [
+  { label: "easeSame", easing: undefined },
+  { label: "easeLinear", easing: { type: "bezier", points: [...EASINGS.linear] } },
+  { label: "easeIn", easing: { type: "bezier", points: [...EASINGS.easeIn] } },
+  { label: "easeOut", easing: { type: "bezier", points: [...EASINGS.easeOut] } },
+  { label: "easeInOut", easing: { type: "bezier", points: [...EASINGS.easeInOut] } },
+  { label: "spring", easing: { type: "spring", bounce: 0.4 } },
+  { label: "bounceEase", easing: { type: "bounce" } },
+  { label: "easeHold", easing: { type: "steps", count: 1 } },
+];
+
+/** How the way to the next key goes. */
+function KeyEasing({ label, value, disabled, onChange }: { label: string; value: Easing | undefined; disabled: boolean; onChange: (easing: Easing | undefined) => void }) {
+  const t = useT();
+  const current = JSON.stringify(value);
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild disabled={disabled}>
+        <IconButton size="small" icon={Spline} label={label} disabled={disabled} className={cn(value && "text-accent-ink")} />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content align="end" sideOffset={6} className={menuContent}>
+          {KEY_CURVES.map((c) => <DropdownMenu.Item key={c.label} className={cn(menuItem, JSON.stringify(c.easing) === current && "bg-active")} onSelect={() => onChange(c.easing)}>{t(c.label)}</DropdownMenu.Item>)}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
 /** Shown in percent. Everything else is pixels or degrees. */
-const PERCENT: ReadonlySet<AnimatedProperty> = new Set(["scale", "opacity", "insetLeft", "insetRight", "insetTop", "insetBottom"]);
-const neutral = (p: AnimatedProperty) => (p === "scale" || p === "opacity" ? 1 : 0);
+const PERCENT: ReadonlySet<AnimatedProperty> = new Set(["scale", "opacity", "insetLeft", "insetRight", "insetTop", "insetBottom", "draw", "tint"]);
+const neutral = (p: AnimatedProperty) => (p === "scale" || p === "opacity" || p === "draw" ? 1 : 0);
 
 function Keyframes({ animation: a }: { animation: Animation }) {
   const t = useT();
@@ -186,6 +259,7 @@ function Keyframes({ animation: a }: { animation: Animation }) {
                 <div key={i} className="flex items-center gap-1.5">
                   <NumberInput label={`${name} ${i + 1}: ${t("keyAt")}`} suffix="%" min={0} max={100} value={k.at * 100} onChange={(v) => edit(i, { at: v / 100 }, `key-at-${property}-${i}`)} />
                   <NumberInput label={`${name} ${i + 1}: ${t("keyValue")}`} {...(unit === 100 && { suffix: "%" })} value={k.value * unit} onChange={(v) => edit(i, { value: v / unit }, `key-${property}-${i}`)} />
+                  <KeyEasing label={`${name} ${i + 1}: ${t("easing")}`} value={k.easing} disabled={i === keys.length - 1} onChange={(easing) => setTrack({ ...track, keys: keys.map((other, at) => (at === i ? { at: other.at, value: other.value, ...(easing && { easing }) } : other)) })} />
                   <IconButton size="small" icon={X} label={`${t("keyRemove")}: ${name} ${i + 1}`} disabled={keys.length === 1} onClick={() => setTrack({ ...track, keys: keys.toSpliced(i, 1) })} />
                 </div>
               ))}

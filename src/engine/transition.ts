@@ -16,7 +16,9 @@ export interface Layer {
 /** View on the flow canvas: centre, visible width and rotation in degrees. */
 export interface Camera { x: number; y: number; width: number; rotation: number }
 
-export type TransitionFrame = { kind: "layers"; layers: Layer[] } | { kind: "camera"; camera: Camera };
+export type TransitionFrame = { kind: "layers"; layers: Layer[] } | { kind: "camera"; camera: Camera }
+  /** The objects themselves move from one slide to the other. */
+  | { kind: "morph"; time: number };
 
 const VECTORS: Record<Transition["direction"], Point> = { left: { x: 1, y: 0 }, right: { x: -1, y: 0 }, up: { x: 0, y: 1 }, down: { x: 0, y: -1 } };
 
@@ -85,6 +87,8 @@ export function evaluateTransition(transition: Transition, from: Rect, to: Rect,
     }
     case "zoom":
       return appear(layer("from", { scale: 1 + t * 0.35 }), layer("to", { scale: 0.7 + 0.3 * t }), t * 1.4);
+    case "morph":
+      return { kind: "morph", time: t };
     case "camera": {
       const view = (r: Rect): Camera => ({ x: r.x + r.width / 2, y: r.y + r.height / 2, width: r.width, rotation: 0 });
       const camera = flyCamera(view(from), view(to), transition.lift, t);

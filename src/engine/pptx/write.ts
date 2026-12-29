@@ -170,7 +170,7 @@ class Writer {
 
   private transition({ transition: { type, duration, direction } }: FlowEdge): string | null {
     if (type === "none") return null;
-    if (type === "camera" || type === "zoom") this.lose("camera");
+    if (type === "camera" || type === "zoom" || type === "morph") this.lose("camera");
     const dir = { left: "l", right: "r", up: "u", down: "d" }[direction];
     const effect = type === "push" || type === "wipe" ? xml(`p:${type}`, { dir }) : "<p:fade/>";
     return xml("p:transition", { spd: duration > 850 ? "slow" : duration > 600 ? "med" : "fast" }, effect);

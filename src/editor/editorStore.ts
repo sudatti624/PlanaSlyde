@@ -52,6 +52,7 @@ export interface EditorState {
   /** The path that is being drawn point by point, in slide coordinates. */
   pen: SubPath["points"] | null;
   iconsOpen: boolean;
+  copiedMotion: readonly Animation[];
 }
 
 export const editorStore = createStore<EditorState>()(() => ({
@@ -78,6 +79,7 @@ export const editorStore = createStore<EditorState>()(() => ({
   pathEdit: null,
   pen: null,
   iconsOpen: false,
+  copiedMotion: [],
 }));
 
 const NONE: readonly string[] = [];

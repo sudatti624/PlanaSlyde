@@ -1,9 +1,11 @@
 /** User actions for animations. */
 import * as animation from "@/engine/animation";
 import { updateSlide } from "@/engine/commands";
-import type { Animation, AnimationPreset } from "@/engine/model";
+import { createId } from "@/engine/id";
+import { animationSchema, type Animation, type AnimationPreset, type TextUnit } from "@/engine/model";
 import { playAnimations, stopAnimationPreview, timelineOf } from "./animationPreview";
 import { applyChange, currentDocument, documentStore } from "./documentStore";
+import { settingsStore, updateSettings, type MotionPreset } from "./settings";
 import { currentSlide, editorStore, selectAnimation, selectedNodes } from "./editorStore";
 
 const changeAnimations = (change: (list: Animation[]) => Animation[], mergeKey: string | null = null) =>
@@ -27,6 +29,45 @@ export function addAnimation(kind: Animation["kind"], preset: AnimationPreset): 
   changeAnimations((list) => [...list, ...added]);
   if (added.length === 1) selectAnimation(first);
   playAnimation(first.id);
+}
+
+/** Puts whole animations on every selected object. The first one starts as before, the others with it. */
+function addCopies(list: readonly Animation[]): void {
+  const nodes = selectedNodes();
+  const added = nodes.flatMap((n, i) => list.map((a, k): Animation => ({ ...a, id: createId(), nodeId: n.id, trigger: i > 0 && k === 0 ? "with" : a.trigger })));
+  const [first] = added;
+  if (!first) return;
+  changeAnimations((old) => [...old, ...added]);
+  if (added.length === 1) selectAnimation(first);
+  playAnimation(first.id);
+}
+
+export function copyMotion(): void {
+  const [node] = selectedNodes();
+  const copied = currentSlide()?.animations.filter((a) => a.nodeId === node?.id) ?? [];
+  if (copied.length > 0) editorStore.setState({ copiedMotion: copied });
+}
+export const pasteMotion = () => addCopies(editorStore.getState().copiedMotion);
+
+const MAX_PRESETS = 60;
+export function saveMotionPreset(a: Animation, name: string): void {
+  const { nodeId: _node, trigger: _trigger, ...rest } = a;
+  const { motionPresets } = settingsStore.getState();
+  if (name.trim()) updateSettings({ motionPresets: [...motionPresets, { ...rest, id: createId(), name: name.trim().slice(0, 100) }].slice(-MAX_PRESETS) });
+}
+export const removeMotionPreset = (id: string) => updateSettings({ motionPresets: settingsStore.getState().motionPresets.filter((p) => p.id !== id) });
+export function applyMotionPreset({ name: _name, ...preset }: MotionPreset): void {
+  // They lie in the storage of the app, perhaps since an older version.
+  const parsed = animationSchema.safeParse({ ...preset, nodeId: "x", trigger: "click" });
+  if (parsed.success) addCopies([parsed.data]);
+}
+
+/** Lets a text move by lines, words or letters. */
+export function setTextUnit(a: Animation, unit: TextUnit): void {
+  const node = currentSlide()?.nodes.find((n) => n.id === a.nodeId);
+  if (node?.type !== "text") return;
+  updateAnimation(a.id, animation.splitText(a, unit, node.text));
+  playAnimation(a.id);
 }
 
 export function updateAnimation(id: string, change: Partial<Animation>, mergeKey: string | null = null): void {

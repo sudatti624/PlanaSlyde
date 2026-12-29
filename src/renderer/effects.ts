@@ -1,6 +1,6 @@
 /** Blur and blending. Both work on the finished picture of an object, as the last step. */
 import "pixi.js/advanced-blend-modes";
-import { AlphaFilter, BlurFilter, ColorBlend, ColorBurnBlend, ColorDodgeBlend, DarkenBlend, DifferenceBlend, ExclusionBlend, Filter, GlProgram, HardLightBlend, LightenBlend, LuminosityBlend, OverlayBlend, SaturationBlend, SoftLightBlend, Texture, TexturePool, type Container, type FilterSystem, type Renderer, type RenderSurface } from "pixi.js";
+import { AlphaFilter, BlurFilter, ColorBlend, ColorBurnBlend, ColorDodgeBlend, ColorMatrixFilter, DarkenBlend, DifferenceBlend, ExclusionBlend, Filter, GlProgram, HardLightBlend, LightenBlend, LuminosityBlend, OverlayBlend, SaturationBlend, SoftLightBlend, Texture, TexturePool, type Container, type FilterSystem, type Renderer, type RenderSurface } from "pixi.js";
 import type { BlendMode, SceneNode } from "@/engine/model";
 
 const KERNEL = 9;
@@ -9,7 +9,7 @@ const SPREAD = 1.97;
 
 /** Blurs by a length on the slide, whatever the zoom is. */
 class SceneBlur extends BlurFilter {
-  constructor(protected readonly source: Container, private readonly radius: number) {
+  constructor(protected readonly source: Container, private radius: number) {
     super({ strength: 1, quality: 4, kernelSize: KERNEL, resolution: "inherit", antialias: "inherit" });
     // The library asks for the padding before it draws, when the zoom is already known.
     Object.defineProperty(this, "padding", { get: () => Math.ceil(this.deviation * 3) + 1, set: () => undefined });
@@ -19,6 +19,10 @@ class SceneBlur extends BlurFilter {
   protected get deviation(): number {
     const { a, b } = this.source.worldTransform;
     return (this.radius / 2) * Math.hypot(a, b);
+  }
+
+  setRadius(radius: number): void {
+    this.radius = radius;
   }
 
   protected prepare(): void {
@@ -103,6 +107,38 @@ const BLENDS: Record<Exclude<BlendMode, "normal">, () => Filter> = {
 export function effectFilters(node: Pick<SceneNode, "blur" | "blend">, container: Container): Filter[] {
   const blur = node.blur?.target === "object" && node.blur.radius > 0 ? [new SceneBlur(container, node.blur.radius)] : [];
   return node.blend === "normal" ? blur : [...blur, BLENDS[node.blend]()];
+}
+
+/** What an animation adds to an object for a while. */
+export class MotionFilters {
+  private readonly blur: SceneBlur;
+  private readonly tint = new ColorMatrixFilter({ resolution: "inherit", antialias: "inherit" });
+
+  constructor(container: Container) {
+    this.blur = new SceneBlur(container, 0);
+  }
+
+  /** The ones that are needed right now. */
+  at(radius: number, share: number, color: string): Filter[] {
+    const filters: Filter[] = [];
+    if (share > 0) {
+      const s = Math.min(1, share);
+      const part = (i: number) => (Number.parseInt(color.slice(i, i + 2), 16) / 255) * s;
+      const keep = 1 - s;
+      this.tint.matrix = [keep, 0, 0, 0, part(1), 0, keep, 0, 0, part(3), 0, 0, keep, 0, part(5), 0, 0, 0, 1, 0];
+      filters.push(this.tint);
+    }
+    if (radius > 0.05) {
+      this.blur.setRadius(radius);
+      filters.push(this.blur);
+    }
+    return filters;
+  }
+
+  destroy(): void {
+    this.blur.destroy();
+    this.tint.destroy();
+  }
 }
 
 /** For the silhouette of an object that is made of glass. */

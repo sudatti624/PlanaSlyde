@@ -818,7 +818,7 @@ export const TOOLS: readonly Tool[] = [
   }),
   define({
     name: "set_animations", title: "Set animations", permission: "objects",
-    description: "Animates objects of one slide, in playback order. replace removes the existing animations first, append adds to them. kind in: appear fade move fly zoom wipe spin; out: the same; emphasis: pulse shake wiggle flash float turn grow travel. trigger click waits for the presenter, with starts together with the previous one, after follows it. Leave options out to get good defaults. Use few animations, and only where they help to follow the talk.",
+    description: "Animates objects of one slide, in playback order. replace removes the existing animations first, append adds to them. kind in: appear fade move fly zoom wipe spin blur draw; out: the same; emphasis: pulse shake wiggle flash float turn grow travel tint. draw traces the outline of shapes and paths. tint changes to color. unit line, word or letter lets the parts of a text move one after the other; duration is the time for all of them and stagger the offset. trigger click waits for the presenter, with starts together with the previous one, after follows it. Leave options out to get good defaults. Use few animations, and only where they help to follow the talk.",
     input: z.strictObject({ slideId: id, mode: z.enum(["replace", "append"]), animations: z.array(animationInput).max(500), ifRevision }),
     output: changed,
     run: ({ slideId, mode, animations, ifRevision }, context) => {
@@ -899,7 +899,7 @@ export const TOOLS: readonly Tool[] = [
   }),
   define({
     name: "set_transitions", title: "Set transitions", permission: "flow",
-    description: "Changes the transition of connections, or of all when connectionIds is missing. camera flies across the canvas (lift: how far it pulls back, tilt: roll in degrees), push and wipe use direction. Duration in milliseconds, easing as cubic Bezier control points.",
+    description: "Changes the transition of connections, or of all when connectionIds is missing. camera flies across the canvas (lift: how far it pulls back, tilt: roll in degrees), push and wipe use direction. morph moves what is on both slides (same text, or same name and type) from one place to the other. Duration in milliseconds, easing as cubic Bezier control points.",
     input: z.strictObject({ connectionIds: z.array(id).min(1).max(20_000).optional(), transition: transitionSchema.partial(), ifRevision }),
     output: changed,
     run: ({ connectionIds, transition, ifRevision }, context) => ({

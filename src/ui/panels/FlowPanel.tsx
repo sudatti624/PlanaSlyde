@@ -14,7 +14,7 @@ import { EasingEditor } from "./EasingEditor";
 import { Section } from "./Section";
 
 const TYPE_LABELS: Record<Transition["type"], MessageKey> = {
-  camera: "trCamera", fade: "trFade", push: "trPush", wipe: "trWipe", zoom: "trZoom", none: "trNone",
+  camera: "trCamera", morph: "trMorph", fade: "trFade", push: "trPush", wipe: "trWipe", zoom: "trZoom", none: "trNone",
 };
 const DIRECTIONS = [["left", ArrowLeft, "dirLeft"], ["right", ArrowRight, "dirRight"], ["up", ArrowUp, "dirUp"], ["down", ArrowDown, "dirDown"]] as const;
 const listItem = "flex h-9 w-full items-center gap-2 rounded-control px-2.5 text-left transition-colors hover:bg-hover [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-ink-soft";
@@ -64,6 +64,7 @@ function EdgeSettings({ edge, doc }: { edge: FlowEdge; doc: PlanaDocument }) {
               options={DIRECTIONS.map(([value, Icon, label]) => ({ value, label: <Icon aria-hidden />, title: t(label) }))} />
           </Row>
         )}
+        {transition.type === "morph" && <p className="text-xs leading-relaxed text-ink-soft">{t("trMorphHint")}</p>}
         {transition.type === "camera" && (
           <>
             <SliderRow label={t("cameraLift")} min={0} max={3} step={0.1} value={transition.lift} onChange={(v) => change({ lift: Math.min(3, v) }, "lift")} />

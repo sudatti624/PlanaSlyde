@@ -1,4 +1,5 @@
 import { CanvasTextMetrics } from "pixi.js";
+import { partsOfLine } from "@/engine/animation";
 import { APP_FONT } from "@/engine/fonts";
 import type { Rect } from "@/engine/geometry";
 import type { TableNode, TextNode, TextStyle } from "@/engine/model";
@@ -135,6 +136,33 @@ export function paintLetters(ctx: CanvasRenderingContext2D, node: TextNode, line
   });
   const edge = lineWidth / 2;
   for (const { x, y, width, height } of underlines(node)) ctx.fillRect(x - edge, y - edge, width + lineWidth, height + lineWidth);
+}
+
+const MAX_PARTS = 500;
+
+/**
+ * Where the lines, words or letters of a text are. They tile its picture without gaps, so
+ * that they look like the text itself as long as nothing moves. Those at the edges reach
+ * out by `margin`.
+ */
+export function textParts(node: TextNode, unit: "line" | "word" | "letter", margin: number): Rect[] {
+  const height = node.style.fontSize * node.style.lineHeight;
+  const measure = measureWith(node.style);
+  const lines = measureLines(node);
+  const parts: Rect[] = [];
+  lines.forEach(({ text, x }, i) => {
+    const y = i === 0 ? -margin : i * height;
+    const bottom = i === lines.length - 1 ? node.height + margin : (i + 1) * height;
+    const own = partsOfLine(text, unit);
+    let left = -margin;
+    own.forEach(({ end }, k) => {
+      const right = k === own.length - 1 ? node.width + margin : x + measure(text.slice(0, end)) + node.style.letterSpacing;
+      parts.push({ x: left, y, width: Math.max(0, right - left), height: bottom - y });
+      left = right;
+    });
+  });
+  // Nobody can follow that many. Larger parts look better then, and cost less.
+  return parts.length <= MAX_PARTS || unit === "line" ? parts : textParts(node, unit === "letter" ? "word" : "line", margin);
 }
 
 /** The text of a cell where it is drawn, in the coordinates of the table. */

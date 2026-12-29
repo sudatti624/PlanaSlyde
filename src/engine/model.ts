@@ -7,7 +7,7 @@ import { z } from "zod";
 // The JIT mode of zod relies on `new Function`, which our CSP forbids.
 z.config({ jitless: true });
 
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 export const LIMITS = {
   slides: 2_000,
@@ -276,22 +276,26 @@ export const easingSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("steps"), count: z.number().int().min(1).max(100) }),
 ]);
 
-export const ANIMATED_PROPERTIES = ["x", "y", "scale", "rotation", "opacity", "insetLeft", "insetRight", "insetTop", "insetBottom"] as const;
+export const ANIMATED_PROPERTIES = ["x", "y", "scale", "rotation", "opacity", "insetLeft", "insetRight", "insetTop", "insetBottom", "blur", "draw", "tint"] as const;
 
 /**
  * Values are relative to the design: x and y are offsets in pixels, rotation in
  * degrees, scale and opacity are factors, insets hide a fraction from that side.
+ * blur is a length in pixels, draw the finished fraction of an outline, tint the
+ * share of the color of the animation.
  */
 export const trackSchema = z.object({
   property: z.enum(ANIMATED_PROPERTIES),
-  /** at: fraction of the duration. The easing of the animation applies between two keys. */
-  keys: z.array(z.object({ at: unit, value: finite })).min(1).max(200),
+  /** at: fraction of the duration. The easing leads to the next key. Without one, that of the animation applies. */
+  keys: z.array(z.object({ at: unit, value: finite, easing: easingSchema.optional() })).min(1).max(200),
 });
 
 export const ANIMATION_KINDS = ["in", "emphasis", "out"] as const;
 export const ANIMATION_TRIGGERS = ["click", "with", "after"] as const;
-export const TRANSIT_PRESETS = ["appear", "fade", "move", "fly", "zoom", "wipe", "spin"] as const;
-export const EMPHASIS_PRESETS = ["pulse", "shake", "wiggle", "flash", "float", "turn", "grow", "travel"] as const;
+export const TRANSIT_PRESETS = ["appear", "fade", "move", "fly", "zoom", "wipe", "spin", "blur", "draw"] as const;
+/** What moves by itself in a text. */
+export const TEXT_UNITS = ["object", "line", "word", "letter"] as const;
+export const EMPHASIS_PRESETS = ["pulse", "shake", "wiggle", "flash", "float", "turn", "grow", "travel", "tint"] as const;
 
 export const animationSchema = z.object({
   id,
@@ -313,6 +317,12 @@ export const animationSchema = z.object({
   /** Number of runs. 0 repeats until the slide is left. Emphasis only. */
   repeat: z.number().int().min(0).max(1000),
   easing: easingSchema,
+  /** Texts only. Everything else moves as a whole. */
+  unit: z.enum(TEXT_UNITS),
+  /** How much later each part starts, as a fraction of the time it takes. 1: one after the other. */
+  stagger: unit,
+  /** For tint. */
+  color,
 });
 
 export const PATTERN_TYPES = ["none", "dots", "grid"] as const;
@@ -366,7 +376,7 @@ export const slideSchema = z.object({
   animations: z.array(animationSchema).max(LIMITS.animationsPerSlide),
 });
 
-export const TRANSITION_TYPES = ["none", "fade", "push", "wipe", "zoom", "camera"] as const;
+export const TRANSITION_TYPES = ["none", "fade", "push", "wipe", "zoom", "morph", "camera"] as const;
 
 export const transitionSchema = z.object({
   type: z.enum(TRANSITION_TYPES),
@@ -460,6 +470,7 @@ export type Slide = z.infer<typeof slideSchema>;
 export type Easing = z.infer<typeof easingSchema>;
 export type Track = z.infer<typeof trackSchema>;
 export type AnimatedProperty = Track["property"];
+export type TextUnit = (typeof TEXT_UNITS)[number];
 export type Animation = z.infer<typeof animationSchema>;
 export type AnimationPreset = Animation["preset"];
 export type Flow = z.infer<typeof flowSchema>;

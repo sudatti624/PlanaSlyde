@@ -76,7 +76,7 @@ describe("transitions", () => {
   const to = { x: 2160, y: 1320, width: 1920, height: 1080 };
 
   it("lets slides without a background go instead of covering them", () => {
-    for (const type of TRANSITION_TYPES.filter((x) => x !== "camera" && x !== "none"))
+    for (const type of TRANSITION_TYPES.filter((x) => x !== "camera" && x !== "morph" && x !== "none"))
       for (const direction of ["left", "right", "up", "down"] as const) {
         const at = (time: number) => {
           const frame = evaluateTransition({ ...DEFAULT_TRANSITION, type, direction }, from, to, time, true);
@@ -103,7 +103,8 @@ describe("transitions", () => {
     for (const type of TRANSITION_TYPES) {
       const at = (time: number) => evaluateTransition({ ...DEFAULT_TRANSITION, type, tilt: 20 }, from, to, time);
       const end = at(1);
-      if (end.kind === "camera") {
+      if (end.kind === "morph") expect(end.time).toBe(1);
+      else if (end.kind === "camera") {
         const start = at(0);
         expect(start.kind === "camera" && start.camera.x).toBeCloseTo(960);
         expect(end.camera.x).toBeCloseTo(3120);

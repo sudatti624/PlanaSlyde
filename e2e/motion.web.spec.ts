@@ -151,3 +151,83 @@ test("presents step by step and goes back", async ({ page }) => {
   await page.keyboard.press("ArrowRight");
   await expect(page.getByText("発表は終わりです")).toBeVisible();
 });
+
+const wholeTime = (page: Page, seconds: string) => page.getByRole("textbox", { name: "時間", exact: true }).fill(seconds);
+
+test("moves a text letter by letter, and keeps the motion for later", async ({ page }) => {
+  await open(page);
+  await pick(page, 0);
+  await preset(page, "スライド");
+  await page.getByRole("group", { name: "動かす単位" }).getByRole("button", { name: "文字" }).click();
+  await wholeTime(page, "4");
+  await page.keyboard.press("Tab");
+  await page.waitForTimeout(300);
+  await page.getByRole("button", { name: "プレビュー", exact: true }).click();
+  await page.waitForTimeout(1800);
+  await page.screenshot({ path: "test-results/motion-letters.png" });
+  await expect.poll(() => poses(page), { timeout: 8000 }).toBe(false);
+
+  await page.getByRole("button", { name: "この動きを保存" }).click();
+  await page.getByRole("textbox", { name: "動きの名前" }).fill("文字が順番に");
+  await page.keyboard.press("Enter");
+  await pick(page, 1);
+  await page.getByRole("list", { name: "保存した動き" }).getByRole("button", { name: "文字が順番に", exact: true }).click();
+  await expect(order(page)).toHaveCount(2);
+  await expect(page.getByRole("group", { name: "動かす単位" }).getByRole("button", { name: "文字" })).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await page.getByRole("button", { name: "パステル" }).click();
+  await pick(page, 2);
+  await page.getByRole("button", { name: "削除: 文字が順番に" }).click();
+  await expect(page.getByRole("list", { name: "保存した動き" })).toHaveCount(0);
+});
+
+test("draws and recolors a shape, and copies its motion", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "白紙" }).click();
+  await page.getByRole("button", { name: /\(1\/1\)$/ }).locator("canvas").waitFor();
+  await page.getByRole("button", { name: "動き", exact: true }).click();
+  for (const x of [400, 800]) {
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("o");
+    await page.mouse.click(x, 350);
+  }
+  await preset(page, "線を描く");
+  await wholeTime(page, "4");
+  await page.keyboard.press("Tab");
+  await order(page).first().getByRole("button").first().click();
+  await page.getByRole("button", { name: "強調" }).click();
+  await preset(page, "色を変える");
+  await page.getByRole("group", { name: "開始" }).getByRole("button", { name: "同時" }).click();
+  await wholeTime(page, "4");
+  await page.keyboard.press("Tab");
+  await order(page).nth(1).getByRole("button").first().click();
+  await page.getByRole("button", { name: "動きをコピー" }).click();
+  await pick(page, 1);
+  await page.getByRole("button", { name: "貼り付け" }).click();
+  await expect(order(page)).toHaveCount(4);
+  // Pasting shows the result at once.
+  await page.waitForTimeout(1700);
+  await page.screenshot({ path: "test-results/motion-draw.png" });
+});
+
+test("turns one slide into the next", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: /\(1\/1\)$/ }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "複製" }).click();
+  await pick(page, 0);
+  await page.getByRole("button", { name: "書式", exact: true }).click();
+  await page.getByRole("region", { name: "位置とサイズ" }).getByRole("textbox", { name: "Y", exact: true }).fill("760");
+  await page.getByRole("region", { name: "位置とサイズ" }).getByRole("textbox", { name: "回転", exact: true }).fill("-12");
+  await page.keyboard.press("Tab");
+  await page.getByRole("button", { name: "フロー", exact: true }).click();
+  await page.getByRole("tabpanel", { name: "スライド" }).getByRole("button", { name: /\(1\/2\)$/ }).click();
+  await page.getByRole("region", { name: "次のスライド" }).getByRole("listitem").getByRole("button").click();
+  await page.getByRole("group", { name: "切り替え効果" }).getByRole("button", { name: "モーフィング" }).click();
+  await page.getByRole("textbox", { name: "時間", exact: true }).fill("4");
+  await page.keyboard.press("Tab");
+  await page.getByRole("button", { name: "プレビュー" }).click();
+  await expect(stage(page)).toHaveAttribute("data-moving", "true");
+  await page.waitForTimeout(1900);
+  await page.screenshot({ path: "test-results/motion-morph.png" });
+  await expect(stage(page)).toHaveCount(0, { timeout: 8000 });
+});

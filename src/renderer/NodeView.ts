@@ -1,16 +1,16 @@
 import { Container, Graphics, Rectangle, Sprite, Text, Texture, type FillGradient, type Filter } from "pixi.js";
 import { toRadians } from "@/engine/geometry";
-import { REST, type Pose } from "@/engine/animation";
+import { partPose, REST, type Pose } from "@/engine/animation";
 import type { ChartNode, ImageNode, PathNode, SceneNode, Shadow, ShapeNode, TableNode, TextNode, VideoNode } from "@/engine/model";
 import { applyFill, paintPath, roundedRect, shapePath } from "./paint";
 import { pictureOf } from "@/engine/media";
-import { strokeWidthOf } from "@/engine/path";
+import { flatten, localPath, shapeToPath, strokeWidthOf } from "@/engine/path";
 import { placePicture } from "@/engine/picture";
 import { drawAudio, drawPlayMark } from "./audio";
 import { paintChart } from "./chart";
-import { effectFilters, glassFilter } from "./effects";
+import { effectFilters, glassFilter, MotionFilters } from "./effects";
 import { CanvasPath, castShadow, softEdge } from "./shadow";
-import { borderAreas, cellAreas, fontFamilies, layoutText, measureLines, paintCells, paintLetters, textBackdrop, underlines } from "./text";
+import { borderAreas, cellAreas, fontFamilies, layoutText, measureLines, paintCells, paintLetters, textBackdrop, textParts, underlines } from "./text";
 import type { TextureStore } from "./TextureStore";
 
 const MAX_TEXT_TEXTURE = 4096;
@@ -27,6 +27,11 @@ export class NodeView {
   private effects: Filter[] = [];
   private glass: Filter | null = null;
   private wipe: Graphics | null = null;
+  private motion: MotionFilters | null = null;
+  /** What belongs to the letters of a text, and not to the box behind them. */
+  private letters: Container[] = [];
+  private split: Split | null = null;
+  private trace: Graphics | null = null;
 
   /** What a player shows right now, instead of the picture. */
   private live: Texture | null = null;
@@ -53,6 +58,7 @@ export class NodeView {
       for (const filter of this.effects) filter.destroy();
       this.effects = effectFilters(node, c);
       c.filters = this.effects;
+      this.animated = false;
     }
     const moved = previous !== null && !force && !rescaled && !switched && sameContent(previous, node);
     if (moved) return;
@@ -83,6 +89,16 @@ export class NodeView {
     c.rotation = toRadians(node.rotation + rotation);
     c.alpha = node.opacity * Math.min(1, Math.max(0, opacity));
     if (pose && !pose.visible) c.visible = false;
+    if (pose && (pose.blur > 0.05 || pose.tint > 0)) {
+      this.motion ??= new MotionFilters(c);
+      c.filters = [...this.effects, ...this.motion.at(pose.blur, pose.tint, pose.color)];
+      this.animated = true;
+    } else if (this.animated) {
+      c.filters = this.effects;
+      this.animated = false;
+    }
+    this.poseParts(node, pose?.parts ?? []);
+    this.poseTrace(node, pose?.draw ?? 1);
     this.wipe?.destroy();
     this.wipe = null;
     c.mask = null;
@@ -99,7 +115,79 @@ export class NodeView {
     }
   }
 
+  private animated = false;
+
+  /** Shows a text as separate parts for as long as they move. */
+  private poseParts(node: SceneNode, motions: Pose["parts"]): void {
+    const unit = node.type === "text" ? motions[0]?.unit : undefined;
+    if (node.type !== "text" || unit === undefined) {
+      if (!this.split?.container.visible) return;
+      this.split.container.visible = false;
+      for (const child of this.container.children) child.alpha = 1;
+      for (const l of this.letters) l.renderable = true;
+      return;
+    }
+    if (this.split?.unit !== unit) {
+      this.split?.destroy();
+      this.split = splitLetters(node, unit, this.resolution, bleed(node));
+      if (this.split) this.container.addChild(this.split.container);
+    }
+    const { split } = this;
+    if (!split) return;
+    split.container.visible = true;
+    const [first] = motions;
+    // The box and the shadow come and go with the text as a whole.
+    const alpha = !first || first.kind === "emphasis" ? 1 : first.kind === "in" ? first.time : 1 - first.time;
+    for (const child of this.container.children) if (child !== split.container) child.alpha = alpha;
+    for (const l of this.letters) l.renderable = false;
+    split.parts.forEach(({ sprite, x, y }, i) => {
+      const p = partPose(motions, i, split.parts.length);
+      sprite.visible = p.visible;
+      sprite.position.set(x + p.x, y + p.y);
+      sprite.scale.set(split.scale * p.scale);
+      sprite.rotation = toRadians(p.rotation);
+      sprite.alpha = Math.min(1, Math.max(0, p.opacity));
+    });
+  }
+
+  /** Draws the outline up to a fraction of its length. The area appears at the end. */
+  private poseTrace(node: SceneNode, part: number): void {
+    if (part >= 1 || (node.type !== "path" && node.type !== "shape")) {
+      if (!this.trace) return;
+      this.trace.destroy();
+      this.trace = null;
+      for (const child of this.container.children) child.alpha = 1;
+      return;
+    }
+    if (!this.trace) this.container.addChild((this.trace = new Graphics()));
+    for (const child of this.container.children) child.alpha = child === this.trace ? 1 : Math.max(0, part * 4 - 3);
+    const path = node.type === "path" ? node : shapeToPath(node);
+    const width = strokeWidthOf(path) || Math.max(2, Math.min(node.width, node.height) * 0.01);
+    const color = path.stroke?.color ?? (path.fill?.type === "solid" ? path.fill.color : path.fill?.stops[0]?.color) ?? "#202020";
+    this.trace.clear();
+    for (const s of localPath(path)) {
+      const line = flatten(s);
+      const lengths = line.slice(1).map((p, i) => Math.hypot(p.x - (line[i]?.x ?? 0), p.y - (line[i]?.y ?? 0)));
+      let left = lengths.reduce((a, b) => a + b, 0) * Math.max(0, part);
+      const [start] = line;
+      if (!start || left <= 0) continue;
+      this.trace.moveTo(start.x, start.y);
+      for (const [i, length] of lengths.entries()) {
+        const [a, b] = [line[i], line[i + 1]];
+        if (!a || !b || left <= 0) break;
+        const t = length > 0 ? Math.min(1, left / length) : 1;
+        this.trace.lineTo(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+        left -= length;
+      }
+    }
+    this.trace.stroke({ color, alpha: path.stroke?.opacity ?? 1, width, join: "round", cap: "round" });
+  }
+
   private clear(): void {
+    this.split?.destroy();
+    this.split = null;
+    this.trace = null;
+    this.letters = [];
     for (const child of this.container.removeChildren()) child.destroy();
     this.glass?.destroy();
     this.glass = null;
@@ -208,6 +296,7 @@ export class NodeView {
       // The library counts the outline as part of the text. The letters have to stay in place.
       view.position.set(x + line * side - line / 2, y - line / 2);
       this.container.addChild(view);
+      this.letters.push(view);
     };
     const look = {
       fontFamily: fontFamilies(style.fontFamily),
@@ -226,6 +315,7 @@ export class NodeView {
       const g = new Graphics();
       if (outline && line > 0) g.rect(x - line / 2, y - line / 2, w + line, h + line).fill(outline.color);
       this.container.addChild(g.rect(x, y, w, h).fill(style.color));
+      this.letters.push(g);
     }
     const top = (i: number) => i * style.fontSize * style.lineHeight;
     // The library counts how far slanted letters lean over as part of a line, which would shift
@@ -334,9 +424,56 @@ export class NodeView {
 
   destroy(): void {
     this.clear();
+    this.motion?.destroy();
     for (const filter of this.effects) filter.destroy();
     this.container.destroy();
   }
+}
+
+interface Split { unit: string; container: Container; scale: number; parts: { sprite: Sprite; x: number; y: number }[]; destroy(): void }
+
+/** One picture of the whole text, cut into its parts. */
+function splitLetters(node: TextNode, unit: "line" | "word" | "letter", resolution: number, margin: number): Split | null {
+  const [w, h] = [node.width + margin * 2, node.height + margin * 2];
+  const scale = Math.min(resolution, MAX_TEXT_TEXTURE / Math.max(w, h, 1));
+  const canvas = Object.assign(document.createElement("canvas"), { width: Math.max(1, Math.ceil(w * scale)), height: Math.max(1, Math.ceil(h * scale)) });
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.scale(scale, scale);
+  ctx.translate(margin, margin);
+  const { outline, color, underline } = node.style;
+  const line = outline ? outline.width * 2 : 0;
+  ctx.fillStyle = color;
+  if (outline) ctx.strokeStyle = outline.color;
+  if (underline && outline && line > 0) {
+    ctx.fillStyle = outline.color;
+    for (const u of underlines(node)) ctx.fillRect(u.x - line / 2, u.y - line / 2, u.width + line, u.height + line);
+    ctx.fillStyle = color;
+  }
+  paintLetters(ctx, { ...node, style: { ...node.style, underline: false } }, line);
+  for (const u of underlines(node)) ctx.fillRect(u.x, u.y, u.width, u.height);
+  const texture = Texture.from(canvas, true);
+  const container = new Container();
+  const frames: Texture[] = [];
+  const parts = textParts(node, unit, margin).flatMap((r) => {
+    // Whole pixels, so that neighbours meet exactly.
+    const pixel = (v: number, end: number) => Math.min(end, Math.max(0, Math.round((v + margin) * scale)));
+    const [x0, y0, x1, y1] = [pixel(r.x, canvas.width), pixel(r.y, canvas.height), pixel(r.x + r.width, canvas.width), pixel(r.y + r.height, canvas.height)];
+    if (x1 <= x0 || y1 <= y0) return [];
+    const frame = new Texture({ source: texture.source, frame: new Rectangle(x0, y0, x1 - x0, y1 - y0) });
+    frames.push(frame);
+    const sprite = new Sprite({ texture: frame, anchor: 0.5 });
+    container.addChild(sprite);
+    return [{ sprite, x: (x0 + x1) / 2 / scale - margin, y: (y0 + y1) / 2 / scale - margin }];
+  });
+  return {
+    unit, container, scale: 1 / scale, parts,
+    destroy: () => {
+      if (!container.destroyed) container.destroy({ children: true });
+      for (const f of frames) f.destroy(false);
+      texture.destroy(true);
+    },
+  };
 }
 
 /** Drawn as a picture, whose sharpness has to follow the zoom. */
