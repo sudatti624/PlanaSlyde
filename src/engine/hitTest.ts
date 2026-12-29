@@ -1,5 +1,6 @@
 import { boundsOf, rectsIntersect, toLocal, type Point, type Rect } from "./geometry";
 import type { SceneNode, Slide } from "./model";
+import { isInside, localPath, nearestOn, strokeWidthOf } from "./path";
 
 const isPickable = (n: SceneNode) => n.visible && !n.locked;
 
@@ -8,6 +9,12 @@ export function hitTestNode(node: SceneNode, point: Point, tolerance = 0): boole
   const x = p.x - node.x;
   const y = p.y - node.y;
   const { width: w, height: h } = node;
+  if (node.type === "path" && !node.scaleStroke) {
+    const local = localPath(node);
+    if (node.fill && isInside(local, { x, y }, node.fillRule)) return true;
+    const nearest = nearestOn(local, { x, y });
+    return nearest !== null && nearest.distance <= tolerance + strokeWidthOf(node) / 2;
+  }
   const t = node.type === "shape" ? tolerance + (node.stroke?.width ?? 0) / 2 : tolerance;
   if (x < -t || y < -t || x > w + t || y > h + t) return false;
   if (node.type !== "shape" || w <= 0 || h <= 0) return true;

@@ -6,9 +6,11 @@ import { z } from "zod";
 import { createAnimation, presetsOf } from "@/engine/animation";
 import * as commands from "@/engine/commands";
 import { checkSlide } from "@/engine/checks";
-import { DEFAULT_TEXT_STYLE, createImage, createShape, createSlide, createText, solid } from "@/engine/factory";
+import { DEFAULT_TEXT_STYLE, createImage, createPath, createShape, createSlide, createText, solid } from "@/engine/factory";
 import * as flow from "@/engine/flow";
 import { groupNodes, ungroupNodes } from "@/engine/groups";
+import { localPath, parsePath, pathData } from "@/engine/path";
+import { createIcon, findIcons, iconNamed, loadIcons, type Icon } from "../icons";
 import { BLEND_MODES, blurSchema, cropSchema, CHART_KINDS, chartSeriesSchema, chartStyleSchema, LEGEND_PLACES, animationSchema, cellStyleSchema, playbackSchema, IMAGE_MIME_TYPES, DEFAULT_PATTERN, LIMITS, paintSchema, patternSchema, tableHeaderSchema, VALIGNS, SHAPE_KINDS, shadowSchema, strokeSchema, textStyleSchema, transitionSchema, type PlanaDocument, type SceneNode, type Slide, type ChartNode, type TableNode } from "@/engine/model";
 import { createChart, isValidChart, styleChart } from "@/engine/chart";
 import * as table from "@/engine/table";
@@ -127,6 +129,11 @@ const objectInput = z.discriminatedUnion("type", [
     cornerRadius: radius.optional().describe("Rectangles only. Default 24, use 0 for sharp corners"), ...placement,
   }),
   z.strictObject({
+    type: z.literal("path"), d: z.string().min(1).max(200_000).describe("SVG path data in slide pixels. Absolute positions, so M100 100 is 100 pixels from the left and the top of the slide"),
+    fill: paint.nullable().optional(), stroke: strokeSchema.nullable().optional(), fillRule: z.enum(["nonzero", "evenodd"]).optional(), ...placement,
+  }),
+  z.strictObject({ type: z.literal("icon"), icon: z.string().max(100).describe("Name from find_icons"), x: coordinate, y: coordinate, size: z.number().min(1).max(10_000), color: color.optional(), ...placement }),
+  z.strictObject({
     type: z.literal("table"), x: coordinate, y: coordinate, width: length, ...placement, ...tableOptions,
     cells: z.array(z.array(z.string().max(LIMITS.cellText)).min(1).max(LIMITS.tableColumns)).min(1).max(LIMITS.tableRows).describe("Texts, by row and then by column. All rows need the same length. The height follows from the texts"),
   }),
@@ -189,13 +196,26 @@ function checkChart(node: ChartNode): ChartNode {
   return node;
 }
 
-function build(input: ObjectInput): SceneNode {
+function build(input: ObjectInput, icons: ReadonlyMap<string, Icon> | null = null): SceneNode {
   const { name, rotation = 0, opacity = 1, shadow = null, blur = null, blend = "normal" } = input;
   const extra = { rotation, opacity, shadow, blur, blend };
   if (input.type === "text") {
     const node = createText(name ?? t("text"), input.text, { x: input.x, y: input.y, width: Math.max(1, input.width), height: 0 }, defined(input.style ?? {}));
     // Rotation turns around the centre, so the height has to be known first.
     return { ...fitText(node), ...extra };
+  }
+  if (input.type === "path") {
+    const paths = parsePath(input.d);
+    if (paths.length === 0) throw new ToolError("The path data draws nothing.");
+    if (paths.reduce((sum, p) => sum + p.points.length, 0) > LIMITS.pathPoints) throw new ToolError(`A path can have at most ${LIMITS.pathPoints} points.`);
+    const { fill = null, stroke, fillRule = "nonzero" } = input;
+    return { ...createPath(name ?? t("path"), paths, { fill: toFill(fill), fillRule, ...(stroke !== undefined ? { stroke } : fill !== null && { stroke: null }) }), ...extra };
+  }
+  if (input.type === "icon") {
+    const icon = icons ? iconNamed(icons, input.icon) : undefined;
+    if (!icon) throw new ToolError(`There is no icon "${input.icon}". See find_icons.`);
+    const node = createIcon(icon, { x: input.x + input.size / 2, y: input.y + input.size / 2 }, input.size, input.color ?? "#202020");
+    return { ...node, name: name ?? node.name, ...extra };
   }
   if (input.type === "table") {
     rowsAndColumns(input.cells);
@@ -230,12 +250,13 @@ function patchNode(node: SceneNode, patch: ObjectPatch): SceneNode {
   if (foreign) throw wrong(foreign);
   const stray = node.type === "table" ? undefined : cells ? "cells" : TABLE_FIELDS.find((key) => options[key] !== undefined);
   if (stray) throw wrong(stray);
-  if (node.type !== "shape" && (fill !== undefined || stroke !== undefined)) throw wrong(fill !== undefined ? "fill" : "stroke");
+  if (node.type !== "shape" && node.type !== "path" && (fill !== undefined || stroke !== undefined)) throw wrong(fill !== undefined ? "fill" : "stroke");
   if (node.type !== "image" && node.type !== "video" && (fit || crop !== undefined)) throw wrong(fit ? "fit" : "crop");
   if (node.type !== "video" && node.type !== "audio" && playback) throw wrong("playback");
   if (node.type !== "audio" && (across !== undefined || hidden !== undefined)) throw wrong(across !== undefined ? "across" : "hidden");
   if (node.type === "audio" && cornerRadius !== undefined) throw wrong("cornerRadius");
   if (node.type === "text" && (height !== undefined || cornerRadius !== undefined)) throw wrong(height !== undefined ? "height" : "cornerRadius");
+  if (node.type === "path" && cornerRadius !== undefined) throw wrong("cornerRadius");
   if (node.type === "chart") {
     if (cornerRadius !== undefined) throw wrong("cornerRadius");
     return checkChart({ ...styleChart(node, defined(style ?? {})), ...defined(common), ...defined(charted), height: height ?? node.height });
@@ -261,6 +282,7 @@ function patchNode(node: SceneNode, patch: ObjectPatch): SceneNode {
   }
   const next = { ...node, ...defined(common) };
   if (next.type === "text") return fitText({ ...next, text: text ?? next.text, style: { ...next.style, ...defined(style ?? {}) } });
+  if (next.type === "path") return { ...next, height: height ?? next.height, ...(fill !== undefined && { fill: toFill(fill) }), ...(stroke !== undefined && { stroke }) };
   const box = { ...next, height: height ?? next.height, ...(cornerRadius !== undefined && { cornerRadii: corners(cornerRadius) }) };
   if (box.type === "image") return { ...box, fit: fit ?? box.fit, crop: crop === undefined ? box.crop : crop };
   return { ...box, ...(fill !== undefined && { fill: toFill(fill) }), ...(stroke !== undefined && { stroke }) };
@@ -363,13 +385,20 @@ export const TOOLS: readonly Tool[] = [
   }),
   define({
     name: "get_slide", title: "Get slide", permission: "read", readOnly: true,
-    description: "All objects of one slide with position, text and style, the speaker notes, and its animations in playback order. Later objects lie on top. groups lists the ids of the groups an object is in, the outermost first.",
+    description: "All objects of one slide with position, text and style, the speaker notes, and its animations in playback order. Later objects lie on top. groups lists the ids of the groups an object is in, the outermost first. d is the outline of a path as SVG path data, from the top left corner of the object.",
     input: z.strictObject({ slideId: id }),
     output: z.object({ revision, id: z.string(), name: z.string(), background: paintSchema, pattern: patternSchema, notes: z.string(), objects: z.array(z.looseObject({ id: z.string(), type: z.string() })), animations: z.array(animationSchema) }),
     run: ({ slideId }) => {
       const doc = document();
       const { nodes, ...slide } = slideOf(doc, slideId);
-      return { value: { revision: revisionOf(doc), ...slide, objects: nodes } };
+      // The points of a path are of no use to a reader, and there can be thousands of them.
+      const objects = nodes.map((n) => {
+        if (n.type !== "path") return n;
+        const { paths: _paths, ...rest } = n;
+        const d = pathData(localPath(n));
+        return { ...rest, d: d.length > 2000 ? `${d.slice(0, 2000)}…` : d };
+      });
+      return { value: { revision: revisionOf(doc), ...slide, objects } };
     },
   }),
   define({
@@ -435,13 +464,14 @@ export const TOOLS: readonly Tool[] = [
     output: changed,
     run: async (args, context) => {
       await fontsFor(args.slides.flatMap((s) => s.objects.flatMap(tableFonts)));
+      const icons = args.slides.some((s) => s.objects.some((o) => o.type === "icon")) ? await loadIcons() : null;
       const ids: string[] = [];
       const rev = edit(context, (start) => {
         let doc = start;
         let after = args.afterSlideId === undefined ? (doc.slideOrder.at(-1) ?? null) : slideOf(doc, args.afterSlideId).id;
         if (doc.slideOrder.length + args.slides.length > LIMITS.slides) throw new ToolError(`A presentation can have at most ${LIMITS.slides} slides.`);
         for (const s of args.slides) {
-          const slide = { ...createSlide(s.name ?? `${t("slide")} ${doc.slideOrder.length + 1}`), ...(s.background && { background: toPaint(s.background) }), pattern: { ...DEFAULT_PATTERN, ...defined(s.pattern ?? {}) }, notes: s.notes ?? "", nodes: s.objects.map(build) };
+          const slide = { ...createSlide(s.name ?? `${t("slide")} ${doc.slideOrder.length + 1}`), ...(s.background && { background: toPaint(s.background) }), pattern: { ...DEFAULT_PATTERN, ...defined(s.pattern ?? {}) }, notes: s.notes ?? "", nodes: s.objects.map((o) => build(o, icons)) };
           doc = commands.insertSlide(doc, slide, after);
           after = slide.id;
           ids.push(slide.id);
@@ -499,16 +529,17 @@ export const TOOLS: readonly Tool[] = [
   }),
   define({
     name: "add_objects", title: "Add objects", permission: "objects",
-    description: "Adds texts, shapes, tables and charts on top of a slide, in order. Returns the object ids.",
+    description: "Adds texts, shapes, free paths, icons, tables and charts on top of a slide, in order. Returns the object ids.",
     input: z.strictObject({ slideId: id, objects: z.array(objectInput).min(1).max(500), ifRevision }),
     output: changed,
     run: async ({ slideId, objects, ifRevision }, context) => {
       await fontsFor(objects.flatMap(tableFonts));
+      const icons = objects.some((o) => o.type === "icon") ? await loadIcons() : null;
       let ids: string[] = [];
       const rev = edit(context, (doc) => {
         const slide = slideOf(doc, slideId);
         if (slide.nodes.length + objects.length > LIMITS.nodesPerSlide) throw new ToolError(`A slide can have at most ${LIMITS.nodesPerSlide} objects.`);
-        const nodes = objects.map(build);
+        const nodes = objects.map((o) => build(o, icons));
         ids = nodes.map((n) => n.id);
         return commands.addNodes(doc, slideId, nodes);
       }, ifRevision);
@@ -517,8 +548,15 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   define({
+    name: "find_icons", title: "Find icons", permission: "read", readOnly: true,
+    description: "Searches the built-in icons by English or Japanese words, for example \"rocket\" or \"電話\". Returns names for add_objects.",
+    input: z.strictObject({ query: z.string().min(1).max(100), limit: z.number().int().min(1).max(100).optional().describe("Default 20") }),
+    output: z.object({ names: z.array(z.string()) }),
+    run: async ({ query, limit = 20 }) => ({ value: { names: findIcons(await loadIcons(), query).slice(0, limit).map((i) => i.name) } }),
+  }),
+  define({
     name: "add_image", title: "Add image", permission: "assets",
-    description: "Adds a PNG, JPEG, WebP or GIF picture given as base64. Pictures with several frames move during the presentation. Video and audio can only be added by the user. Without height, the proportions are kept.",
+    description: "Adds a PNG, JPEG, WebP, GIF or SVG picture given as base64. Pictures with several frames move during the presentation. Video and audio can only be added by the user. Without height, the proportions are kept.",
     input: z.strictObject({ slideId: id, data: z.string().min(1).describe("Base64, without a data: prefix"), name: z.string().max(200).default("image"), x: coordinate, y: coordinate, width: length, height: length.optional(), cornerRadius: radius.optional() }),
     output: changed,
     run: async ({ slideId, data, name, x, y, width, height, cornerRadius }, context) => {

@@ -2,7 +2,7 @@ import { Container, Graphics, type FillGradient, type Texture } from "pixi.js";
 import type { Poses } from "@/engine/animation";
 import { boundsOf, rectsIntersect, type Rect } from "@/engine/geometry";
 import type { Paint, Slide } from "@/engine/model";
-import { NodeView } from "./NodeView";
+import { isDrawn, NodeView } from "./NodeView";
 import { PatternView } from "./pattern";
 import { applyFill } from "./paint";
 import type { TextureStore } from "./TextureStore";
@@ -52,7 +52,7 @@ export class SlideView {
         this.views.set(node.id, view);
       }
       // Text out of sight stays coarse. Sharp pictures of everything would take gigabytes.
-      const seen = (node.type !== "text" && node.type !== "table" && node.type !== "chart") || !options.visible || rectsIntersect(boundsOf(node), options.visible);
+      const seen = !isDrawn(node) || !options.visible || rectsIntersect(boundsOf(node), options.visible);
       view.update(node, seen ? resolution : Math.min(resolution, 1), options.force, options.live?.(node.id));
       if (node.id === options.hiddenNodeId) view.container.visible = false;
       else view.container.visible = node.visible && (this.editing || node.type !== "audio" || !node.hidden);

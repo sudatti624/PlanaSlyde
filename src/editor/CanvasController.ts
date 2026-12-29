@@ -4,6 +4,7 @@ import { defaultRoute } from "@/engine/flow";
 import { flowBounds } from "@/engine/flowGeometry";
 import { centerOf, cornersOf, rotatePoint, toDegrees, unionBounds, type Point } from "@/engine/geometry";
 import { hitTest } from "@/engine/hitTest";
+import { polygonPath } from "@/engine/path";
 import { pickUnit } from "@/engine/groups";
 import type { Flow, PlanaDocument, Slide } from "@/engine/model";
 import { cellAt, cellRange, changeCells, dividerAt, rangeRect, textsOf, type CellAddress } from "@/engine/table";
@@ -22,6 +23,7 @@ import { t, updateSettings } from "./settings";
 import { addSlideToFlow } from "./flowActions";
 import { beginFlowGesture, flowHitAt } from "./flowGestures";
 import { openChartData } from "./chartActions";
+import { endPathEditing, pathTargetAt, pencilGesture, penGesture, penOverlay, pointsGesture, pointsOverlay, startPathEditing, toggleSmoothAt } from "./pathTools";
 import { cellsGesture, createGesture, dividerGesture, marqueeGesture, moveGesture, resizeGesture, rotateGesture, type Feedback, type Gesture, type PointerInput } from "./gestures";
 
 const DRAG_THRESHOLD = 3;
@@ -47,6 +49,8 @@ export class CanvasController {
   private pointer: ActivePointer | null = null;
   private feedback: Feedback = {};
   private hoverId: string | null = null;
+  /** Where the next line of the pen would end. */
+  private penPoint: Point | null = null;
   private spaceHeld = false;
   /** The focus was last moved with the keyboard, so the space bar belongs to the focused control. */
   private byKeyboard = false;
@@ -267,6 +271,12 @@ export class CanvasController {
       this.renderer.setOverlay(EMPTY_OVERLAY);
       return;
     }
+    const { drawing } = this.feedback;
+    const path = drawing && drawing.length > 1 ? { lines: [polygonPath(drawing, false)], points: [], handles: [] } : (penOverlay(this.pointer ? null : this.penPoint) ?? pointsOverlay());
+    if (path) {
+      this.renderer.setOverlay({ ...EMPTY_OVERLAY, path });
+      return;
+    }
     const { editing, selection, scope } = editorStore.getState();
     const nodes = selectedNodes();
     const hover = this.hoverId && !selection.includes(this.hoverId) ? currentSlide()?.nodes.find((n) => n.id === this.hoverId) : undefined;
@@ -309,7 +319,7 @@ export class CanvasController {
   private handleAt(screen: Point): Handle | "rotate" | null {
     const nodes = selectedNodes();
     const box = selectionFrame(nodes);
-    if (!box || nodes.every((n) => n.locked) || editorStore.getState().editing) return null;
+    if (!box || nodes.every((n) => n.locked) || editorStore.getState().editing || pointsOverlay()) return null;
     const rotate = rotateHandlePosition(box, this.viewport);
     if (Math.hypot(rotate.x - screen.x, rotate.y - screen.y) <= HANDLE_RADIUS) return "rotate";
     return handleAtPoint(box, toWorld(screen, this.viewport), this.activeHandles(), this.viewport.zoom);
@@ -342,7 +352,14 @@ export class CanvasController {
     const { tool, selection } = editorStore.getState();
     if (!doc || !slide) return null;
     if (inFlow()) return beginFlowGesture(doc, input, this.viewport.zoom);
+    if (tool === "pen") return penGesture(input, this.viewport.zoom);
+    if (tool === "pencil") return pencilGesture(input, this.viewport.zoom);
     if (tool !== "select" && tool !== "hand") return createGesture(input, tool, slide, doc.slideSize, this.viewport.zoom);
+
+    const points = pointsGesture(input, this.viewport.zoom);
+    if (points) return points;
+    // Pressing next to the path ends the editing. The object stays selected.
+    if (endPathEditing()) return null;
 
     const handle = this.handleAt(screen);
     if (handle === "rotate") return rotateGesture(input);
@@ -381,6 +398,10 @@ export class CanvasController {
       if (inFlow()) {
         this.updateCursor(screen);
         return;
+      }
+      if (editorStore.getState().pen) {
+        this.penPoint = toWorld(screen, this.viewport);
+        this.updateOverlay();
       }
       if (editorStore.getState().tool === "select" && !this.spaceHeld && !animationPreview.getState().poses) {
         const slide = currentSlide();
@@ -435,6 +456,7 @@ export class CanvasController {
       if (target?.kind === "slide") setView("slide");
       return;
     }
+    if (toggleSmoothAt(this.worldAt(e.clientX, e.clientY), this.viewport.zoom)) return;
     const slide = currentSlide();
     const hit = slide && hitTest(slide, this.worldAt(e.clientX, e.clientY), HIT_TOLERANCE / this.viewport.zoom);
     if (slide && hit) {
@@ -448,7 +470,8 @@ export class CanvasController {
       } else if (hit.type === "chart") {
         select([hit.id], hit.groups);
         openChartData(hit.id);
-      } else if (hit.groups.length > 0) {
+      } else if (hit.type === "path" && !hit.scaleStroke) startPathEditing(hit);
+      else if (hit.groups.length > 0) {
         const inner = pickUnit(slide.nodes, hit, hit.groups.slice(0, Math.min(hit.groups.length, editorStore.getState().scope.length + 1)));
         const { selection } = editorStore.getState();
         if (selection.length === 1 && selection[0] === hit.id && inner.ids.length === 1) showDetails();
@@ -508,8 +531,10 @@ export class CanvasController {
       cursor = kind ? { port: "crosshair", slide: "move", edge: "pointer" }[kind] : "grab";
     }
     else if (screen) {
+      const target = pathTargetAt(toWorld(screen, this.viewport), this.viewport.zoom);
       const handle = this.handleAt(screen);
-      if (handle === "rotate") cursor = "alias";
+      if (target) cursor = target.kind === "line" ? "copy" : "move";
+      else if (handle === "rotate") cursor = "alias";
       else if (handle) cursor = resizeCursor(handle, selectionFrame(selectedNodes())?.rotation ?? 0);
       else {
         const table = selectedTable();

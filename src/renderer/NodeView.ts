@@ -1,9 +1,10 @@
 import { Container, Graphics, Rectangle, Sprite, Text, Texture, type FillGradient, type Filter } from "pixi.js";
 import { toRadians } from "@/engine/geometry";
 import { REST, type Pose } from "@/engine/animation";
-import type { ChartNode, ImageNode, SceneNode, Shadow, ShapeNode, TableNode, TextNode, VideoNode } from "@/engine/model";
-import { applyFill, roundedRect, shapePath } from "./paint";
+import type { ChartNode, ImageNode, PathNode, SceneNode, Shadow, ShapeNode, TableNode, TextNode, VideoNode } from "@/engine/model";
+import { applyFill, paintPath, roundedRect, shapePath } from "./paint";
 import { pictureOf } from "@/engine/media";
+import { strokeWidthOf } from "@/engine/path";
 import { placePicture } from "@/engine/picture";
 import { drawAudio, drawPlayMark } from "./audio";
 import { paintChart } from "./chart";
@@ -21,7 +22,7 @@ export class NodeView {
   private gradient: FillGradient | null = null;
   private crop: Texture | null = null;
   private shadow: Texture | null = null;
-  private letters: Texture | null = null;
+  private pictures: Texture[] = [];
   private resolution = 1;
   private effects: Filter[] = [];
   private glass: Filter | null = null;
@@ -34,7 +35,7 @@ export class NodeView {
 
   update(node: SceneNode, resolution: number, force = false, live: Texture | null = null): void {
     const previous = this.node;
-    const rescaled = (node.type === "text" || node.type === "table" || node.type === "chart") && resolution !== this.resolution;
+    const rescaled = isDrawn(node) && resolution !== this.resolution;
     const switched = live !== this.live;
     if (node === previous && !rescaled && !force && !switched) return;
     this.node = node;
@@ -58,6 +59,7 @@ export class NodeView {
     this.clear();
     if (node.type === "shape") this.drawShape(node);
     else if (node.type === "text") this.drawText(node);
+    else if (node.type === "path") this.drawPath(node);
     else if (node.type === "table") this.drawTable(node);
     else if (node.type === "chart") this.drawChart(node);
     else if (node.type === "audio") {
@@ -109,8 +111,8 @@ export class NodeView {
     this.crop = null;
     this.shadow?.destroy(true);
     this.shadow = null;
-    this.letters?.destroy(true);
-    this.letters = null;
+    for (const picture of this.pictures) picture.destroy(true);
+    this.pictures = [];
   }
 
   /** The shadow of whatever `draw` paints in the coordinates of the object. */
@@ -233,6 +235,16 @@ export class NodeView {
     if (indent > 0) measureLines(node).forEach(({ marker }, i) => marker && letters(marker.text, marker.x, top(i), 0));
   }
 
+  private drawPath(node: PathNode): void {
+    this.drawShadow(node, (ctx) => paintPath(ctx, node, false));
+    if (node.blur?.target === "behind" && node.blur.radius > 0 && node.fill) {
+      this.glass = glassFilter(this.container, node.blur.radius);
+      const pane = this.addPicture(node, bleed(node), (ctx) => paintPath(ctx, { ...node, fill: { type: "solid", color: "#FFFFFF", opacity: 1 }, stroke: null }, false));
+      if (pane) pane.filters = [this.glass];
+    }
+    this.addPicture(node, bleed(node), (ctx) => paintPath(ctx, node, true));
+  }
+
   private drawTable(node: TableNode): void {
     const areas = cellAreas(node);
     const borders = borderAreas(node);
@@ -261,20 +273,22 @@ export class NodeView {
   }
 
   /** What `paint` draws in the coordinates of the object, with some room around it. */
-  private addPicture(node: SceneNode, margin: number, paint: (ctx: CanvasRenderingContext2D) => void): void {
+  private addPicture(node: SceneNode, margin: number, paint: (ctx: CanvasRenderingContext2D) => void): Sprite | null {
     const [w, h] = [node.width + margin * 2, node.height + margin * 2];
     const scale = Math.min(this.resolution, MAX_TEXT_TEXTURE / Math.max(w, h, 1));
     const canvas = Object.assign(document.createElement("canvas"), { width: Math.max(1, Math.ceil(w * scale)), height: Math.max(1, Math.ceil(h * scale)) });
     const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    if (!ctx) return null;
     ctx.scale(scale, scale);
     ctx.translate(margin, margin);
     paint(ctx);
-    this.letters = Texture.from(canvas, true);
-    const sprite = new Sprite(this.letters);
+    const texture = Texture.from(canvas, true);
+    this.pictures.push(texture);
+    const sprite = new Sprite(texture);
     sprite.setSize(canvas.width / scale, canvas.height / scale);
     sprite.position.set(-margin, -margin);
     this.container.addChild(sprite);
+    return sprite;
   }
 
   private drawImage(node: ImageNode | VideoNode): void {
@@ -325,10 +339,14 @@ export class NodeView {
   }
 }
 
+/** Drawn as a picture, whose sharpness has to follow the zoom. */
+export const isDrawn = (n: SceneNode) => n.type === "text" || n.type === "table" || n.type === "chart" || n.type === "path";
+
 /** How far the object itself is drawn over its frame. */
 function bleed(node: SceneNode): number {
   if (node.type === "image" || node.type === "video" || node.type === "audio") return 0;
   if (node.type === "shape") return node.stroke?.width ?? 0;
+  if (node.type === "path") return strokeWidthOf(node) * 1.5 + 1;
   if (node.type === "table") return (node.border?.width ?? 0) / 2;
   if (node.type === "chart") return node.style.fontSize * 0.5;
   const { fontSize, background, outline } = node.style;
@@ -348,6 +366,7 @@ function sameContent(a: SceneNode, b: SceneNode): boolean {
   if (a.height !== b.height) return false;
   if (a.type === "shape" && b.type === "shape")
     return a.shape === b.shape && a.fill === b.fill && a.stroke === b.stroke && a.cornerRadii === b.cornerRadii;
+  if (a.type === "path" && b.type === "path") return a.paths === b.paths && a.fill === b.fill && a.stroke === b.stroke && a.fillRule === b.fillRule && a.scaleStroke === b.scaleStroke;
   if (a.type === "table" && b.type === "table")
     return a.columns === b.columns && a.rows === b.rows && a.cells === b.cells && a.style === b.style && a.padding === b.padding
       && a.valign === b.valign && a.fill === b.fill && a.stripe === b.stripe && a.border === b.border && a.header === b.header;

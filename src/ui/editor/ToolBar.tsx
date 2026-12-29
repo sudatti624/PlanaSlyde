@@ -1,13 +1,14 @@
 import {
   AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround, AlignLeft, AlignRight,
   AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Baseline, Blend, Bold, ChevronDown, Crop,
-  Group, Highlighter, Image, Italic, Layers2, List, ListOrdered, Minus, MousePointer2, PaintBucket, Plus, Redo2, SlidersHorizontal, Sparkles, SquareRoundCorner, Type, Underline, Undo2, Ungroup, Waypoints, type LucideIcon,
+  Group, Highlighter, Image, Italic, Layers2, List, ListOrdered, Minus, MousePointer2, PaintBucket, PenTool, Pencil, Plus, Redo2, SlidersHorizontal, Smile, Sparkles, Spline, SquareRoundCorner, Type, Underline, Undo2, Ungroup, Waypoints, type LucideIcon,
 } from "lucide-react";
 import { DropdownMenu, Popover } from "radix-ui";
 import { useRef } from "react";
 import { addSlide, alignSelection, distributeSelection, groupSelection, insertFiles, isBold, pickFiles, restackSelection, styleText, toggleText, ungroupSelection, updateSelection } from "@/editor/actions";
 import { redoChange, sealHistory, undoChange } from "@/editor/documentStore";
 import { cellsIn, editorStore, textStyleOf, type Tool } from "@/editor/editorStore";
+import { editPoints, endPathEditing, finishPen } from "@/editor/pathTools";
 import { openCrop } from "@/editor/pictureActions";
 import { updateSettings, type RightTab } from "@/editor/settings";
 import { shortcutOf } from "@/editor/shortcuts";
@@ -47,7 +48,10 @@ const ORDER: [StackMove, LucideIcon, MessageKey, string][] = [
   ["back", ArrowDownToLine, "toBack", "Ctrl+Shift+["],
 ];
 
-const setTool = (tool: Tool) => editorStore.setState({ tool });
+const setTool = (tool: Tool) => {
+  finishPen();
+  editorStore.setState({ tool });
+};
 const isShape = (tool: Tool): tool is ShapeKind => (SHAPE_KINDS as readonly string[]).includes(tool);
 
 /** Every text goes to its own next size. The cells of a table get the same one. */
@@ -67,7 +71,7 @@ function colorOf(n: SceneNode): string | null {
   if (n.type === "text" || n.type === "table" || n.type === "chart") return textStyleOf(n, editorStore.getState())?.color ?? null;
   if (n.type === "image" || n.type === "video") return null;
   if (n.type === "audio") return n.color;
-  if (n.shape === "line") return n.stroke?.color ?? null;
+  if (n.type === "path" ? !n.fill : n.shape === "line") return n.stroke?.color ?? null;
   return n.fill?.type === "solid" ? n.fill.color : (n.fill?.stops[0]?.color ?? "#FFFFFF");
 }
 const setColor = (color: string) =>
@@ -77,7 +81,7 @@ const setColor = (color: string) =>
     if (n.type === "chart") return styleChart(n, { color });
     if (n.type === "image" || n.type === "video") return n;
     if (n.type === "audio") return { ...n, color };
-    if (n.shape === "line") return { ...n, stroke: { opacity: 1, width: 6, ...n.stroke, color } };
+    if (n.type === "path" ? !n.fill : n.shape === "line") return { ...n, stroke: { opacity: 1, width: 6, ...n.stroke, color } };
     return { ...n, fill: { type: "solid", color, opacity: n.fill?.opacity ?? 1 } };
   }, "bar-color");
 
@@ -95,8 +99,8 @@ function Insert() {
   const t = useT();
   const tool = useEditor((s) => s.tool);
   const files = useRef<HTMLInputElement>(null);
-  const shape = isShape(tool) ? tool : null;
-  const ShapeIcon = SHAPE_TOOLS[shape ?? "rectangle"].icon;
+  const drawing = isShape(tool) || tool === "pen" || tool === "pencil";
+  const ShapeIcon = tool === "pen" ? PenTool : tool === "pencil" ? Pencil : SHAPE_TOOLS[isShape(tool) ? tool : "rectangle"].icon;
   return (
     <>
       <IconButton icon={MousePointer2} label={t("toolSelect")} shortcut={shortcutOf("select")} active={tool === "select"} onClick={() => setTool("select")} />
@@ -108,7 +112,7 @@ function Insert() {
       </Tip>
       <DropdownMenu.Root>
         <DropdownMenu.Trigger asChild>
-          <Button className="gap-1.5 px-2.5" aria-label={t("toolShape")} title={t("toolShape")} data-active={shape !== null}><ShapeIcon aria-hidden /><span className={widest}>{t("toolShape")}</span><ChevronDown className="!size-3.5 text-ink-soft" aria-hidden /></Button>
+          <Button className="gap-1.5 px-2.5" aria-label={t("toolShape")} title={t("toolShape")} data-active={drawing}><ShapeIcon aria-hidden /><span className={widest}>{t("toolShape")}</span><ChevronDown className="!size-3.5 text-ink-soft" aria-hidden /></Button>
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content align="start" sideOffset={6} className={menuContent} onCloseAutoFocus={(e) => e.preventDefault()}>
@@ -116,6 +120,11 @@ function Insert() {
               const { icon: Icon, label } = SHAPE_TOOLS[kind];
               return <DropdownMenu.Item key={kind} className={menuItem} onSelect={() => setTool(kind)}><Icon aria-hidden />{t(label)}<span className={menuShortcut}>{shortcutOf(kind)}</span></DropdownMenu.Item>;
             })}
+            <DropdownMenu.Separator className={menuSeparator} />
+            <DropdownMenu.Item className={menuItem} onSelect={() => setTool("pen")}><PenTool aria-hidden />{t("pen")}<span className={menuShortcut}>{shortcutOf("pen")}</span></DropdownMenu.Item>
+            <DropdownMenu.Item className={menuItem} onSelect={() => setTool("pencil")}><Pencil aria-hidden />{t("pencil")}<span className={menuShortcut}>{shortcutOf("pencil")}</span></DropdownMenu.Item>
+            <DropdownMenu.Separator className={menuSeparator} />
+            <DropdownMenu.Item className={menuItem} onSelect={() => editorStore.setState({ iconsOpen: true })}><Smile aria-hidden />{t("icons")}</DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
@@ -295,6 +304,7 @@ function ArrangeMenu({ ids }: { ids: string[] }) {
 /** What can be done with the selection. Always in the same place, so that the hand learns it. */
 function SelectionTools() {
   const t = useT();
+  const pathEdit = useEditor((s) => s.pathEdit);
   const nodes = useSelectedNodes();
   const cells = useEditor((s) => s.cells);
   const selection = useEditor((s) => s.selection);
@@ -307,6 +317,7 @@ function SelectionTools() {
   const table = nodes.length === 1 && first?.type === "table" ? (first satisfies TableNode) : null;
   const chart = nodes.length === 1 && first?.type === "chart" ? first : null;
   const flowing = style && nodes.every((n) => n.type !== "chart");
+  const editsPoints = pathEdit !== null && pathEdit.nodeId === first?.id;
   const color = nodes.map(colorOf).find((c) => c !== null) ?? null;
   return (
     <div role="group" aria-label={t("selectionBar")} className="flex items-center gap-0.5">
@@ -324,6 +335,7 @@ function SelectionTools() {
         </>
       )}
       {nodes.length === 1 && (first?.type === "image" || first?.type === "video") && <Button className="px-2.5" aria-label={t("crop")} title={t("crop")} onClick={openCrop}><Crop aria-hidden /><span className={wide}>{t("crop")}</span></Button>}
+      {nodes.length === 1 && first?.type === "path" && <Button className="px-2.5" aria-label={t("editPoints")} title={t("editPoints")} aria-pressed={editsPoints} data-active={editsPoints} onClick={() => (editsPoints ? endPathEditing() : editPoints())}><Spline aria-hidden /><span className={wide}>{t("editPoints")}</span></Button>}
       {color && <ColorButton color={color} icon={style ? Baseline : PaintBucket} />}
       {text && <MarkerButton color={text.style.background?.color ?? null} />}
       {table && <CellFillButton table={table} />}

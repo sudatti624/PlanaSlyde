@@ -1,4 +1,7 @@
+import { editPoints } from "@/editor/pathTools";
 import { openCrop } from "@/editor/pictureActions";
+import { breakUpSvg } from "@/editor/svgActions";
+import { strokeWidthOf } from "@/engine/path";
 import { AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Bold, Italic, List, ListOrdered, Minus, Underline } from "lucide-react";
 import { useState } from "react";
 import { isBold, styleText as setText, toggleText, updateBackground, updatePattern, updateSelection } from "@/editor/actions";
@@ -8,11 +11,11 @@ import { cellOf } from "@/engine/table";
 import { changeChart, openChartData } from "@/editor/chartActions";
 import { isRound, parseNumber } from "@/engine/chart";
 import { isMediaNode } from "@/engine/media";
-import { CHART_KINDS, LEGEND_PLACES, PATTERN_TYPES, VALIGNS, type ChartNode, type TableNode, type CornerRadii, type ImageNode, type ListType, type Paint, type SceneNode, type ShapeNode, type Slide, type SlidePattern, type TextStyle, type VideoNode } from "@/engine/model";
+import { CHART_KINDS, LEGEND_PLACES, PATTERN_TYPES, VALIGNS, type ChartNode, type TableNode, type CornerRadii, type PathNode, type ImageNode, type ListType, type Paint, type SceneNode, type ShapeNode, type Slide, type SlidePattern, type TextStyle, type VideoNode } from "@/engine/model";
 import type { MessageKey } from "@/i18n/messages";
 import { CHART_ICONS, setChartKind } from "../editor/ChartTools";
 import { useCells } from "../editor/TableTools";
-import { useEditor, useSelectedNodes, useSlide, useT } from "../hooks";
+import { useDocument, useEditor, useSelectedNodes, useSlide, useT } from "../hooks";
 import { Button } from "../primitives/Button";
 import { ColorRow, NumberInput, Row, Segmented, SliderRow } from "../primitives/Fields";
 import { MediaSections } from "./MediaSections";
@@ -32,7 +35,8 @@ const TOGGLES = [["bold", Bold, "toggleBold"], ["italic", Italic, "toggleItalic"
 
 const isType = <T extends SceneNode["type"]>(type: T) => (n: SceneNode): n is Extract<SceneNode, { type: T }> => n.type === type;
 
-const setShape = (change: (n: ShapeNode) => ShapeNode, key?: string) => updateSelection("hStyle", (n) => (n.type === "shape" ? change(n) : n), key);
+type Drawn = ShapeNode | PathNode;
+const setShape = (change: <T extends Drawn>(n: T) => T, key?: string) => updateSelection("hStyle", (n) => (n.type === "shape" || n.type === "path" ? change(n) : n), key);
 const setFit = (fit: ImageNode["fit"]) => updateSelection("hStyle", (n) => (n.type === "image" || n.type === "video" ? { ...n, fit } : n));
 
 const VALIGN_LABELS = { top: "alignTop", middle: "alignMiddle", bottom: "alignBottom" } as const;
@@ -206,12 +210,19 @@ function CornerSection({ node }: { node: ShapeNode | ImageNode | VideoNode }) {
   );
 }
 
-function ShapeSections({ node }: { node: ShapeNode }) {
+function ShapeSections({ node, alone }: { node: Drawn; alone: boolean }) {
   const t = useT();
   const stroke = node.stroke ?? { color: "#202020", opacity: 1, width: 0 };
+  const relative = node.type === "path" && node.scaleStroke;
+  const resize = () => updateSelection("hStyle", (n) => {
+    if (n.type !== "path") return n;
+    const side = Math.min(n.width, n.height);
+    if (n.scaleStroke) return { ...n, scaleStroke: false, stroke: n.stroke && { ...n.stroke, width: strokeWidthOf(n) } };
+    return side > 0 ? { ...n, scaleStroke: true, stroke: n.stroke && { ...n.stroke, width: Math.min(500, (n.stroke.width / side) * 100) } } : n;
+  });
   return (
     <>
-      {node.shape !== "line" && (
+      {(node.type === "path" || node.shape !== "line") && (
         <Section title={t("fill")}>
           <PaintEditor optional paint={node.fill} onChange={(fill, key) => setShape((n) => ({ ...n, fill }), key && `fill-${key}`)} />
         </Section>
@@ -219,8 +230,10 @@ function ShapeSections({ node }: { node: ShapeNode }) {
       <Section title={t("stroke")}>
         <SliderRow
           label={t("strokeWidth")}
-          value={stroke.width}
-          max={60}
+          value={Math.round(stroke.width * 10) / 10}
+          max={relative ? 25 : 60}
+          step={relative ? 0.5 : 1}
+          {...(relative && { suffix: "%" })}
           onChange={(v) => setShape((n) => ({ ...n, stroke: v <= 0 ? null : { ...stroke, width: Math.min(500, v) } }), "stroke-width")}
         />
         {node.stroke && (
@@ -228,11 +241,13 @@ function ShapeSections({ node }: { node: ShapeNode }) {
             <ColorRow label={t("color")} value={stroke.color} onChange={(color) => setShape((n) => ({ ...n, stroke: { ...stroke, color } }), "stroke-color")} />
             <Advanced>
               <SliderRow label={t("opacity")} value={stroke.opacity * 100} suffix="%" onChange={(v) => setShape((n) => ({ ...n, stroke: { ...stroke, opacity: Math.min(1, v / 100) } }), "stroke-opacity")} />
+              {node.type === "path" && <Button variant="soft" className="data-[active=true]:bg-active data-[active=true]:text-accent-ink" aria-pressed={relative} data-active={relative} onClick={resize}>{t("scaleStroke")}</Button>}
             </Advanced>
           </>
         )}
       </Section>
-      {node.shape === "rectangle" && <CornerSection node={node} />}
+      {node.type === "shape" && node.shape === "rectangle" && <CornerSection node={node} />}
+      {alone && <Section title={t("editPoints")} hideTitle><Button variant="soft" onClick={editPoints}>{t("editPoints")}</Button></Section>}
     </>
   );
 }
@@ -271,6 +286,7 @@ export function DesignPanel() {
   const cells = useEditor((s) => s.cells);
   const selection = useEditor((s) => s.selection);
   const [first] = nodes;
+  const doc = useDocument();
   if (!slide) return null;
   if (!first) {
     return (
@@ -287,7 +303,8 @@ export function DesignPanel() {
   const chart = nodes.find(isType("chart"));
   const styled = text ?? table ?? chart;
   const style = styled ? textStyleOf(styled, { cells, selection }) : null;
-  const shape = nodes.find(isType("shape"));
+  const shape = nodes.find(isType("shape")) ?? nodes.find(isType("path"));
+  const slideAsset = first.type === "image" ? doc?.assets[first.assetId] : undefined;
   const image: ImageNode | VideoNode | undefined = nodes.find(isType("image")) ?? nodes.find(isType("video"));
   return (
     <>
@@ -297,7 +314,7 @@ export function DesignPanel() {
       {nodes.length === 1 && isMediaNode(first) && <MediaSections node={first} />}
       {style && <TextSection style={style} presets={text !== undefined} flowing={text !== undefined || table !== undefined} />}
       {text && <Section title={t("textBackground")}><TextBackgroundEditor node={text} /></Section>}
-      {shape && <ShapeSections node={shape} />}
+      {shape && <ShapeSections node={shape} alone={nodes.length === 1} />}
       {image && (
         <>
           <Section title={t("imageFit")}>
@@ -308,6 +325,7 @@ export function DesignPanel() {
               options={[{ value: "cover", label: t("fitCover"), title: t("fitCover") }, { value: "contain", label: t("fitContain"), title: t("fitContain") }, { value: "fill", label: t("fitFill"), title: t("fitFill") }]}
             />
             {nodes.length === 1 && <Button variant="soft" onClick={openCrop}>{t("crop")}</Button>}
+            {nodes.length === 1 && slideAsset?.mime === "image/svg+xml" && <Button variant="soft" onClick={breakUpSvg}>{t("breakUp")}</Button>}
           </Section>
           {!shape && <CornerSection node={image} />}
         </>

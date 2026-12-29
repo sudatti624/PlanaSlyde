@@ -1,10 +1,11 @@
 import { createId } from "./id";
 import {
   DEFAULT_PATTERN, SCHEMA_VERSION,
-  type AudioNode, type ImageAsset, type ImageNode, type MediaAsset, type VideoNode, type Paint, type PlanaDocument, type ShapeKind, type ShapeNode, type Slide, type TextNode, type TextStyle,
+  type AudioNode, type ImageAsset, type ImageNode, type MediaAsset, type VideoNode, type Paint, type PathNode, type SubPath, type PlanaDocument, type ShapeKind, type ShapeNode, type Slide, type TextNode, type TextStyle,
 } from "./model";
 import type { Rect } from "./geometry";
 import { DEFAULT_PLAYBACK } from "./media";
+import { intoFrame, pathBounds } from "./path";
 
 export const SLIDE_SIZES = {
   "16:9": { width: 1920, height: 1080 },
@@ -37,6 +38,12 @@ export const createShape = (name: string, shape: ShapeKind, rect: Rect): ShapeNo
   stroke: shape === "line" ? { color: "#202020", opacity: 1, width: 6 } : null,
   cornerRadii: shape === "rectangle" ? [24, 24, 24, 24] : [0, 0, 0, 0],
 });
+
+/** Outlines in the coordinates of the slide. */
+export function createPath(name: string, paths: readonly SubPath[], look: Partial<Pick<PathNode, "fill" | "stroke" | "fillRule" | "scaleStroke">> = {}): PathNode {
+  const box = pathBounds(paths) ?? { x: 0, y: 0, width: 0, height: 0 };
+  return { ...base(name, box), type: "path", paths: intoFrame(paths, box), fill: null, fillRule: "nonzero", stroke: { color: "#202020", opacity: 1, width: 6 }, scaleStroke: false, ...look };
+}
 
 export const createImage = (asset: ImageAsset, rect: Rect): ImageNode => ({
   ...base(asset.name, rect), type: "image", assetId: asset.id, fit: "cover", crop: null, cornerRadii: [0, 0, 0, 0],

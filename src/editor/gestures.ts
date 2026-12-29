@@ -15,7 +15,7 @@ import { currentSlide, editorStore, select, selectCells, selectedNodes, type Too
 import { t } from "./settings";
 
 export interface PointerInput { world: Point; shift: boolean; alt: boolean; ctrl: boolean }
-export interface Feedback { guides?: readonly Guide[]; marquee?: Rect | null; connection?: { curve: Curve; target: string | null } }
+export interface Feedback { drawing?: readonly Point[]; guides?: readonly Guide[]; marquee?: Rect | null; connection?: { curve: Curve; target: string | null } }
 
 export interface Gesture {
   move(input: PointerInput): Feedback;
@@ -175,7 +175,7 @@ export function dividerGesture(start: PointerInput, table: TableNode, axis: Tabl
 
 const DEFAULT_SHAPE = 320;
 
-export function createGesture(pressed: PointerInput, tool: Exclude<Tool, "select" | "hand">, slide: Slide, size: { width: number; height: number }, zoom: number): Gesture {
+export function createGesture(pressed: PointerInput, tool: Exclude<Tool, "select" | "hand" | "pen" | "pencil">, slide: Slide, size: { width: number; height: number }, zoom: number): Gesture {
   const targets = [{ x: 0, y: 0, ...size }, ...slide.nodes.filter((n) => n.visible).map(boundsOf)];
   const snapPoint = (p: Point) => {
     const snap = snapRect({ ...p, width: 0, height: 0 }, targets, SNAP_PIXELS / zoom);

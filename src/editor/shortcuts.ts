@@ -7,11 +7,12 @@ import { redoChange, sealHistory, undoChange } from "./documentStore";
 import { editorStore, present, selectedNodes, selectSlides, setView, type Tool } from "./editorStore";
 import { deleteFlowSelection, nudgeSlides, selectAllSlides } from "./flowActions";
 import { clearCells, editSelectedCell, stepCell } from "./tableActions";
+import { editPoints, endPathEditing, finishPen, removeSelectedPoint, undoPenPoint } from "./pathTools";
 import { openWithDialog, saveProject } from "./project";
 
 export interface CanvasCommands { fit(): void; zoomBy(factor: number): void; cancelGesture(): boolean }
 
-const TOOL_KEYS: Record<string, Tool> = { v: "select", h: "hand", t: "text", r: "rectangle", o: "ellipse", l: "line" };
+const TOOL_KEYS: Record<string, Tool> = { v: "select", h: "hand", t: "text", r: "rectangle", o: "ellipse", l: "line", p: "pen", b: "pencil" };
 export const shortcutOf = (tool: Tool) => Object.entries(TOOL_KEYS).find(([, value]) => value === tool)?.[0]?.toUpperCase();
 
 const TEXT_KEYS = { b: "bold", i: "italic", u: "underline" } as const;
@@ -25,7 +26,7 @@ const isBlocked = (target: EventTarget | null) =>
 function withControl(key: string, e: KeyboardEvent, canvas: CanvasCommands): boolean {
   switch (key) {
     case "z":
-      (e.shiftKey ? redoChange : undoChange)();
+      if (e.shiftKey || !undoPenPoint()) (e.shiftKey ? redoChange : undoChange)();
       return true;
     case "y":
       redoChange();
@@ -69,6 +70,7 @@ function plain(key: string, e: KeyboardEvent, canvas: CanvasCommands): boolean {
   switch (key) {
     case "delete":
     case "backspace": {
+      if (undoPenPoint() || removeSelectedPoint()) return true;
       // In the lists of animations, only the animation goes, not its object.
       const { animationId } = editorStore.getState();
       if (animationId && e.target instanceof HTMLElement && e.target.closest("[data-motion]")) removeAnimation(animationId);
@@ -78,7 +80,12 @@ function plain(key: string, e: KeyboardEvent, canvas: CanvasCommands): boolean {
     case "enter": {
       // On a focused control, Enter belongs to the control.
       if (flow || (e.target instanceof HTMLElement && e.target.closest("button, a, summary, [role=button]"))) return false;
+      if (finishPen() || endPathEditing()) return true;
       const [node, ...others] = selectedNodes();
+      if (node?.type === "path" && others.length === 0 && !node.locked) {
+        editPoints();
+        return true;
+      }
       if (node?.type === "table" && others.length === 0) return editSelectedCell();
       if (node?.type === "chart" && others.length === 0 && !node.locked) {
         openChartData(node.id);
@@ -91,6 +98,7 @@ function plain(key: string, e: KeyboardEvent, canvas: CanvasCommands): boolean {
     case "escape":
       if (animationPreview.getState().poses) stopAnimationPreview();
       else if (!canvas.cancelGesture()) {
+        if (finishPen() || endPathEditing()) return true;
         if (editorStore.getState().tool !== "select") editorStore.setState({ tool: "select" });
         else if (flow) selectSlides([]);
         else if (editorStore.getState().cells) editorStore.setState({ cells: null });
@@ -124,7 +132,10 @@ function plain(key: string, e: KeyboardEvent, canvas: CanvasCommands): boolean {
   if (editorStore.getState().cells && key in TOOL_KEYS) return false;
   const tool = e.shiftKey || e.altKey ? undefined : TOOL_KEYS[key];
   if (flow && tool !== "select" && tool !== "hand") return false;
-  if (tool) editorStore.setState({ tool });
+  if (tool) {
+    finishPen();
+    editorStore.setState({ tool });
+  }
   return tool !== undefined;
 }
 

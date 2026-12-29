@@ -9,6 +9,7 @@ import { MotionPanel } from "../panels/MotionPanel";
 import { SlidesPanel } from "../panels/SlidesPanel";
 import { CanvasView } from "./CanvasView";
 import { CropDialog } from "./CropDialog";
+import { IconDialog } from "./IconDialog";
 import { CHART_DATA_HEIGHT, ChartDataPanel } from "./ChartDataPanel";
 import { NotesPanel } from "./NotesPanel";
 import { SettingsPanel, SidePanel } from "./SidePanel";
@@ -59,6 +60,7 @@ export function EditorScreen({ dark, onOpenSettings }: { dark: boolean; onOpenSe
         )}
       </div>
       <CropDialog />
+      <IconDialog />
     </div>
   );
 }

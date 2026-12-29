@@ -1,5 +1,5 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium, type Page } from "@playwright/test";
@@ -38,6 +38,9 @@ export async function launch(file: string, port: number): Promise<App> {
     async close() {
       await invoke(page, "clear_recovery", {}).catch(() => undefined);
       await crash();
+      // It may have been writing one just then. The names end with the id of the process.
+      const folder = join(globalThis.process.env.APPDATA ?? "", "org.planaslyde.app", "recovery");
+      for (const name of existsSync(folder) ? readdirSync(folder) : []) if (name.includes(`-${process.pid}.`)) rmSync(join(folder, name), { recursive: true, force: true });
     },
   };
 }

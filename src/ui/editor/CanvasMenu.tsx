@@ -1,8 +1,9 @@
-import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Crop, Group, Lock, Maximize, Scissors, SlidersHorizontal, SquareDashedMousePointer, Trash2, Ungroup } from "lucide-react";
+import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Crop, Group, Lock, Maximize, Scissors, SlidersHorizontal, Spline, SquareDashedMousePointer, Trash2, Ungroup } from "lucide-react";
 import { ContextMenu } from "radix-ui";
 import { deleteSelection, duplicateSelection, groupSelection, restackSelection, selectAll, ungroupSelection, updateSelection } from "@/editor/actions";
 import { copySelection, pasteAt } from "@/editor/clipboard";
 import type { CanvasController } from "@/editor/CanvasController";
+import { editPoints } from "@/editor/pathTools";
 import { openCrop } from "@/editor/pictureActions";
 import { updateSettings } from "@/editor/settings";
 import { canGroup, canUngroup } from "@/engine/groups";
@@ -35,6 +36,12 @@ export function CanvasMenu({ controller }: { controller: CanvasController | null
             {selection.length === 1 && (first?.type === "image" || first?.type === "video") && !first.locked && (
               <>
                 <ContextMenu.Item className={menuItem} onSelect={openCrop}><Crop aria-hidden />{t("crop")}</ContextMenu.Item>
+                <ContextMenu.Separator className={menuSeparator} />
+              </>
+            )}
+            {selection.length === 1 && (first?.type === "path" || first?.type === "shape") && !first.locked && (
+              <>
+                <ContextMenu.Item className={menuItem} onSelect={editPoints}><Spline aria-hidden />{t("editPoints")}</ContextMenu.Item>
                 <ContextMenu.Separator className={menuSeparator} />
               </>
             )}

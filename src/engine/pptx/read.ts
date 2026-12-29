@@ -4,16 +4,16 @@
  */
 import { createAnimation } from "../animation";
 import { CHART_COLORS } from "../chart";
-import { createShape, createSlide, createText, solid } from "../factory";
+import { createPath, createShape, createSlide, createText, solid } from "../factory";
 import { connect, updateEdge } from "../flow";
 import { centerOf, clamp, normalizeDegrees, rotatePoint, toDegrees, type Frame } from "../geometry";
 import { createId } from "../id";
 import { DEFAULT_PLAYBACK, isImageAsset, isMediaAsset } from "../media";
+import { closeLoop, mapPath, polygonPath } from "../path";
 import { MIN_CROP } from "../picture";
 import {
   DEFAULT_TRANSITION, LIMITS, SCHEMA_VERSION,
-  type Animation, type AssetInfo, type ChartNode, type Flow, type ImageAsset, type ImageNode, type PlanaDocument, type SceneNode, type ShapeKind, type Slide, type Stroke, type TableCell, type TableNode, type Transition,
-} from "../model";
+  type Animation, type AssetInfo, type ChartNode, type Flow, type ImageAsset, type ImageNode, type PlanaDocument, type SceneNode, type ShapeKind, type Slide, type Stroke, type TableCell, type TableNode, type Transition, type SubPath } from "../model";
 import type { Files } from "../serialize";
 import { EMPTY_CELL, fitTable, ownersOf } from "../table";
 import { OfficeFormatError, Package } from "./package";
@@ -273,7 +273,13 @@ class Reader {
     const kind = element.name === "cxnSp" ? (SHAPES[preset] ?? "line") : (SHAPES[preset] ?? "rectangle");
     const picture = fillFrom?.name === "blipFill" ? this.picture(fillFrom, sheet.path, frame, name) : null;
     if (picture) nodes.push(picture);
-    if (kind === "line" ? stroke : fill || (stroke && stroke.width > 0)) {
+    const free = preset === "custom" ? freeform(geometry ?? null) : null;
+    if (free) {
+      const flip = (v: number, on: boolean | null) => (on ? 1 - v : v);
+      const paths = mapPath(free.paths, (p) => ({ x: flip(p.x, flag(xfrm, "flipH")), y: flip(p.y, flag(xfrm, "flipV")) }));
+      if ((free.filled && fill) || (stroke && stroke.width > 0))
+        nodes.push({ ...createPath(name, [polygonPath([{ x: 0, y: 0 }, { x: 1, y: 1 }])]), ...frame, rotation: normalizeDegrees(frame.rotation), paths, fill: free.filled ? fill : null, stroke, shadow: shadowOf(props, palette, this.scale) });
+    } else if (kind === "line" ? stroke : fill || (stroke && stroke.width > 0)) {
       if (!EXACT.has(preset)) this.lose("shape");
       const shape = createShape(name, kind, kind === "line" ? lineFrame(frame) : frame);
       const radius = kind === "rectangle" && /round|Alternate/.test(preset) ? (clamp(num(this.adjustment(geometry ?? null), "value", 16_667), 0, 50_000) / 100_000) * Math.min(frame.width, frame.height) : 0;
@@ -559,6 +565,44 @@ function dateOf(serial: string): string {
 }
 
 /** Lines run along the middle of their frame here, and from corner to corner in the file. */
+/** Outlines drawn by hand, in parts of the frame. Null when they are calculated by formulas. */
+function freeform(geometry: XmlNode | null): { paths: SubPath[]; filled: boolean } | null {
+  const paths: SubPath[] = [];
+  let filled = false;
+  for (const path of all(find(geometry, "pathLst"), "path")) {
+    const [w, h] = [num(path, "w", 0), num(path, "h", 0)];
+    let points: SubPath["points"] = [];
+    const finish = (closed: boolean) => {
+      if (points.length > 1) paths.push({ closed, points: closed ? closeLoop(points) : points });
+      points = [];
+    };
+    for (const command of path.children) {
+      const at = all(command, "pt").map((p) => ({ x: num(p, "x"), y: num(p, "y") }));
+      if (at.some((p) => p.x === null || p.y === null)) return null;
+      const [a, b, c] = at.map((p) => ({ x: w > 0 ? (p.x ?? 0) / w : 0, y: h > 0 ? (p.y ?? 0) / h : 0 }));
+      const last = points.at(-1);
+      if (command.name === "moveTo" && a) {
+        finish(false);
+        points.push({ ...a, in: null, out: null });
+      } else if (command.name === "lnTo" && a && last) points.push({ ...a, in: null, out: null });
+      else if (command.name === "cubicBezTo" && a && b && c && last) {
+        points[points.length - 1] = { ...last, out: a };
+        points.push({ ...c, in: b, out: null });
+      } else if (command.name === "quadBezTo" && a && b && last) {
+        const toward = (from: { x: number; y: number }) => ({ x: from.x + ((a.x - from.x) * 2) / 3, y: from.y + ((a.y - from.y) * 2) / 3 });
+        points[points.length - 1] = { ...last, out: toward(last) };
+        points.push({ ...b, in: toward(b), out: null });
+      } else if (command.name === "close") finish(true);
+      else return null;
+    }
+    finish(false);
+    if (path.attrs.fill !== "none") filled = true;
+  }
+  const count = paths.reduce((sum, p) => sum + p.points.length, 0);
+  const inRange = paths.every((s) => s.points.every((p) => [p, p.in, p.out].every((q) => !q || (Math.abs(q.x) < 1000 && Math.abs(q.y) < 1000))));
+  return paths.length > 0 && paths.length <= 2000 && count <= LIMITS.pathPoints && inRange ? { paths, filled } : null;
+}
+
 function lineFrame(f: Frame): Frame {
   const length = Math.hypot(f.width, f.height);
   const center = centerOf(f);

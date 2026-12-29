@@ -132,6 +132,13 @@ test("lets an AI application build, check, preview and undo", async () => {
     writeFileSync("test-results/mcp-table.png", Buffer.from(sheet.content.find((c) => c.type === "image")?.data ?? "", "base64"));
 
     // Charts.
+    expect((await ok("find_icons", { query: "電話", limit: 50 })).names).toContain("phone");
+    const { ids: drawnIds } = await ok("add_objects", { slideId: summary, objects: [
+      { type: "path", d: "M1500 100L1700 100L1600 250Z", fill: "#FF5798", blend: "multiply" }, { type: "icon", icon: "phone", x: 1500, y: 300, size: 120, color: "#8068F5" },
+    ] });
+    const outlines = ((await ok("get_slide", { slideId: summary })).objects as Record<string, unknown>[]).filter((o) => drawnIds.includes(o.id as string));
+    expect(outlines).toMatchObject([{ type: "path", d: "M0 0L200 0L100 150L0 0Z", x: 1500, height: 150, stroke: null, blend: "multiply" }, { type: "path", name: "phone", width: 120, scaleStroke: true }]);
+    await ok("history", { action: "undo" });
     const { ids: [chartId] } = await ok("add_objects", { slideId: summary, objects: [
       { type: "chart", kind: "column", x: 200, y: 640, width: 1200, height: 400, categories: ["春", "夏"], series: [{ name: "今年", values: [3, 5] }, { name: "昨年", values: [2, null] }] },
     ] });

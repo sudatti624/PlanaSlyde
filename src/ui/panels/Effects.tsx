@@ -1,6 +1,6 @@
 import { updateSelection } from "@/editor/actions";
 import { presetShadow, SHADOW_PRESETS, shadowPresetOf, type ShadowPreset } from "@/engine/effects";
-import { BLEND_MODES, type BlendMode, type Blur, type SceneNode, type Shadow, type TextBackground, type TextNode, type TextOutline } from "@/engine/model";
+import { BLEND_MODES, type BlendMode, type Blur, type PathNode, type SceneNode, type Shadow, type ShapeNode, type TextBackground, type TextNode, type TextOutline } from "@/engine/model";
 import { ChevronDown } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import type { MessageKey } from "@/i18n/messages";
@@ -59,7 +59,7 @@ export function ShadowEditor({ node }: { node: SceneNode }) {
 
 const GLASS_OPACITY = 0.35;
 /** Only shapes have a surface to look through. */
-const canBeGlass = (n: SceneNode) => n.type === "shape" && n.shape !== "line";
+const canBeGlass = (n: SceneNode): n is ShapeNode | PathNode => (n.type === "shape" && n.shape !== "line") || (n.type === "path" && n.fill !== null);
 
 export function BlurEditor({ node }: { node: SceneNode }) {
   const t = useT();
@@ -69,9 +69,9 @@ export function BlurEditor({ node }: { node: SceneNode }) {
     if (target !== "behind") {
       const blurred = { ...n, blur: target === "none" ? null : { target, radius: 16 } };
       // Takes back what glass has done to the surface, unless it was changed since.
-      return blurred.type === "shape" && n.blur?.target === "behind" && blurred.fill?.opacity === GLASS_OPACITY ? { ...blurred, fill: { ...blurred.fill, opacity: 1 } } : blurred;
+      return canBeGlass(blurred) && n.blur?.target === "behind" && blurred.fill?.opacity === GLASS_OPACITY ? { ...blurred, fill: { ...blurred.fill, opacity: 1 } } : blurred;
     }
-    if (!canBeGlass(n) || n.type !== "shape") return n;
+    if (!canBeGlass(n)) return n;
     // Nothing can be seen through a solid surface, and mixing would need what is behind for itself.
     return { ...n, blend: "normal", blur: { target, radius: 32 }, fill: n.fill && { ...n.fill, opacity: Math.min(GLASS_OPACITY, n.fill.opacity) } };
   });

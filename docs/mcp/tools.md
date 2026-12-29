@@ -5,7 +5,7 @@
 | ツール | 権限 | 説明 |
 | --- | --- | --- |
 | `get_project` | 読み取り | Overview of the open presentation: size, slides in list order, what the user has selected. Call this first. |
-| `get_slide` | 読み取り | All objects of one slide with position, text and style, the speaker notes, and its animations in playback order. Later objects lie on top. groups lists the ids of the groups an object is in, the outermost first. |
+| `get_slide` | 読み取り | All objects of one slide with position, text and style, the speaker notes, and its animations in playback order. Later objects lie on top. groups lists the ids of the groups an object is in, the outermost first. d is the outline of a path as SVG path data, from the top left corner of the object. |
 | `get_slide_preview` | プレビュー | A picture of the slide exactly as it is presented. Use it to judge the design after editing. |
 | `check_slides` | 読み取り | Finds text that leaves the slide, overlapping texts, weak contrast, tiny text, unreachable slides and endless loops. Checks everything when slideIds is missing. |
 | `create_project` | 新規作成と保存 | Closes the open presentation and starts an empty one with a single slide. Refused while there are unsaved changes. |
@@ -14,8 +14,9 @@
 | `update_slide` | スライド | Changes the name, the background, its pattern (none, dots or grid), the speaker notes or the position in the slide list (index from 0). The audience never sees the notes. |
 | `duplicate_slide` | スライド | Copies a slide and puts the copy after it. |
 | `delete_slides` | スライドの削除 | Deletes slides and reconnects the flow around them. At least one slide has to remain. |
-| `add_objects` | オブジェクト | Adds texts, shapes, tables and charts on top of a slide, in order. Returns the object ids. |
-| `add_image` | 画像の追加 | Adds a PNG, JPEG, WebP or GIF picture given as base64. Pictures with several frames move during the presentation. Video and audio can only be added by the user. Without height, the proportions are kept. |
+| `add_objects` | オブジェクト | Adds texts, shapes, free paths, icons, tables and charts on top of a slide, in order. Returns the object ids. |
+| `find_icons` | 読み取り | Searches the built-in icons by English or Japanese words, for example "rocket" or "電話". Returns names for add_objects. |
+| `add_image` | 画像の追加 | Adds a PNG, JPEG, WebP, GIF or SVG picture given as base64. Pictures with several frames move during the presentation. Video and audio can only be added by the user. Without height, the proportions are kept. |
 | `update_objects` | オブジェクト | Changes objects of one slide. Only the given properties change; style is merged. For tables, cells changes single cells, and style without cells applies to all of them; use edit_table for rows, columns and merging. For charts, categories and series replace the old ones. playback says how a video or audio object is played. |
 | `edit_table` | オブジェクト | Changes the structure of a table. insert adds count empty rows or columns before index (index = their number adds at the end). delete removes count of them from index on. merge makes one cell of a range and joins the texts, split undoes it; both use row, column, rowSpan and colSpan. Everything counts from 0. Returns the new size. |
 | `arrange_objects` | オブジェクト | Aligns objects to each other (a single one to the slide), spaces three or more evenly, changes the stacking order, or combines them into a group that the user moves as one. Complete groups are arranged as one object. |

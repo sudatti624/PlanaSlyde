@@ -3,6 +3,7 @@ import { boundsOf, unionBounds, type Frame } from "../geometry";
 import { isMediaNode } from "../media";
 import type { Animation, FlowEdge, ImageMime, PlanaDocument, SceneNode, Shadow, Slide, Stroke, Paint, TableNode, TextNode, TextStyle } from "../model";
 import { EXTENSIONS, type Files } from "../serialize";
+import { strokeWidthOf, tracePath } from "../path";
 import { placePicture, type Crop } from "../picture";
 import { cellFill, cellStyle, ownerOf } from "../table";
 import { NATURAL_LINE } from "./readText";
@@ -217,6 +218,19 @@ class Writer {
         const preset = { ellipse: "ellipse", triangle: "triangle", diamond: "diamond", star: "star5", rectangle: "rect" }[n.shape];
         const geometry = n.shape === "rectangle" ? this.corners(n, n.cornerRadii) : xml("a:prstGeom", { prst: preset }, "<a:avLst/>");
         return xml("p:sp", {}, xml("p:nvSpPr", {}, about(), "<p:cNvSpPr/><p:nvPr/>"), xml("p:spPr", {}, this.box(n), geometry, n.fill ? this.paint(n.fill, n.opacity) : "<a:noFill/>", this.line(n.stroke, n.opacity), this.shadow(n.shadow)),
+          '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="ja-JP"/></a:p></p:txBody>');
+      }
+      case "path": {
+        const [w, h] = [Math.max(1, this.emu(n.width)), Math.max(1, this.emu(n.height))];
+        let data = "";
+        const point = (x: number, y: number) => xml("a:pt", { x: Math.round(x * w), y: Math.round(y * h) });
+        tracePath({
+          moveTo: (x, y) => (data += xml("a:moveTo", {}, point(x, y))), lineTo: (x, y) => (data += xml("a:lnTo", {}, point(x, y))),
+          bezierCurveTo: (bx, by, cx, cy, x, y) => (data += xml("a:cubicBezTo", {}, point(bx, by), point(cx, cy), point(x, y))), closePath: () => (data += "<a:close/>"),
+        }, n.paths);
+        const geometry = xml("a:custGeom", {}, '<a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/>', xml("a:pathLst", {}, xml("a:path", { w, h, fill: n.fill ? null : "none" }, data)));
+        const line = this.line(n.stroke && { ...n.stroke, width: Math.min(500, strokeWidthOf(n)) }, n.opacity);
+        return xml("p:sp", {}, xml("p:nvSpPr", {}, about(), "<p:cNvSpPr/><p:nvPr/>"), xml("p:spPr", {}, this.box(n), geometry, n.fill ? this.paint(n.fill, n.opacity) : "<a:noFill/>", line, this.shadow(n.shadow)),
           '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="ja-JP"/></a:p></p:txBody>');
       }
       case "image":

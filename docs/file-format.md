@@ -5,7 +5,7 @@ ZIP コンテナに JSON と素材を収めます。版は 2 つあります。
 | 版 | 場所 | 現在 | 上げるとき |
 | --- | --- | --- | --- |
 | `containerVersion` | `manifest.json` | 1。動画、音声、GIF があるときは 2 | ZIP の構成や manifest を変えたとき |
-| `schemaVersion` | `document.json` | 11 | 文書の構造を変えたとき |
+| `schemaVersion` | `document.json` | 12 | 文書の構造を変えたとき |
 
 ## 構成
 

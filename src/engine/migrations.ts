@@ -59,6 +59,8 @@ const STEPS: ((doc: RawDocument) => void)[] = [
         slide.nodes = slide.nodes.map((n: unknown) =>
           isObject(n) ? { ...n, blur: null, blend: "normal", ...((n.type === "image" || n.type === "video") && { crop: null }) } : n);
   },
+  // 11: free outlines. Older files have none.
+  () => undefined,
 ];
 
 export function migrate(doc: RawDocument): RawDocument {

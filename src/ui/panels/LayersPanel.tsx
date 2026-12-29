@@ -1,4 +1,4 @@
-import { Eye, EyeOff, Film, Image, Volume2, Lock, LockOpen, Type, ChevronDown, ChevronRight, Table } from "lucide-react";
+import { Eye, EyeOff, Film, Image, Volume2, Lock, LockOpen, Type, ChevronDown, ChevronRight, Table, Spline } from "lucide-react";
 import { useState } from "react";
 import { CHART_ICONS } from "../editor/ChartTools";
 import { moveLayer, updateNodes } from "@/editor/actions";
@@ -21,6 +21,7 @@ function NodeIcon({ node }: { node: SceneNode }) {
     const { icon: Kind } = CHART_ICONS[node.kind];
     return <Kind aria-hidden className={style} />;
   }
+  if (node.type === "path") return <Spline aria-hidden className={style} />;
   const { icon: Icon } = SHAPE_TOOLS[node.shape];
   return <Icon aria-hidden className={style} />;
 }

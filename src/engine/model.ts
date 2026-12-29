@@ -7,7 +7,7 @@ import { z } from "zod";
 // The JIT mode of zod relies on `new Function`, which our CSP forbids.
 z.config({ jitless: true });
 
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
 export const LIMITS = {
   slides: 2_000,
@@ -19,6 +19,7 @@ export const LIMITS = {
   tableColumns: 50,
   tableCells: 2_000,
   cellText: 10_000,
+  pathPoints: 20_000,
   chartSeries: 12,
   chartCategories: 200,
   chartName: 200,
@@ -123,6 +124,25 @@ const shapeNode = z.object({
   stroke: strokeSchema.nullable(),
   /** Top-left, top-right, bottom-right, bottom-left. Rectangles only. */
   cornerRadii: z.tuple([size, size, size, size]),
+});
+
+const fraction = z.number().min(-1000).max(1000);
+const pathPosition = z.object({ x: fraction, y: fraction });
+export const subPathSchema = z.object({
+  closed: z.boolean(),
+  /** In parts of the frame. in and out are the control points before and after a point. Null: a straight line. */
+  points: z.array(z.object({ x: fraction, y: fraction, in: pathPosition.nullable(), out: pathPosition.nullable() })).min(2).max(LIMITS.pathPoints),
+});
+
+const pathNode = z.object({
+  ...nodeBase,
+  type: z.literal("path"),
+  paths: z.array(subPathSchema).min(1).max(2_000).refine((p) => p.reduce((sum, s) => sum + s.points.length, 0) <= LIMITS.pathPoints, "Too many points"),
+  fill: paintSchema.nullable(),
+  fillRule: z.enum(["nonzero", "evenodd"]),
+  stroke: strokeSchema.nullable(),
+  /** The width of the line is a percentage of the shorter side, so that icons keep their look at any size. */
+  scaleStroke: z.boolean(),
 });
 
 const imageNode = z.object({
@@ -237,7 +257,7 @@ const chartNode = z.object({
   style: chartStyleSchema,
 });
 
-const sceneNode = z.discriminatedUnion("type", [textNode, shapeNode, imageNode, videoNode, audioNode, tableNode, chartNode]);
+const sceneNode = z.discriminatedUnion("type", [textNode, shapeNode, pathNode, imageNode, videoNode, audioNode, tableNode, chartNode]);
 
 const curveValue = z.number().min(-3).max(4);
 /** Control points of a cubic Bezier curve. */
@@ -409,6 +429,8 @@ export type AnimationPreset = Animation["preset"];
 export type Flow = z.infer<typeof flowSchema>;
 export type Transition = z.infer<typeof transitionSchema>;
 export type FlowEdge = Flow["edges"][number];
+export type SubPath = z.infer<typeof subPathSchema>;
+export type PathNode = z.infer<typeof pathNode>;
 export type Blur = z.infer<typeof blurSchema>;
 export type BlendMode = (typeof BLEND_MODES)[number];
 export type ImageMime = (typeof IMAGE_MIME_TYPES)[number];

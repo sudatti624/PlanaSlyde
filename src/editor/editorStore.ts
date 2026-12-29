@@ -1,12 +1,13 @@
 import { createStore } from "zustand/vanilla";
-import type { Animation, FlowEdge, SceneNode, ShapeKind, Slide, TableNode, TextStyle } from "@/engine/model";
+import type { Animation, FlowEdge, SceneNode, ShapeKind, Slide, TableNode, TextStyle, PathNode, SubPath } from "@/engine/model";
+import type { PathAddress } from "@/engine/path";
 import { chartTextStyle } from "@/engine/chart";
 import { cellStyle, wholeCells, type CellAddress, type CellRange } from "@/engine/table";
 import type { MessageKey } from "@/i18n/messages";
 import type { RecoverySnapshot } from "@/platform";
 import { currentDocument, documentStore } from "./documentStore";
 
-export type Tool = "select" | "hand" | "text" | ShapeKind;
+export type Tool = "select" | "hand" | "text" | ShapeKind | "pen" | "pencil";
 
 export interface Notice { id: number; title: MessageKey; detail: MessageKey; values?: Record<string, string> }
 
@@ -45,6 +46,11 @@ export interface EditorState {
   chartDataOpen: boolean;
   /** Choosing the part of the selected picture. */
   cropOpen: boolean;
+  /** Moving the points of a path. at: the point whose handles are shown. Read it with `editedPath`. */
+  pathEdit: { nodeId: string; at: PathAddress | null } | null;
+  /** The path that is being drawn point by point, in slide coordinates. */
+  pen: SubPath["points"] | null;
+  iconsOpen: boolean;
 }
 
 export const editorStore = createStore<EditorState>()(() => ({
@@ -68,6 +74,9 @@ export const editorStore = createStore<EditorState>()(() => ({
   exportOpen: false,
   chartDataOpen: false,
   cropOpen: false,
+  pathEdit: null,
+  pen: null,
+  iconsOpen: false,
 }));
 
 const NONE: readonly string[] = [];
@@ -120,6 +129,16 @@ export function currentSlide(): Slide | null {
   const doc = currentDocument(documentStore.getState());
   const { slideId } = editorStore.getState();
   return (doc && slideId && doc.slides[slideId]) || null;
+}
+
+/** The path whose points are edited. Selecting something else ends it. */
+export function editedPath(): { node: PathNode; at: PathAddress | null } | null {
+  const { pathEdit, selection } = editorStore.getState();
+  if (!pathEdit || selection.length !== 1 || selection[0] !== pathEdit.nodeId) return null;
+  const node = selectedNodes()[0];
+  if (node?.type !== "path" || node.locked) return null;
+  const { at } = pathEdit;
+  return { node, at: at && node.paths[at.path]?.points[at.point] ? at : null };
 }
 
 export function selectedNodes(): SceneNode[] {

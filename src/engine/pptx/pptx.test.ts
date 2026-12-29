@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createAnimation } from "../animation";
 import { createChart } from "../chart";
-import { createDocument, createShape, createSlide, createText, solid } from "../factory";
+import { parsePath } from "../path";
+import { createDocument, createPath, createShape, createSlide, createText, solid } from "../factory";
 import { insertSlide } from "../commands";
 import { updateEdge } from "../flow";
 import { documentMetaSchema, flowSchema, slideSchema, type AssetInfo, type ImageAsset, type PlanaDocument, type SceneNode } from "../model";
@@ -59,6 +60,24 @@ function roundTrip(doc: PlanaDocument) {
 }
 
 describe("PowerPoint", () => {
+  it("keeps free outlines and crops", () => {
+    const doc = sample();
+    const [slide] = Object.values(doc.slides);
+    const photo = slide?.nodes.find((n) => n.type === "image");
+    if (!slide || photo?.type !== "image") throw new Error("no picture");
+    const path = createPath("Heart", parsePath("M100 100C150 50 250 50 200 200L100 200ZM120 120H140V140Z"), { fill: solid("#FF0000"), stroke: null });
+    slide.nodes = [path, { ...photo, crop: { x: 0.1, y: 0.2, width: 0.25, height: 0.5 } }];
+    slide.animations = [];
+    const { result } = roundTrip(doc);
+    const [copy, cropped] = result.doc.slides[result.doc.slideOrder[0] ?? ""]?.nodes ?? [];
+    if (copy?.type !== "path" || cropped?.type !== "image") throw new Error("other types");
+    expect([copy.x, copy.y, copy.width, copy.height].map(Math.round)).toEqual([path.x, path.y, path.width, path.height].map(Math.round));
+    expect(copy.paths.map((p) => [p.closed, p.points.length])).toEqual([[true, 3], [true, 3]]);
+    expect(copy.paths[0]?.points[1]?.in?.x).toBeCloseTo(path.paths[0]?.points[1]?.in?.x ?? 0, 3);
+    for (const key of ["x", "y", "width", "height"] as const) expect(cropped.crop?.[key]).toBeCloseTo({ x: 0.1, y: 0.2, width: 0.25, height: 0.5 }[key], 3);
+    expect(result.losses.size).toBe(0);
+  });
+
   it("writes parts that all belong together", () => {
     const { files } = roundTrip(sample());
     const types = parseXml(new TextDecoder().decode(files.get("[Content_Types].xml")));

@@ -1,6 +1,7 @@
 import { FillGradient, type Graphics } from "pixi.js";
-import type { CornerRadii, Paint, ShapeKind } from "@/engine/model";
+import type { CornerRadii, Paint, PathNode, ShapeKind } from "@/engine/model";
 import { toRadians } from "@/engine/geometry";
+import { localPath, strokeWidthOf, tracePath } from "@/engine/path";
 
 /** The part of the drawing commands that outlines need. */
 export interface PathTarget {
@@ -49,6 +50,43 @@ export function roundedRect(g: PathTarget, w: number, h: number, radii: CornerRa
   g.lineTo(0, tl);
   if (tl > 0) g.arc(tl, tl, tl, Math.PI, Math.PI * 1.5);
   g.closePath();
+}
+
+/** Draws a free outline in the coordinates of the object. Without `own` colors, only the shape counts. */
+export function paintPath(ctx: CanvasRenderingContext2D, n: PathNode, own: boolean): void {
+  const local = localPath(n);
+  const trace = () => {
+    ctx.beginPath();
+    tracePath(ctx, local);
+  };
+  if (n.fill) {
+    trace();
+    if (own) ctx.fillStyle = canvasPaint(ctx, n.fill, n.width, n.height);
+    ctx.globalAlpha = n.fill.opacity;
+    ctx.fill(n.fillRule);
+  }
+  if (n.stroke) {
+    trace();
+    if (own) ctx.strokeStyle = n.stroke.color;
+    ctx.globalAlpha = n.stroke.opacity;
+    ctx.lineWidth = strokeWidthOf(n);
+    ctx.lineJoin = ctx.lineCap = "round";
+    if (ctx.lineWidth > 0 && strokeWidthOf(n) > 0) ctx.stroke();
+  }
+}
+
+/** The same colors as `applyFill`, whose gradient is made for a square and stretched. */
+function canvasPaint(ctx: CanvasRenderingContext2D, paint: Paint, w: number, h: number): string | CanvasGradient {
+  if (paint.type === "solid") return paint.color;
+  const [cos, sin] = [Math.cos(toRadians(paint.angle)), Math.sin(toRadians(paint.angle))];
+  const half = (Math.abs(cos) + Math.abs(sin)) / 2;
+  const [x, y] = [cos * half * w, sin * half * h];
+  // The lines of equal color of a stretched gradient are not at right angles to it.
+  const [nx, ny] = [cos * h, sin * w];
+  const k = (x * nx + y * ny) / (nx * nx + ny * ny || 1);
+  const gradient = ctx.createLinearGradient(w / 2 - nx * k, h / 2 - ny * k, w / 2 + nx * k, h / 2 + ny * k);
+  for (const { offset, color } of paint.stops) gradient.addColorStop(offset, color);
+  return gradient;
 }
 
 export function shapePath(g: PathTarget, shape: ShapeKind, w: number, h: number, radii: CornerRadii): void {
