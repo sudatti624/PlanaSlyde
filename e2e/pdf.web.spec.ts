@@ -49,8 +49,10 @@ test("stores letters as outlines, and emoji as pictures", async ({ page }) => {
 test("draws gradients in the direction that was chosen", async ({ page }) => {
   const corners = await page.evaluate(async () => {
     const load = (path: string): Promise<unknown> => import(/* @vite-ignore */ path);
+    // After a change, the development server gives files a new address. Another copy would know nothing of the canvas.
+    const used = /"([^"]*\/thumbnails\.ts[^"]*)"/.exec(await (await fetch("/src/editor/export.ts")).text())?.[1] ?? "/src/editor/thumbnails.ts";
     const { createDocument, createShape } = await load("/src/engine/factory.ts") as typeof import("../src/engine/factory");
-    const { renderThumbnail } = await load("/src/editor/thumbnails.ts") as typeof import("../src/editor/thumbnails");
+    const { renderThumbnail } = await load(used) as typeof import("../src/editor/thumbnails");
     const doc = createDocument("", "", { width: 400, height: 400 });
     const [slide] = Object.values(doc.slides);
     if (!slide) return [];
