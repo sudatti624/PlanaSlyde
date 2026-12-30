@@ -322,7 +322,7 @@ function document(): PlanaDocument {
 }
 
 function slideOf(doc: PlanaDocument, slideId: string): Slide {
-  const slide = doc.slides[slideId];
+  const slide = Object.hasOwn(doc.slides, slideId) ? doc.slides[slideId] : undefined;
   if (!slide) throw new ToolError(`There is no slide ${slideId}. See get_project.`);
   return slide;
 }
@@ -766,7 +766,7 @@ export const TOOLS: readonly Tool[] = [
       let ids: string[] = [];
       const rev = edit(context, (doc) => {
         slideOf(doc, slideId);
-        const component = doc.components[componentId];
+        const component = Object.hasOwn(doc.components, componentId) ? doc.components[componentId] : undefined;
         if (!component) throw new ToolError(`There is no component ${componentId}. See get_project.`);
         const { nodes, stacks } = placeComponent(component, { x, y });
         ids = nodes.map((n) => n.id);

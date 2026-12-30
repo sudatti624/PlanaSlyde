@@ -18,7 +18,7 @@ const UNITS: Record<string, number> = { "": 1, px: 1, pt: 4 / 3, pc: 16, in: 96,
 /** Size in pixels from the attributes of the root element. */
 export function svgSize(width: string | null, height: string | null, viewBox: string | null): { width: number; height: number } {
   const length = (value: string | null) => {
-    const m = /^\s*([\d.]+(?:e[+-]?\d+)?)\s*([a-z]*)\s*$/i.exec(value ?? "");
+    const m = /^([\d.]+(?:e[+-]?\d+)?)\s*([a-z]*)$/i.exec((value ?? "").trim());
     const pixels = m ? Number(m[1]) * (UNITS[m[2]?.toLowerCase() ?? ""] ?? NaN) : NaN;
     return pixels > 0 && Number.isFinite(pixels) ? pixels : null;
   };

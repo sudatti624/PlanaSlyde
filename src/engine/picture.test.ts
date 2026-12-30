@@ -61,5 +61,8 @@ describe("SVG", () => {
     expect(svgSize("100%", "100%", "0 0 24 12")).toEqual({ width: 24, height: 12 });
     expect(svgSize("48", null, "0,0,24,12")).toEqual({ width: 48, height: 24 });
     expect(svgSize(null, null, null)).toEqual({ width: 300, height: 150 });
+    expect(svgSize(" 2 in ", "48", null)).toEqual({ width: 192, height: 48 });
+    // Would take minutes if every space were tried again.
+    expect(svgSize(`1${" ".repeat(1_000_000)}!`, "48", null)).toEqual({ width: 300, height: 48 });
   });
 });

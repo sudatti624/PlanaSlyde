@@ -68,7 +68,8 @@ export function planFilm(doc: PlanaDocument, { pause, slideId }: FilmOptions): F
       if (!info || !isMediaAsset(info) || !isMediaNode(node)) return [];
       const { from, to } = node.playback;
       const length = Math.max(0, (to ?? info.duration) - from);
-      return length > 0 ? [{ node, from, length }] : [];
+      // Files can contain anything. Repeating less than that would never come to an end.
+      return length >= 1 ? [{ node, from, length }] : [];
     });
     const add = (m: (typeof media)[number], begin: number, gone: number) =>
       own.push({ ...m, slideId: id, start: begin, stop: m.node.playback.loop ? gone : Math.min(gone, begin + m.length), gone, fade: null });

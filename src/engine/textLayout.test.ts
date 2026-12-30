@@ -28,6 +28,20 @@ describe("breakLines", () => {
     const family = "👨‍👩‍👧";
     expect(lines(family + family, 1)).toEqual([family, family]);
   });
+  it("breaks long lines at the same places as short ones", () => {
+    for (const [unit, count] of [["あ", 1000], ["a", 2000], ["ab ", 667]] as const) {
+      const broken = lines(unit.repeat(3000), 10_000);
+      expect(broken[0]).toBe(unit.repeat(count).trimEnd());
+      expect(broken.join("").replaceAll(" ", "")).toBe(unit.repeat(3000).replaceAll(" ", ""));
+    }
+  });
+  it("does not measure a long line again for every letter", () => {
+    for (const text of ["あ".repeat(100_000), "a".repeat(100_000), `a${" ".repeat(99_998)}b`]) {
+      let measured = 0;
+      expect(breakLines(text, 1e9, (s) => (measured += s.length, s.length))).toEqual([text]);
+      expect(measured).toBeLessThan(5_000_000);
+    }
+  });
   it("keeps explicit and empty lines", () => {
     expect(lines("a\r\n\nb\n", 100)).toEqual(["a", "", "b", ""]);
     expect(lines("", 100)).toEqual([""]);

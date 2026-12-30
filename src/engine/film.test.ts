@@ -38,6 +38,10 @@ describe("films", () => {
     expect(planFilm(doc, { pause: 1000, slideId: doc.slideOrder[1] ?? "" }).duration).toBe(1000);
   });
 
+  it("leaves out parts that are too short to be repeated", () => {
+    expect(planFilm(make([media("video", { loop: true, to: 1e-9 })]), { pause: 1000, slideId: null }).cues).toEqual([]);
+  });
+
   it("waits for videos, but not for endless ones", () => {
     const once = planFilm(make([media("video", {})]), { pause: 1000, slideId: null });
     expect(once.scenes[0]?.end).toBe(4000);

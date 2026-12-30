@@ -208,11 +208,14 @@ export function textParts(node: TextNode, unit: "line" | "word" | "letter", marg
   const height = node.style.fontSize * node.style.lineHeight;
   const measure = measureParts(node);
   const lines = measureLines(node);
+  const pieces = lines.map(({ text }) => partsOfLine(text, unit));
+  // Nobody can follow that many. Larger parts look better then, and cost less.
+  if (unit !== "line" && pieces.reduce((n, p) => n + p.length, 0) > MAX_PARTS) return textParts(node, unit === "letter" ? "word" : "line", margin);
   const parts: Rect[] = [];
-  lines.forEach(({ text, x, start }, i) => {
+  lines.forEach(({ x, start }, i) => {
     const y = i === 0 ? -margin : i * height;
     const bottom = i === lines.length - 1 ? node.height + margin : (i + 1) * height;
-    const own = partsOfLine(text, unit);
+    const own = pieces[i] ?? [];
     let left = -margin;
     own.forEach(({ end }, k) => {
       const right = k === own.length - 1 ? node.width + margin : x + measure(start, start + end) + node.style.letterSpacing;
@@ -220,8 +223,7 @@ export function textParts(node: TextNode, unit: "line" | "word" | "letter", marg
       left = right;
     });
   });
-  // Nobody can follow that many. Larger parts look better then, and cost less.
-  return parts.length <= MAX_PARTS || unit === "line" ? parts : textParts(node, unit === "letter" ? "word" : "line", margin);
+  return parts;
 }
 
 /** The text of a cell where it is drawn, in the coordinates of the table. */

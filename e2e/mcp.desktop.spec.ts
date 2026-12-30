@@ -244,6 +244,10 @@ test("lets an AI application build, check, preview and undo", async () => {
     await page.screenshot({ path: "test-results/mcp-approval.png" });
     await page.getByRole("button", { name: "拒否" }).click();
     expect((await refused).isError).toBe(true);
+    // Ids can be anything. The question has to appear all the same.
+    const odd = call("delete_objects", { slideId: "constructor", objectIds: ["x"] });
+    await page.getByRole("button", { name: "拒否" }).click();
+    expect((await odd).isError).toBe(true);
     const allowed = call("delete_slides", { slideIds: [summary] });
     await page.getByRole("button", { name: "今回だけ許可" }).click();
     expect((await allowed).isError).toBeFalsy();

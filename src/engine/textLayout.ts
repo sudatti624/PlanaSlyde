@@ -42,8 +42,6 @@ export function breakUnits(paragraph: string): string[] {
   return units;
 }
 
-const trimEnd = (s: string) => s.replace(/[ \t\u3000]+$/, "");
-
 export const splitParagraphs = (text: string) => text.replace(/\r\n?/g, "\n").split("\n");
 
 const alphabetic = (n: number): string => (n > 26 ? alphabetic(Math.floor((n - 1) / 26)) : "") + String.fromCharCode(97 + ((n - 1) % 26));
@@ -73,33 +71,65 @@ export function listMarkers(paragraphs: readonly string[], list: ListType, level
 
 export interface LinePart { start: number; end: number }
 
+/** So many pieces are tried one by one. Usual lines are shorter. */
+const ONE_BY_ONE = 64;
+
+/** The first of the pieces from `first` on that does not fit any more. Long lines are not measured again for every piece. */
+function firstOver(ends: readonly number[], first: number, fits: (end: number) => boolean): number {
+  const fitsAt = (i: number) => fits(ends[i] ?? 0);
+  const near = Math.min(ends.length, first + ONE_BY_ONE);
+  for (let i = first; i < near; i++) if (!fitsAt(i)) return i;
+  let low = near;
+  let high = near;
+  for (let step = ONE_BY_ONE; high < ends.length && fitsAt(high); step *= 2) {
+    low = high + 1;
+    high = Math.min(ends.length, high + step);
+  }
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (fitsAt(middle)) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+/** Where each of the pieces ends, when the first one begins at `at`. */
+const endsOf = (pieces: readonly string[], at: number) => pieces.map((p) => (at += p.length));
+
 /** The lines of one paragraph, as places in it. `measure` gets places as well, because letters can differ. */
 export function breakParagraph(paragraph: string, maxWidth: number, measure: (start: number, end: number) => number): LinePart[] {
   const lines: LinePart[] = [];
   /** Spaces at the end of a line hang over its edge. */
-  const trimmed = (start: number, end: number) => start + trimEnd(paragraph.slice(start, end)).length;
-  const fits = (start: number, end: number) => measure(start, trimmed(start, end)) <= maxWidth + 0.01;
+  const trimmed = (start: number, end: number) => {
+    while (end > start && isSpace(paragraph.charAt(end - 1))) end--;
+    return end;
+  };
   let start = 0;
   let end = 0;
-  for (const unit of breakUnits(paragraph)) {
-    const next = end + unit.length;
-    if (fits(start, next)) {
-      end = next;
-      continue;
-    }
-    if (end > start) lines.push({ start, end: trimmed(start, end) });
-    start = end;
-    if (fits(start, next)) {
-      end = next;
-      continue;
-    }
-    // A single unit wider than the box: break anywhere.
-    for (const g of graphemes(unit)) {
-      if (end > start && !fits(start, end + g.length)) {
-        lines.push({ start, end });
-        start = end;
+  const fits = (to: number) => measure(start, trimmed(start, to)) <= maxWidth + 0.01;
+  const units = endsOf(breakUnits(paragraph), 0);
+  for (let i = 0; i < units.length; ) {
+    const over = firstOver(units, i, fits);
+    if (over > i) {
+      end = units[over - 1] ?? end;
+      i = over;
+    } else if (end > start) {
+      lines.push({ start, end: trimmed(start, end) });
+      start = end;
+    } else {
+      // A single unit wider than the box: break anywhere.
+      const letters = endsOf(graphemes(paragraph.slice(start, units[i])), start);
+      for (let k = 0; k < letters.length; ) {
+        const next = Math.max(firstOver(letters, k, fits), end > start ? k : k + 1);
+        if (next === k) {
+          lines.push({ start, end });
+          start = end;
+        } else {
+          end = letters[next - 1] ?? end;
+          k = next;
+        }
       }
-      end += g.length;
+      i++;
     }
   }
   lines.push({ start, end: trimmed(start, end) });

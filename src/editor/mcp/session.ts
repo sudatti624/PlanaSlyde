@@ -134,9 +134,14 @@ export function affectedNames({ arguments: args }: McpCall): string[] {
   if (!doc || typeof args !== "object" || args === null) return [];
   const { slideId, slideIds, objectIds } = args as Record<string, unknown>;
   const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
-  const slide = typeof slideId === "string" ? doc.slides[slideId] : undefined;
+  // Every object has some names of its own, such as "constructor", and none of them is a slide.
+  const slideOf = (id: unknown) => (typeof id === "string" && Object.hasOwn(doc.slides, id) ? doc.slides[id] : undefined);
+  const slide = slideOf(slideId);
   const objects = slide?.nodes.filter((o) => list(objectIds).includes(o.id)) ?? [];
-  const numbered = (id: string) => (doc.slides[id] ? [`${doc.slideOrder.indexOf(id) + 1}. ${doc.slides[id].name}`] : []);
+  const numbered = (id: string) => {
+    const found = slideOf(id);
+    return found ? [`${doc.slideOrder.indexOf(id) + 1}. ${found.name}`] : [];
+  };
   return [...list(slideIds).flatMap(numbered), ...(slide ? numbered(slide.id) : []), ...objects.map((o) => (o.type === "text" ? `${o.name}: ${o.text.slice(0, 60)}` : o.name))];
 }
 
