@@ -12,9 +12,11 @@ async function exportPdf(page: Page): Promise<string> {
   await page.keyboard.press("Control+e");
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "保存先を選ぶ…" }).click();
-  await (await download).saveAs("test-results/outlines.pdf");
+  // Tests run side by side, so each needs a file of its own.
+  const file = test.info().outputPath("outlines.pdf");
+  await (await download).saveAs(file);
   await page.getByRole("button", { name: "閉じる" }).click();
-  return readFileSync("test-results/outlines.pdf").toString("latin1");
+  return readFileSync(file).toString("latin1");
 }
 
 async function write(page: Page, text: string): Promise<void> {
