@@ -34,6 +34,8 @@ function useTyping(node: TextNode, nodeId: string, root: React.RefObject<HTMLDiv
   const latest = useRef(node);
   const range = useRef<TextRange>({ start: 0, end: node.text.length });
   const composing = useRef(false);
+  /** "going" once a conversion has changed the text. All of it is one step, however long the user looks for the right word. */
+  const conversion = useRef<"none" | "new" | "going">("none");
   /** True when `range` is ahead of the page, which is about to be shown again. */
   const moved = useRef(true);
   const steps = useRef<{ past: Step[]; future: Step[]; last: { typing: boolean; time: number; at: number }; kind: "typing" | "other" | "undo"; before: TextRange }>({ past: [], future: [], last: { typing: false, time: 0, at: 0 }, kind: "other", before: { start: 0, end: node.text.length } });
@@ -59,6 +61,7 @@ function useTyping(node: TextNode, nodeId: string, root: React.RefObject<HTMLDiv
     const clean = text.replace(/\r\n?/g, "\n");
     // The page tells about a new caret only later. This is where it is.
     range.current = { start, end };
+    conversion.current = "none";
     change(typing, { start: start + clean.length, end: start + clean.length }, (n) => editText(n, start, end, clean));
   };
   const step = (from: "past" | "future", to: "past" | "future") => {
@@ -80,8 +83,10 @@ function useTyping(node: TextNode, nodeId: string, root: React.RefObject<HTMLDiv
       const { past, last, kind, before } = steps.current;
       const typing = kind === "typing";
       if (kind !== "undo") {
-        if (!typing || !last.typing || Date.now() - last.time > TYPING_PAUSE || (before.start !== last.at && before.end !== last.at)) past.push({ typed: old, range: before });
+        const going = typing && conversion.current === "going";
+        if (!going && (!typing || !last.typing || Date.now() - last.time > TYPING_PAUSE || (before.start !== last.at && before.end !== last.at))) past.push({ typed: old, range: before });
         steps.current.future = [];
+        if (conversion.current === "new") conversion.current = "going";
       }
       steps.current.last = { typing, time: Date.now(), at: range.current.start };
       steps.current.kind = "other";
@@ -132,7 +137,10 @@ function useTyping(node: TextNode, nodeId: string, root: React.RefObject<HTMLDiv
       const text = readField(field);
       live.current.change(true, selectionIn(field) ?? range.current, (n) => withText(n, text));
     };
-    const start = () => void (composing.current = true);
+    const start = () => {
+      composing.current = true;
+      conversion.current = "new";
+    };
     const end = () => {
       const text = readField(field);
       const at = selectionIn(field) ?? range.current;

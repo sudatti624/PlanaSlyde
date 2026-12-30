@@ -125,6 +125,28 @@ test("keeps the letters in their lines while a long text is converted", async ({
   await expect(field(page)).toHaveText(long);
 });
 
+test("takes back a conversion as a whole, however long it took", async ({ page }) => {
+  const cdp = await start(page, "花");
+  // Longer than the pause that separates steps of typing.
+  await page.waitForTimeout(1000);
+  for (const text of ["あ", "あか", "赤い"]) {
+    await compose(cdp, text);
+    await page.waitForTimeout(1000);
+  }
+  await decide(cdp, "赤い");
+  await expect(field(page)).toHaveText("花赤い");
+  await page.waitForTimeout(1000);
+  await page.keyboard.insertText("実");
+  await expect(field(page)).toHaveText("花赤い実");
+  for (const text of ["花赤い", "花", ""]) {
+    await page.keyboard.press("Control+z");
+    await expect(field(page)).toHaveText(text);
+  }
+  await page.keyboard.press("Control+y");
+  await page.keyboard.press("Control+y");
+  await expect(field(page)).toHaveText("花赤い");
+});
+
 test("converts in a list with Enter and Tab", async ({ page }) => {
   const cdp = await start(page, "一");
   const bar = page.getByRole("group", { name: "選択したものの操作" });
