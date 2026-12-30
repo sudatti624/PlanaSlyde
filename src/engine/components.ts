@@ -216,6 +216,17 @@ export function updateComponent(doc: PlanaDocument, slideId: string, ids: readon
   return { ...next, components: { ...next.components, [old.id]: component } };
 }
 
+/** The first locked object that `updateComponent` would change: one in any other use. */
+export function lockedElsewhere(doc: PlanaDocument, slideId: string, ids: readonly string[]): SceneNode | null {
+  const slide = doc.slides[slideId];
+  const source = slide && instanceOf(doc, slide, ids);
+  if (!source) return null;
+  const own = new Set(source.nodes.map((n) => n.id));
+  return Object.values(doc.slides)
+    .flatMap((s) => instancesOn(doc, s).filter((i) => i.component === source.component && !(s.id === slideId && i.nodes.some((n) => own.has(n.id)))))
+    .flatMap((i) => i.nodes).find((n) => n.locked) ?? null;
+}
+
 /** Gives one use of a component its original look. */
 export function resetInstance(doc: PlanaDocument, slideId: string, ids: readonly string[]): PlanaDocument {
   return updateSlide(doc, slideId, (s) => {

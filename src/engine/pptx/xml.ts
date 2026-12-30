@@ -23,7 +23,8 @@ const decode = (text: string) =>
     return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
   });
 
-const ATTRIBUTE = /([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+/** A name is only tried from its beginning. Otherwise a long one without a value would take quadratic time. */
+const ATTRIBUTE = /(?<![^\s="'])([^\s="']+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 
 export function parseXml(source: string): XmlNode {
   const root: XmlNode = { name: "", attrs: {}, children: [], text: "" };

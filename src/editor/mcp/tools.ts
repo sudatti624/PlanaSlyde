@@ -8,7 +8,7 @@ import * as commands from "@/engine/commands";
 import { checkSlide } from "@/engine/checks";
 import { DEFAULT_TEXT_STYLE, createImage, createPath, createShape, createSlide, createText, solid } from "@/engine/factory";
 import * as flow from "@/engine/flow";
-import { createComponent, instanceOf, placeComponent, ungroup, updateComponent } from "@/engine/components";
+import { createComponent, instanceOf, lockedElsewhere, placeComponent, ungroup, updateComponent } from "@/engine/components";
 import { boundsOf, unionBounds } from "@/engine/geometry";
 import { groupNodes } from "@/engine/groups";
 import { addMaster, applyMaster, composeSlide, isMaster, removeMaster } from "@/engine/masters";
@@ -785,6 +785,8 @@ export const TOOLS: readonly Tool[] = [
       value: {
         revision: edit(context, (doc) => {
           if (!instanceOf(doc, slideOf(doc, slideId), objectIds)) throw new ToolError("These objects are not part of one use of a component.");
+          const locked = lockedElsewhere(doc, slideId, objectIds);
+          if (locked) throw new ToolError(`The user has locked the object ${locked.id} in another use of this component.`);
           return fitChanged(doc, updateComponent(doc, slideId, objectIds));
         }, ifRevision),
       },
@@ -856,7 +858,8 @@ export const TOOLS: readonly Tool[] = [
       let ids: string[] = [];
       const rev = edit(context, (doc) => {
         const slide = slideOf(doc, slideId);
-        for (const a of animations) if (!slide.nodes.some((n) => n.id === a.objectId)) throw new ToolError(`There is no object ${a.objectId} on this slide. See get_slide.`);
+        // Replacing also takes the animations of the others away.
+        editable(slide, [...animations.map((a) => a.objectId), ...(mode === "replace" ? slide.animations.map((a) => a.nodeId) : [])]);
         const added = animations.map(({ objectId, kind, preset, ...options }) => ({ ...createAnimation(objectId, kind, preset), ...defined(options) }));
         ids = added.map((a) => a.id);
         const list = [...(mode === "append" ? slide.animations : []), ...added];

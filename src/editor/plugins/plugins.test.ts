@@ -2,6 +2,11 @@ import { readFileSync } from "node:fs";
 import variant from "@jitl/quickjs-wasmfile-release-sync";
 import { newQuickJSWASMModuleFromVariant } from "quickjs-emscripten-core";
 import { beforeAll, describe, expect, it } from "vitest";
+import { createAnimation } from "@/engine/animation";
+import { addNodes, updateSlide } from "@/engine/commands";
+import { createComponent } from "@/engine/components";
+import { createDocument, createShape } from "@/engine/factory";
+import { currentDocument, documentStore, loadDocument } from "../documentStore";
 import { readManifest } from "./manifest";
 import { callTool } from "./plugins";
 import { runInSandbox } from "./sandbox";
@@ -55,5 +60,26 @@ describe("permissions", () => {
     await expect(callTool(["read"], "k", "add_slides", "{}")).rejects.toThrow('needs the permission "slides"');
     await expect(callTool(["read", "slides", "objects"], "k", "history", "{}")).rejects.toThrow("There is no tool");
     await expect(callTool(["read"], "k", "save_project", "{}")).rejects.toThrow("needs the permission");
+  });
+});
+
+describe("locked objects", () => {
+  it("are neither animated nor changed through a component", async () => {
+    const start = createDocument("d", "s");
+    const slideId = start.slideOrder[0] ?? "";
+    const [source, use, plain] = ["source", "use", "plain"].map((name) => createShape(name, "rectangle", { x: 0, y: 0, width: 10, height: 10 }));
+    if (!source || !use || !plain) throw new Error("no objects");
+    const doc = createComponent(addNodes(start, slideId, [source, plain]), slideId, [source.id], "C");
+    const part = doc.slides[slideId]?.nodes[0]?.part ?? null;
+    const animated = updateSlide(addNodes(doc, slideId, [{ ...use, part, locked: true }]), slideId, (s) => ({ ...s, animations: [createAnimation(use.id, "in", "fade")] }));
+    loadDocument(animated, null);
+    const call = (tool: string, args: object) => callTool(["objects"], "k", tool, JSON.stringify({ slideId, ...args }));
+    const fade = (objectId: string) => [{ objectId, kind: "in", preset: "fade" }];
+    await expect(call("update_component", { objectIds: [source.id] })).rejects.toThrow("locked");
+    await expect(call("set_animations", { mode: "append", animations: fade(use.id) })).rejects.toThrow("locked");
+    await expect(call("set_animations", { mode: "replace", animations: fade(plain.id) })).rejects.toThrow("locked");
+    expect(currentDocument(documentStore.getState())).toBe(animated);
+    await call("set_animations", { mode: "append", animations: fade(plain.id) });
+    expect(currentDocument(documentStore.getState())?.slides[slideId]?.animations).toHaveLength(2);
   });
 });

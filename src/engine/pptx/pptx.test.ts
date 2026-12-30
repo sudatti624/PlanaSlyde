@@ -207,4 +207,13 @@ describe("XML", () => {
     for (const text of ["<a><b></a>", "<a", "<a>", "", "text"]) expect(() => parseXml(text)).toThrow();
     expect(() => parseXml("<a>".repeat(1000))).toThrow("deeply");
   });
+  it("reads attributes without spaces between them", () => {
+    expect(parseXml(`<a b="1"c = '2' d x="y=z" e=''/>`).attrs).toEqual({ b: "1", c: "2", x: "y=z", e: "" });
+  });
+  it("is not slowed down by long names without a value", () => {
+    const start = performance.now();
+    for (const filler of ["a", "a ", " ", "=", "a="]) parseXml(`<x ${filler.repeat(1_000_000)}/>`);
+    // Trying every letter as a beginning would take minutes.
+    expect(performance.now() - start).toBeLessThan(4000);
+  });
 });

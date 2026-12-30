@@ -107,6 +107,12 @@ describe("SVG as shapes", () => {
     expect(pathBounds(shapes[1]?.paths ?? [])).toEqual({ x: 10, y: 10, width: 40, height: 40 });
     expect(shapes[2]).toMatchObject({ name: "c", fill: null, stroke: { color: "#FF0000", width: 5 } });
   });
+  it("is not slowed down by styles that never end", () => {
+    const start = performance.now();
+    for (const css of ["a".repeat(500_000), "/* ".repeat(200_000), "a{".repeat(200_000)]) readSvgShapes(`<svg width="1" height="1"><style>${css}</style></svg>`, colors);
+    for (const move of ["a".repeat(500_000), "a(".repeat(200_000)]) readSvgShapes(`<svg width="1" height="1"><g transform="${move}"/></svg>`, colors);
+    expect(performance.now() - start).toBeLessThan(4000);
+  });
   it("reads gradients and references, but never without end", () => {
     const { shapes } = readSvgShapes(`<svg width="10" height="10"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff0000"/><stop offset="100%" style="stop-color:#0000ff"/></linearGradient><circle id="d" r="1"/></defs>
       <use href="#d" x="5" y="5" fill="url(#g)"/><g id="loop"><use href="#loop"/></g></svg>`, colors);

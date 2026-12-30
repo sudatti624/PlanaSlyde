@@ -19,7 +19,7 @@ const apply = (m: Matrix, p: Point): Point => ({ x: m[0] * p.x + m[2] * p.y + m[
 
 function readTransform(text: string | undefined): Matrix {
   let out = IDENTITY;
-  for (const [, name = "", list = ""] of (text ?? "").matchAll(/([a-zA-Z]+)\s*\(([^)]*)\)/g)) {
+  for (const [, name = "", list = ""] of (text ?? "").matchAll(/(?<![a-zA-Z])([a-zA-Z]+)\s*\(([^()]*)\)/g)) {
     const v = list.trim().split(/[\s,]+/).map(Number);
     const [a = 0, b, c, d = 0, e = 0, f = 0] = v;
     if (v.some((n) => !Number.isFinite(n))) continue;
@@ -46,10 +46,11 @@ const declarations = (text: string): Style =>
     return at < 0 ? [] : [[d.slice(0, at).trim().toLowerCase(), d.slice(at + 1).replace(/!important/i, "").trim()]];
   }));
 
-/** Drawing programs only use simple selectors: a class, a name, an element. */
+/** Drawing programs only use simple selectors: a class, a name, an element. The expressions never try the same
+ * letters again from another place, because files of other people could then keep the app busy for minutes. */
 function readRules(root: XmlNode): { selector: string; style: Style }[] {
-  const css = [...walk(root)].filter((n) => n.name === "style").map((n) => n.text).join("\n").replace(/\/\*[\s\S]*?\*\//g, "").replace(/<!\[CDATA\[|\]\]>/g, "");
-  return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(([, selectors = "", body = ""]) => selectors.split(",").map((s) => ({ selector: s.trim(), style: declarations(body) })));
+  const css = [...walk(root)].filter((n) => n.name === "style").map((n) => n.text).join("\n").replace(/\/\*(?:[\s\S]*?\*\/|[\s\S]*$)/g, "").replace(/<!\[CDATA\[|\]\]>/g, "");
+  return [...css.matchAll(/(?<![^{}])([^{}]+)\{([^{}]*)\}/g)].flatMap(([, selectors = "", body = ""]) => selectors.split(",").map((s) => ({ selector: s.trim(), style: declarations(body) })));
 }
 
 const number = (text: string | undefined, fallback = 0) => {
@@ -87,7 +88,7 @@ const MAX_ELEMENTS = 20_000;
 const SILENT = new Set(["defs", "style", "title", "desc", "metadata", "linearGradient", "radialGradient", "clipPath", "mask", "pattern", "symbol", "marker", "filter", "script", "namedview"]);
 
 export function readSvgShapes(source: string, readColor: ReadColor): SvgShapes {
-  const svg = parseXml(source.replace(/^\uFEFF/, "").replace(/<!DOCTYPE[^>[]*>/i, ""));
+  const svg = parseXml(source.replace(/^\uFEFF/, "").replace(/<!DOCTYPE[^<>[]*>/i, ""));
   if (svg.name !== "svg") throw new Error("not an SVG");
   const rules = readRules(svg);
   const ids = new Map([...walk(svg)].flatMap((n) => (n.attrs.id ? [[n.attrs.id, n] as const] : [])));

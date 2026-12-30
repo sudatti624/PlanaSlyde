@@ -248,7 +248,22 @@ async fn refuse(socket: &mut WebSocket) {
     let _ = socket.send(Message::Close(Some(frame))).await;
 }
 
-async fn connect(State(server): State<Server>, upgrade: WebSocketUpgrade) -> Response {
+/// Browsers let any web page open a WebSocket to this computer, but they say which page
+/// it is. Without this check, one could use up all connections without having a key.
+fn is_foreign(headers: &HeaderMap) -> bool {
+    let Some(origin) = headers.get(header::ORIGIN) else { return false };
+    let host = headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or_default();
+    origin.to_str().ok().and_then(|o| o.strip_prefix("http://")) != Some(host)
+}
+
+async fn connect(
+    State(server): State<Server>,
+    headers: HeaderMap,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    if is_foreign(&headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     upgrade
         .max_message_size(MAX_MESSAGE)
         .max_frame_size(MAX_MESSAGE)
@@ -606,6 +621,31 @@ mod tests {
         }
         assert!(ask(port, "GET /api/status?key=steer", HOST).await.ends_with(IDLE));
         assert_eq!(lock(&commands).len(), 2);
+        running.stop().await;
+    }
+
+    #[tokio::test]
+    async fn lets_no_foreign_page_open_a_socket() {
+        let (running, _) = start().await;
+        let status = async |origin: &str| {
+            let request = format!(
+                "GET /ws HTTP/1.1\r\n{HOST}Connection: Upgrade\r\nUpgrade: websocket\r\n\
+                 Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n{origin}\r\n"
+            );
+            let mut stream =
+                tokio::net::TcpStream::connect(("127.0.0.1", running.port)).await.unwrap();
+            stream.write_all(request.as_bytes()).await.unwrap();
+            let mut start = [0; 12];
+            stream.read_exact(&mut start).await.unwrap();
+            String::from_utf8_lossy(&start[9..]).into_owned()
+        };
+        assert_eq!(status("").await, "101");
+        assert_eq!(status("Origin: http://127.0.0.1:6241\r\n").await, "101");
+        for origin in
+            ["https://example.com", "http://127.0.0.1:8000", "http://localhost:6241", "null"]
+        {
+            assert_eq!(status(&format!("Origin: {origin}\r\n")).await, "403", "{origin}");
+        }
         running.stop().await;
     }
 

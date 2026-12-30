@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addNodes, cloneNodes, cloneSlide, insertSlide, removeNodes, removeSlide, updateNodes, updateSlide } from "./commands";
-import { createComponent, instancesOn, placeComponent, removeComponent, resetInstance, ungroup, updateComponent } from "./components";
+import { createComponent, instancesOn, lockedElsewhere, placeComponent, removeComponent, resetInstance, ungroup, updateComponent } from "./components";
 import { createDocument, createShape, createSlide, createText, solid } from "./factory";
 import { groupNodes } from "./groups";
 import { rotateFrame } from "./transform";
@@ -138,6 +138,14 @@ describe("components", () => {
     expect(instancesOn(doc, first(doc))).toMatchObject([{ component: component.id }, { component: component.id }]);
     expect(byId(doc, copy[0])).toMatchObject({ x: 500, y: 300 });
     expect(byId(doc, copy[1])).toMatchObject({ x: 520, y: 320 });
+  });
+  it("tell which locked objects an update would change", () => {
+    const { doc, id, main, copy } = make();
+    const lock = (node: string | undefined) => updateNodes(doc, id, [node ?? ""], (n) => ({ ...n, locked: true }));
+    expect(lockedElsewhere(doc, id, main)).toBeNull();
+    expect(lockedElsewhere(lock(copy[1]), id, main)?.id).toBe(copy[1]);
+    // The use itself stays as it is.
+    expect(lockedElsewhere(lock(main[0]), id, main)).toBeNull();
   });
   it("change everywhere, but keep what is special", () => {
     const made = make();
