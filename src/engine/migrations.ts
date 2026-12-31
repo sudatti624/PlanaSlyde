@@ -50,18 +50,18 @@ const STEPS: ((doc: RawDocument) => void)[] = [
   () => undefined,
   // 9: charts. Older files have none.
   () => undefined,
-  // 9: video and audio. Older files have none.
+  // 10: video and audio. Older files have none.
   () => undefined,
-  // 10: blur, blend modes and crops.
+  // 11: blur, blend modes and crops.
   ({ slides }) => {
     for (const slide of slides.values())
       if (Array.isArray(slide.nodes))
         slide.nodes = slide.nodes.map((n: unknown) =>
           isObject(n) ? { ...n, blur: null, blend: "normal", ...((n.type === "image" || n.type === "video") && { crop: null }) } : n);
   },
-  // 11: free outlines. Older files have none.
+  // 12: free outlines. Older files have none.
   () => undefined,
-  // 12: automatic layout, components and masters.
+  // 13: automatic layout, components and masters.
   ({ meta, slides }) => {
     Object.assign(meta, { masters: [], components: {} });
     for (const slide of slides.values()) {
@@ -69,13 +69,13 @@ const STEPS: ((doc: RawDocument) => void)[] = [
       if (Array.isArray(slide.nodes)) slide.nodes = slide.nodes.map((n: unknown) => (isObject(n) ? { ...n, part: null } : n));
     }
   },
-  // 13: parts of texts, colors and curves in animations.
+  // 14: parts of texts, colors and curves in animations.
   ({ slides }) => {
     for (const slide of slides.values())
       if (Array.isArray(slide.animations))
         slide.animations = slide.animations.map((a: unknown) => (isObject(a) ? { ...a, unit: "object", stagger: 0.15, color: "#8068F5" } : a));
   },
-  // 14: links and buttons.
+  // 15: links and buttons.
   ({ meta, slides }) => {
     const add = (owner: unknown) => {
       if (isObject(owner) && Array.isArray(owner.nodes)) owner.nodes = owner.nodes.map((n: unknown) => (isObject(n) ? { ...n, action: null } : n));
@@ -83,7 +83,7 @@ const STEPS: ((doc: RawDocument) => void)[] = [
     for (const slide of slides.values()) add(slide);
     if (isObject(meta.components)) Object.values(meta.components).forEach(add);
   },
-  // 15: the look of single letters, and lists with levels.
+  // 16: the look of single letters, and lists with levels.
   ({ meta, slides }) => {
     const add = (owner: unknown) => {
       if (isObject(owner) && Array.isArray(owner.nodes)) owner.nodes = owner.nodes.map((n: unknown) => (isObject(n) && n.type === "text" ? { ...n, spans: [], levels: [] } : n));
